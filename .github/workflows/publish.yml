@@ -1,0 +1,99 @@
+name: Test and publish
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch: # to publish without a new commit, such as just after Pages is switched on
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: npm test in another time zone
+        run: npm test
+        env:
+          TZ: America/New_York
+
+  package:
+    name: Check and package the site
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read # to see whether Pages is switched on
+    outputs:
+      ready: ${{ steps.pages.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that site/ holds only site files
+        run: .github/check-published.sh
+
+      # Asks GitHub each time, because the event that started the run can be out of date when it is run again.
+      - name: Check whether the site can be published
+        id: pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          skip() {
+            echo "::notice::Not published. $1"
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          [ "$private" = false ] || skip 'The repository is private.'
+          if ! source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2> "$RUNNER_TEMP/pages-error"); then
+            grep -q 'HTTP 404' "$RUNNER_TEMP/pages-error" && skip 'GitHub Pages is not switched on.'
+            cat "$RUNNER_TEMP/pages-error"
+            exit 1
+          fi
+          [ "$source" = workflow ] || skip 'The source of GitHub Pages is not set to GitHub Actions.'
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Package site/
+        if: steps.pages.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      # The action above leaves the archive it uploaded here. If this fails, nothing is published.
+      - name: Check that the package holds only site files
+        if: steps.pages.outputs.ready == 'true'
+        run: .github/check-published.sh "$RUNNER_TEMP/artifact.tar"
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: package
+    if: github.ref == 'refs/heads/main' && needs.package.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
