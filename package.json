@@ -1,0 +1,10 @@
+{
+  "name": "home-battery-simulator",
+  "version": "0.1.0",
+  "description": "See what a battery would have saved you, using your own meter data.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test \"test/**/*.test.js\"" }
+}
