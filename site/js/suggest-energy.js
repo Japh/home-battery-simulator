@@ -2,7 +2,7 @@
 // A guess that may be wrong is fine as long as the user is asked, so only names made up entirely of words
 // that are known, in a table without other numbers, are used without asking.
 
-import { readNumber } from './cells.js';
+import { DECIMAL_MARKS, findDecimal, readNumber } from './cells.js';
 
 const MAX_TYPES = 50;
 const NEAR_ZERO = 0.2; // of the value before
@@ -33,7 +33,8 @@ const PLAIN = new Set(('import imports imported export exports exported purchase
 
 const isExport = (text) => EXPORT.test(text) || GENERATION.test(text);
 const isImport = (text) => !isExport(text) && !NOT_GRID.test(text) && (GRID.test(text) || USE.test(text));
-const amount = (text) => readNumber((text ?? '').replace(',', '.'), '.');
+const amount = (text, decimal) => readNumber(text ?? '', decimal);
+const marksFor = (decimal) => (decimal === null ? DECIMAL_MARKS : [decimal]); // null where it is not known
 
 // Are these the names of one flow's parts, or of a single thing?
 const areParts = (names) => names.length < 2 || names.every((name) => PART.test(name));
@@ -89,9 +90,12 @@ function withoutTotal(list, sample) {
 
 // Is a column the total of others, in every row?
 function isSum({ index }, parts, sample) {
-  const amounts = (list) => sample.map((row) => list.reduce((sum, c) => sum + (amount(row[c]) || 0), 0));
-  const totals = amounts([index]);
-  return totals.some(Boolean) && amounts(parts.map((part) => part.index)).every((sum, i) => Math.abs(sum - totals[i]) < 0.005);
+  const others = parts.map((part) => part.index);
+  return marksFor(findDecimal(sample, [index, ...others]).decimal).some((decimal) => {
+    const amounts = (list) => sample.map((row) => list.reduce((sum, c) => sum + (amount(row[c], decimal) || 0), 0));
+    const totals = amounts([index]);
+    return totals.some(Boolean) && amounts(others).every((sum, i) => Math.abs(sum - totals[i]) < 0.005);
+  });
 }
 
 // Columns named import and export side by side: { energy, sure }, or null if there are none.
@@ -156,22 +160,24 @@ function isRunningTotal(all) {
 }
 
 // Does what is in use look like a total that keeps counting up? `names` has the names of the value columns.
-// Types that the user has left out do not matter.
-export function looksLikeRunningTotal({ data, energy, valueColumns, names, dayOf }) {
+// Types that the user has left out do not matter. `decimal` is null if the decimal mark is not known.
+export function looksLikeRunningTotal({ data, energy, valueColumns, names, dayOf, decimal }) {
   const leftOut = (type) => ['separate', 'ignore'].includes(energy.roles?.get(type));
   const types = [...(energy.roles?.keys() ?? [])].filter((type) => !leftOut(type));
   if ([...types, ...names].some((name) => SO_FAR.test(name))) return true;
-  const readings = new Map();
-  for (const row of data) {
-    const day = dayOf(row);
-    for (const c of valueColumns) {
-      const key = energy.kind === 'typed' ? row[energy.typeColumn] ?? '' : c;
-      if (leftOut(key)) continue;
-      if (!readings.has(key)) readings.set(key, []);
-      readings.get(key).push({ value: amount(row[c]), day });
+  return marksFor(decimal).some((mark) => {
+    const readings = new Map();
+    for (const row of data) {
+      const day = dayOf(row);
+      for (const c of valueColumns) {
+        const key = energy.kind === 'typed' ? row[energy.typeColumn] ?? '' : c;
+        if (leftOut(key)) continue;
+        if (!readings.has(key)) readings.set(key, []);
+        readings.get(key).push({ value: amount(row[c], mark), day });
+      }
     }
-  }
-  return [...readings.values()].some(isRunningTotal);
+    return [...readings.values()].some(isRunningTotal);
+  });
 }
 
 function guessTyped(typeColumn, valueColumn, { data, hasDate, metered }) {
@@ -190,14 +196,15 @@ function guessUnnamed(column, wideColumns, data) {
   const inUse = wideColumns ?? (index === null ? [] : [index]);
   const sold = column !== null && EXPORT.test(column.name);
   let energy = { kind: 'columns', import: sold ? [] : inUse, export: sold ? inUse : [] };
-  const has = (test) => data.some((row) => inUse.some((c) => test(amount(row[c]))));
+  const decimal = findDecimal(data, inUse).decimal ?? '.'; // the sign is the same with either
+  const has = (test) => data.some((row) => inUse.some((c) => test(amount(row[c], decimal))));
   // An export column may write every amount as a negative number.
   if (has((value) => value < 0) && (!sold || has((value) => value > 0))) energy = { kind: 'signed', column: index, positive: sold ? 'export' : 'import' };
   else if (wideColumns) energy = { kind: 'typed', valueColumn: null, typeColumn: null, roles: new Map([['', 'import']]) };
   return { energy, questions: ['energy'] };
 }
 
-// { energy, valueColumns, questions }. `columns` are { index, name, kind }, without those known to be
+// { energy, valueColumns, decimal, questions }, where decimal is null if it is not known. `columns` are { index, name, kind }, without those known to be
 // something else. dayOf gives a row's date as text. `wideColumns` has the columns of a wide file's
 // intervals, or is null.
 export function guessEnergy({ columns, sample, data, hasDate, dayOf, wideColumns }) {
@@ -216,7 +223,9 @@ export function guessEnergy({ columns, sample, data, hasDate, dayOf, wideColumns
   const { energy, questions } = guess;
   const valueColumns = wideColumns
     ?? [energy.valueColumn, energy.column, energy.import, energy.export].flat().filter((c) => c != null);
+  const { decimal } = findDecimal(data, valueColumns);
   const names = columns.filter(({ index }) => valueColumns.includes(index)).map(({ name }) => name);
-  if (looksLikeRunningTotal({ data, energy, valueColumns, names, dayOf })) questions.push('energy', 'runningTotal');
-  return { energy, valueColumns, questions };
+  if (looksLikeRunningTotal({ data, energy, valueColumns, names, dayOf, decimal })) questions.push('energy', 'runningTotal');
+  if (decimal === null) questions.push('decimal');
+  return { energy, valueColumns, decimal, questions };
 }

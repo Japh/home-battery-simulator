@@ -422,6 +422,49 @@ test('values are written in full', () => {
   assert.deepEqual(values(comma)[0].slice(0, 2), [0.125, 3]);
 });
 
+test('thousands are separated by the mark that is not the decimal mark', () => {
+  const read = (decimal, ...numbers) => values(convert(table('d;t;kwh', ...numbers.map((value, h) => `01/07/2025;0${h}:00;${value}`)), long({ decimal })))[0].slice(0, numbers.length);
+  assert.deepEqual(read('.', '1,234', '1,234.5', '-0', '999', '1.234'), [1234, 1234.5, 0, 999, 1.234]);
+  assert.deepEqual(read('.', '3,456.', '+1,000'), [3456, 1000]);
+  assert.deepEqual(read(',', '1.234', '1.234,5', '999', '1,234', '0,123'), [1234, 1234.5, 999, 1.234, 0.123]);
+  const refuses = (decimal, value) => assert.equal(refused(() => read(decimal, value), 'bad-row').value, value);
+  for (const value of ['12,34,5', '1,23', '1234,567', '0,123', '1,234,56', '1,2345', ',123', '1.234,5', '1,234.5.6', '1,234e2']) refuses('.', value);
+  for (const value of ['12.34.5', '1.23', '1234.567', '0.123', '1,234.5', '1,2,3', '1,234,567']) refuses(',', value);
+  // The signs of signed columns and of negative exports are kept as before.
+  const signed = convert(table('d,t,kwh', '01/07/2025,00:00,"-1,234"', '01/07/2025,01:00,"+2,000"'), long({ unit: 'Wh', energy: { kind: 'signed', column: 2, positive: 'import' } }));
+  assert.deepEqual([signed.summary.import, signed.summary.export], [2, 1.234]);
+});
+
+test('rows with more values than there are columns are reported, unless every row has them', () => {
+  const extra = (lines, overrides) => {
+    const issue = noted(convert(table(...lines), long(overrides)), 'extra-cells');
+    return issue && [issue.count, issue.line];
+  };
+  const rows = (...values) => values.map((value, h) => `01/07/2025,0${h}:00,${value}`);
+  assert.deepEqual(extra(['d,t,wh', ...rows('250', '1,234', '300', '2,345')]), [2, 3]);
+  assert.deepEqual(extra(['d,t,wh,,', ...rows('250,,', '1,234,,', '300,,')]), [1, 3]); // columns without a name
+  // Not empty cells, a column without a name, or rows that are not readings.
+  assert.equal(extra(['d,t,wh', ...rows('250', '300,', '350,,,')]), undefined);
+  assert.equal(extra(['d,t,wh', ...rows('250,A', '300,A', '350,B')]), undefined);
+  assert.equal(extra(['d,t,wh', ...rows('250', '300'), ',,,,a note', 'Total,,1,234']), undefined);
+  assert.deepEqual(extra(['d,t,wh', ...rows('250,A', '1,234,A', '350,B')]), [1, 3]);
+  // Without a heading row, the usual width counts. A last column that is often empty is still a column.
+  const bare = { headerRow: null };
+  assert.deepEqual(extra(rows('250', '1,234', '300'), bare), [1, 2]);
+  assert.equal(extra(rows('250,', '300,', '350,4', '400,'), bare), undefined);
+  // Only the types in use.
+  const typed = { energy: { kind: 'typed', valueColumn: 3, typeColumn: 2, roles: new Map([['E1', 'import'], ['X', 'ignore']]) } };
+  assert.equal(extra(['d,t,type,wh', ...rows('E1,250', 'E1,300', 'X,1,234')], typed), undefined);
+  assert.deepEqual(extra(['d,t,type,wh', ...rows('E1,250', 'E1,1,300', 'X,1')], typed), [1, 3]);
+  // One row for each day.
+  const day = (date, first) => [date, first, ...new Array(23).fill('250')].join();
+  const wide = (...firsts) => extra([['d', ...Array.from({ length: 24 }, (_, h) => `${h}:00`)].join(), ...firsts.map((first, i) => day(`0${i + 1}/07/2025`, first))], {
+    layout: 'wide', timeColumn: null, wide: { firstColumn: 1, lastColumn: 24 }, energy: { kind: 'typed', valueColumn: null, typeColumn: null, roles: new Map([['', 'import']]) }
+  });
+  assert.deepEqual(wide('250', '1,234', '250'), [1, 3]);
+  assert.equal(wide('250', '300'), undefined);
+});
+
 test('quality is kept as a letter, and the least certain is kept in a sum', () => {
   const rows = ['A', 'estimated', 'Substituted', 'Final', 'Missing', 'n', '', 'odd', 'Actual read'].map((text, h) => `01/07/2025,0${h}:00,1,${text}`);
   const result = convert(table('d,t,kwh,q', ...rows), long({ qualityColumn: 3 }));

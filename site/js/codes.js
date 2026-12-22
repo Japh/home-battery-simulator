@@ -83,6 +83,7 @@ export const CONVERTER_CODES = {
   ],
   // `code` of an entry in `issues`. All have { line, count (of rows) }, except the last.
   issues: [
+    'extra-cells', // values beyond the last column in some rows, so a number may have been split at a comma
     'quality-unrecognised', // { value }: treated as actual
     'duplicate', // the same row again, dropped
     'repeated-hour', // the hour when clocks go back, without one row for each time it happens: unknown
@@ -104,6 +105,7 @@ export const CONVERTER_CODES = {
     'energy', // which column is what, or which way a single column of numbers goes
     'runningTotal', // with 'energy': a chosen column looks like a running total, of a meter or of each day
     'roles', // some types have no role yet, or the guess may be wrong
+    'decimal', // whether a comma, as in 1,234, separates thousands or decimals
     'unit',
     'quality' // a column may hold it, but its values are not known
   ]

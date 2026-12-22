@@ -125,8 +125,8 @@ function readCalendar(readings, zone) {
   };
 }
 
-// Month 13 is January of the next year.
-function monthStart(zone, year, month) {
+// The instant a local month starts. Month 13 is January of the next year.
+export function monthStart(zone, year, month) {
   const label = toLabel(year, month, 1);
   // Clocks that go forward at midnight skip the label itself.
   return zone.fromLocal(label)[0] ?? label - zone.offsetAt(label - DAY);

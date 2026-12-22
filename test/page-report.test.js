@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clockTime, date, dateRange, middleCut, money, payback, percent } from '../site/js/page/format.js';
-import { billMonths, describeHour, describePoorMonths, describeQuality, gapLength, hourly, leftOutTexts, lessBought, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
+import { billMonths, describeHour, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, lessBought, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
 import { calculate } from '../site/js/results.js';
 import { fullCoverage, period, planOf, readingsFrom, utc } from './helpers.js';
 
@@ -100,6 +100,36 @@ test('the length of a gap fits the times beside it when clocks change', () => {
   assert.equal(length('2025-10-04T15:00Z', '2025-10-04T17:00Z'), '2 hours, as clocks went forward'); // 1 am to 4 am
   assert.equal(length('2025-10-04T15:00Z', '2025-10-04T17:00Z', 'Australia/Brisbane'), '2 hours');
   assert.equal(length('2025-03-01T13:00Z', '2025-04-20T14:00Z'), '50 days');
+});
+
+test('a month of the bills is complete if only the edges of the file are absent, by two hours at most', () => {
+  const months = (zone, { gaps = [], cut = 0 } = {}) => {
+    const hours = 365 * 24 - cut;
+    const readings = readingsFrom(YEAR.start, 60, new Array(hours).fill(1));
+    const coverage = { ...fullCoverage(readings), gaps };
+    const exam = { zone, coverage, months: calculate({ readings, coverage, plan: planOf(0.3), zone, quotes: [], efficiency: 1, wear: 0 }).months };
+    return billMonths(exam).map((month) => isWholeMonth(month, exam));
+  };
+  const all = new Array(12).fill(true);
+  const but = (m) => all.map((_, i) => i !== m);
+  assert.deepEqual(months('Australia/Brisbane'), all);
+  assert.deepEqual(months('Australia/Sydney'), all); // January starts an hour late
+  assert.deepEqual(months('Australia/Adelaide'), all);
+  assert.deepEqual(months('Australia/Perth'), all); // December ends two hours early
+  assert.deepEqual(months('Australia/Brisbane', { cut: 2 }), all);
+  assert.deepEqual(months('Australia/Brisbane', { cut: 3 }), but(11));
+  // Any other gap counts, however short.
+  const start = utc('2025-05-10T00:00Z');
+  assert.deepEqual(months('Australia/Sydney', { gaps: [{ start, end: start + 30 }] }), but(4));
+});
+
+test('lengths of readings are written with a hyphen', () => {
+  const say = (minutes) => describeQuality({
+    readings: readingsFrom(YEAR.start, minutes, [1, 1]), coverage: YEAR, offsetMinutes: 600, zone: 'Australia/Brisbane',
+    quality: { missingMinutes: 0, periodMinutes: 60, intervals: 2, estimatedIntervals: 0 }
+  });
+  assert.deepEqual([5, 15, 30, 60].map((minutes) => /^All 2 (.*) from/.exec(plain(say(minutes)))?.[1]),
+    ['5-minute readings', '15-minute readings', 'half-hour readings', 'hourly readings']);
 });
 
 test('a few hours of a month are not compared with a bill', () => {

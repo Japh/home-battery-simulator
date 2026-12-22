@@ -51,6 +51,16 @@ test('dates as written and UTC dates both give the same readings as NEM12', () =
   }
 });
 
+test('a number split at a comma is reported, with either kind of date', () => {
+  for (const shifted of [false, true]) {
+    const rows = auroraRows(usage('2025-07-01', '2025-07-04', 30), shifted).flat();
+    rows[4] = rows[4].replace(/[^,]*$/, '1,234');
+    const { issues, datesMoved } = convertAurora(read(rows));
+    assert.equal(datesMoved, shifted);
+    assert.deepEqual(issues, [{ code: 'extra-cells', line: 6, count: 1 }]);
+  }
+});
+
 test('by hand: a UTC date is moved to the next day before 10:00, or 11:00 in summer', () => {
   // Wednesday 15 January 2025, daylight saving time. 11:00 local time is midnight UTC.
   const rows = Array.from({ length: 48 }, (_, h) => {

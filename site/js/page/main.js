@@ -416,7 +416,9 @@ function withConversion(action) {
 app.useConversion = () => withConversion((converter, value) => {
   const { id, name } = converter;
   // Its own id, as the same file may be converted again in another way.
-  useFile({ id: `${id}-${nextId++}`, name, data: value.data, converted: { ...converter, separateRows: value.summary.rows.leftOut.separate } });
+  useFile({ id: `${id}-${nextId++}`, name, data: value.data, converted: {
+    ...converter, separateRows: value.summary.rows.leftOut.separate, warnings: value.issues.filter(({ code }) => code === 'extra-cells')
+  } });
 });
 
 app.downloadConversion = () => withConversion((converter, { nem12 }) => {

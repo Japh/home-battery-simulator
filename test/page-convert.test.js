@@ -6,7 +6,7 @@ import { convert } from '../site/js/convert.js';
 import { parseNem12 } from '../site/js/nem12.js';
 import { clockChanges, describeClockFit, describeConversion, describeSentHours, downloadName, periodText } from '../site/js/page/conversion.js';
 import {
-  changeTimeColumn, changeZone, checkAnswers, columnUses, energyCheck, energyKey, fieldOfError, fileDoubt, isAuroraMapping, mappingOf, midnightSample,
+  changeTimeColumn, changeZone, checkAnswers, columnUses, commaQuestion, energyCheck, energyKey, fieldOfError, fileDoubt, isAuroraMapping, mappingOf, midnightSample,
   numberColumns, startAnswers, startAuroraAnswers, timeHint, typesOf, usesPlace
 } from '../site/js/page/convert-entry.js';
 import { deriveConverter } from '../site/js/page/converter.js';
@@ -144,6 +144,50 @@ test('the decimal mark comes from the columns that are used', () => {
   assert.ok(convert(source, mappingOf(source, answers, 'Australia/Brisbane')).summary.import > 0);
   answers.import = [2];
   assert.equal(mappingOf(source, answers, 'Australia/Brisbane').decimal, '.');
+});
+
+test('a comma that may separate thousands or decimals is asked about, and nothing is chosen', () => {
+  const brisbane = 'Australia/Brisbane';
+  const lines = DAYS.flatMap((day) => HALF_HOURS.map((at, i) => `${day};${timeText(at)};${i % 4 ? 250 : '1,234'};${i % 4 ? 250 : '1,234.5'};${i % 5}`));
+  const source = table('Date;Time;Used Wh;Grid Wh;Sent Wh', ...lines);
+  const answers = Object.assign(startAnswers(source, brisbane), { kind: 'columns', import: [2], export: [4], timeMarks: 'start', unit: 'Wh', mustCheck: false });
+  assert.deepEqual(checkAnswers(source, answers).map(({ id, text }) => [id, text]), [['convert-comma', 'Say what the comma in 1,234 means.']]);
+  assert.deepEqual(commaQuestion(source, answers).options, [['thousands', 'Thousands: 1234'], ['decimal', 'A decimal point: 1.234']]);
+  const converter = { table: source, answers, aurora: false, dates: null, datesUnsure: false, result: null };
+  assert.equal(deriveConverter({ converter, meter: { zone: brisbane } }).mapping, null);
+  const perDay = (comma) => {
+    answers.comma = comma;
+    assert.deepEqual(ids(source, answers), []);
+    return Number((convert(source, mappingOf(source, answers, brisbane)).summary.import / DAYS.length).toFixed(6));
+  };
+  assert.equal(perDay('thousands'), (12 * 1234 + 36 * 250) / 1000);
+  assert.equal(perDay('decimal'), (12 * 1.234 + 36 * 250) / 1000);
+  // Other columns may leave no doubt, and then the answer does not count.
+  answers.import = [3];
+  assert.equal(commaQuestion(source, answers).options, null);
+  assert.equal(mappingOf(source, answers, brisbane).decimal, '.');
+});
+
+test('there is nothing to have checked before a column is chosen', () => {
+  const source = table('Date,Time,Used kWh,Sent kWh', ...DAYS.flatMap((day) => HALF_HOURS.map((at, i) => `${day},${timeText(at)},0.${i % 7},0.${i % 5}`)));
+  const answers = { ...startAnswers(source, HOBART), mustCheck: true, clock: 'local', timeMarks: 'start' };
+  assert.equal(energyCheck(source, answers).confirm, 'I have checked these');
+  for (const none of [{ kind: 'columns', import: [], export: [] }, { kind: 'signed', signedColumn: null }, { kind: 'typed', valueColumn: null }]) {
+    assert.deepEqual(energyCheck(source, { ...answers, ...none }), { text: '', confirm: '' });
+    assert.ok(!ids(source, { ...answers, ...none }).includes('convert-checked'));
+  }
+});
+
+test('dates are not said to be corrected before the person says which day is right', () => {
+  const source = table('Date,Time Start,Time End,Tariff,kWh', '01/07/2025,00:00,00:30,T93OFFPEAK,0.5', '01/07/2025,00:00,00:30,T140,0');
+  const said = (converter) => {
+    const state = { converter: { table: source, answers: startAuroraAnswers(source), aurora: true, result: null, ...converter }, meter: { zone: HOBART } };
+    state.converter.result = { key: deriveConverter(state).key, value: { datesMoved: true } };
+    return deriveConverter(state).datesCorrected;
+  };
+  assert.equal(said({ dates: null, datesUnsure: true }), false);
+  assert.equal(said({ dates: 'utc', datesUnsure: true }), true);
+  assert.equal(said({ dates: null, datesUnsure: false }), true);
 });
 
 test('a wide file with end times is asked about midnight', () => {

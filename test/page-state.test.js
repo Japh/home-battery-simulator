@@ -185,6 +185,17 @@ test('a refusal that comes from the answer about solar offers the other answer',
   assert.equal(cannotRemedy(derive(short).meter).wholeFile, false);
 });
 
+test('rows with too many values are named first among the notes, also without an answer', () => {
+  const warnings = [{ code: 'extra-cells', count: 2, line: 1234 }];
+  const text = '2 rows have more values than there are columns. The first is line 1,234. A comma inside a number can cause this, which would make the figures wrong. Check the file.';
+  const short = home(flow('E1', YEAR.slice(0, 200), 0.4), flow('B1', YEAR.slice(0, 200), 0.2));
+  for (const [file, kind] of [[SOLAR, 'working'], [short, 'cannot']]) {
+    const { meter, kind: found } = derive(finished(file));
+    assert.equal(found, kind);
+    assert.equal(dataNotes(meter, file.data.issues, [], warnings)[0].replaceAll('\u00A0', ' '), text);
+  }
+});
+
 test('one meter listed twice is named as the cause, with the way out', () => {
   const state = finished(home(flow('E1', YEAR, 0.4), flow('E1', YEAR, 0.4, { serial: 'M2' }), flow('B1', YEAR, 0.2)));
   for (const { id, role } of derive(state).meter.channels) if (!role) chooseRole(state.meter, id, 'import');

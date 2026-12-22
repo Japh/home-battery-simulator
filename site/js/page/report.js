@@ -8,10 +8,10 @@ import { longestGaps, monthShares } from './meter-entry.js';
 import { centsText } from './plan-entry.js';
 import { assumptions } from './quote-entry.js';
 import {
-  billMonths, dataNotes, dayFigures, describeHour, describePoorMonths, describeQuality, gapLength, hourText, lessBought, monthlySavings, startingDays
+  billMonths, dataNotes, dayFigures, describeHour, describePoorMonths, describeQuality, gapLength, hourText, isWholeMonth, lessBought, monthlySavings, startingDays
 } from './report-data.js';
 import { timeZone } from '../time.js';
-import { ASK_INSTALLER, balanceText, describeWay, KIND_NAMES, oneWayText, paybackShort, WAYS } from './verdict-words.js';
+import { askInstaller, balanceText, describeWay, KIND_NAMES, oneWayText, paybackShort, WAYS } from './verdict-words.js';
 
 const section = (id, title, ...contents) => el('section', { id, 'aria-labelledby': `${id}-title` }, el('h2', { id: `${id}-title` }, title), contents);
 
@@ -47,7 +47,7 @@ function comparison(app, { quotes, words }, symbol, chosen) {
   return section('compared', 'Your quotes compared',
     el('p', null, `Each battery is judged over its own warranty.${warranties.size > 1 ? ' A longer warranty gives a battery more time to pay for itself.' : ''}`),
     table({
-      label: 'Your quotes compared', head: ['Quote', 'Price', 'Break-even price', 'Saves in year 1', 'Paid back', 'At end of warranty'],
+      label: 'Your quotes compared', head: ['Quote', 'Price', 'Break-even price', 'Saves in year 1', 'Payback', 'At end of warranty'],
       rows: quotes.map((quote) => {
         const figures = quote.strategies[quote.best];
         const saves = quote.verdict.kind !== 'does-not-save';
@@ -83,7 +83,7 @@ function ways({ result, inputs: { plan } }, symbol, quote, forName) {
   return section('ways', 'Ways to run the battery', forName(),
     el('p', null, 'Many batteries let you choose how they run. The answer uses the way that saves the most.'),
     table({
-      label: 'Ways to run the battery', head: ['Way to run it', 'Yearly bill', 'Saves in year 1', 'Paid back', 'At end of warranty'],
+      label: 'Ways to run the battery', head: ['Way to run it', 'Yearly bill', 'Saves in year 1', 'Payback', 'At end of warranty'],
       rows: result.strategies.map((way) => {
         const figures = quote.strategies[way];
         const best = way === quote.best && figures.annualSavings > 0;
@@ -93,7 +93,7 @@ function ways({ result, inputs: { plan } }, symbol, quote, forName) {
         };
       })
     }),
-    quote.best === 'grid' && el('p', null, ASK_INSTALLER),
+    quote.best === 'grid' && el('p', null, askInstaller()),
     el('p', { class: 'small muted' }, 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. A smarter schedule could save more.'));
 }
 
@@ -190,13 +190,13 @@ function coverage(exam) {
 const actualMonths = (exam) => disclosure('real-months', 'Compare with your bills', el('p', null, 'These should match the kWh on your bills.'),
   table({
     label: 'Power bought and sent in each month', stacked: false, head: ['Month', 'Power bought', 'Power sent'],
-    rows: billMonths(exam).map(({ year, month, import: bought, export: sent, coverage: share }) =>
-      [`${MONTHS[month - 1]} ${year}${share < 0.9995 ? ' (part)' : ''}`, `${groupDigits(bought)} kWh`, `${groupDigits(sent)} kWh`])
+    rows: billMonths(exam).map(({ year, month, import: bought, export: sent }) =>
+      [`${MONTHS[month - 1]} ${year}${isWholeMonth({ year, month }, exam) ? '' : ' (part)'}`, `${groupDigits(bought)} kWh`, `${groupDigits(sent)} kWh`])
   }));
 
 function quality(app, { quotes, result }) {
   const { exam } = app.derived.meter;
-  const notes = dataNotes(app.derived.meter, app.state.file.data.issues, result.issues);
+  const notes = dataNotes(app.derived.meter, app.state.file.data.issues, result.issues, app.state.file.converted?.warnings);
   return section('quality', 'How good is your data?',
     el('p', null, el('strong', null, quotes[0].verdict.doubtful ? 'Good enough for a rough answer.' : 'Good enough for an answer.'), ` ${describeQuality(exam)}`),
     notes.length > 0 && bullets(notes), exam.coverage.missingMinutes > 0 && coverage(exam), actualMonths(exam));
@@ -218,7 +218,7 @@ function answerReport(app) {
 
 function cannotReport({ state, derived: { meter } }) {
   const { exam } = meter;
-  const notes = dataNotes(meter, state.file.data.issues);
+  const notes = dataNotes(meter, state.file.data.issues, [], state.file.converted?.warnings);
   const known = notes.length > 0 && section('notes', 'About your file', bullets(notes));
   if (exam.exportMissing) return known;
   return [

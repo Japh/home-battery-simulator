@@ -114,6 +114,34 @@ test('one joined local time column with import and export, semicolons and decima
   assert.deepEqual([mapping.headerRow, mapping.dateOrder, mapping.decimal, mapping.energy.kind], [1, 'ymd', ',', 'columns']);
 });
 
+test('a comma with three digits after it may be either, unless another number shows which', () => {
+  const found = (...numbers) => {
+    const { mapping, questions } = suggest(table('Date;Time;Import (Wh);Export (Wh)', ...numbers.map((value, h) => `01/07/2025;${pad(h)}:00;${value};0`)));
+    return questions.includes('decimal') ? 'asked' : mapping.decimal;
+  };
+  assert.equal(found('250', '1,234'), 'asked');
+  assert.equal(found('250', '-1,234'), 'asked');
+  assert.equal(found('1.234', '1,234'), 'asked');
+  assert.equal(found('1.234', '12.345'), '.');
+  assert.equal(found('250', '300'), '.');
+  for (const clear of ['0.5', '1,234.5', '1,234,567']) assert.equal(found('1,234', clear), '.', clear);
+  for (const clear of ['0,10', '12,5', '0,123', '1.234,5', '1.234.567', '1234,567']) assert.equal(found('1,234', clear), ',', clear);
+  assert.equal(found(...new Array(19).fill('1,234'), '12,34,5'), 'asked'); // a broken number shows nothing
+});
+
+test('running totals and sums are recognised with thousands separators', () => {
+  let total = 900;
+  const grouped = (value) => String(value).replace(/\B(?=(\d{3})+$)/g, ',');
+  const rows = READINGS.map(({ start }, i) => `${dateText(toLocal(start))};${timeText(toLocal(start))};${grouped(total += 100 + (i * 37) % 90)}`);
+  assert.ok(suggest(table('Date;Start;Value', ...rows)).questions.includes('runningTotal'));
+  const parts = READINGS.map(({ start }, i) => {
+    const [peak, off] = [600 + (i * 37) % 300, 500 + (i * 91) % 400];
+    return `${dateText(toLocal(start))};${timeText(toLocal(start))};${peak};${off};${grouped(peak + off)};0.5`;
+  });
+  const { mapping } = suggest(table('Date;Start;Peak Wh;Off peak Wh;Usage Wh;Export Wh', ...parts));
+  assert.deepEqual(mapping.energy.import, [2, 3]);
+});
+
 // Each reading's import as peak, shoulder and off-peak, in eighths so that sums are exact.
 const EIGHTHS = READINGS.map((reading, i) => ({ ...reading, import: (i % 40 + 1) / 8, export: (i % 5) / 8 }));
 const EXACT = readingsOf(direct(EIGHTHS));

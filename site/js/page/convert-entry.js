@@ -4,10 +4,10 @@
 // Answers use null for a question that is still open. Columns are indexes from 0.
 
 import { auroraMapping } from '../aurora.js';
-import { intervalNumbers, isBlank, readDate, readHeadings, readNumber, readRowTime, splitDateTime } from '../cells.js';
+import { DECIMAL_MARKS, findDecimal, intervalNumbers, isBlank, readDate, readHeadings, readNumber, readRowTime, splitDateTime } from '../cells.js';
 import { suggestMapping } from '../convert.js';
 import { DAY } from '../time.js';
-import { guessDateOrder, guessDecimal } from '../suggest.js';
+import { guessDateOrder } from '../suggest.js';
 import { looksLikeRunningTotal } from '../suggest-energy.js';
 import { clockTime, date } from './format.js';
 import { hasDaylightSaving } from './places.js';
@@ -46,6 +46,7 @@ export function startAnswers(table, zone, { mapping, questions } = suggestMappin
     signedColumn: energy.kind === 'signed' ? energy.column : null, positive: energy.kind === 'signed' && !asked('energy') ? energy.positive : null,
     typeColumn: energy.typeColumn ?? null, valueColumn: energy.valueColumn ?? null, roles: new Map(all ? [] : energy.roles ?? []),
     firstColumn: mapping.wide?.firstColumn ?? null, lastColumn: mapping.wide?.lastColumn ?? null,
+    comma: null, // 'thousands' or 'decimal', asked only if commaQuestion() has options
     unit: asked('unit') ? null : mapping.unit,
     qualityColumn: asked('quality') ? ASK_QUALITY : mapping.qualityColumn,
     mustCheck: asked('energy') || asked('roles'), // the energy columns or types are only a guess
@@ -59,7 +60,7 @@ export function fileDoubt(table, answers) {
   if (answers.layout === 'wide') return null;
   const first = firstRowOf(table, answers);
   const hasNumbers = columnsOf(table, answers).some(({ index }) => index !== answers.dateColumn && index !== answers.timeColumn
-    && table.rows.slice(first, first + SAMPLE).some((row) => !isBlank(row[index] ?? '') && ['.', ','].some((mark) => readNumber(row[index], mark) !== null)));
+    && table.rows.slice(first, first + SAMPLE).some((row) => !isBlank(row[index] ?? '') && DECIMAL_MARKS.some((mark) => readNumber(row[index], mark) !== null)));
   if (!hasNumbers) return 'no-numbers';
   return answers.dateIn === null ? 'no-times' : null;
 }
@@ -198,22 +199,39 @@ function valueColumnsOf(answers) {
   return [answers.kind === 'signed' ? answers.signedColumn : answers.valueColumn].filter((column) => column !== null);
 }
 
+// { decimal, sample, options }: options are the two things the comma in the sample could mean, or null if there is no doubt.
+export function commaQuestion(table, answers) {
+  const columns = valueColumnsOf(answers);
+  const first = firstRowOf(table, answers);
+  return once(table, `comma ${columns.join()} ${first}`, () => {
+    const { decimal, sample } = findDecimal(table.rows.slice(first), columns);
+    if (decimal !== null) return { decimal, sample, options: null };
+    return { decimal, sample, options: [['thousands', `Thousands: ${sample.replace(',', '')}`], ['decimal', `A decimal point: ${sample.replace(',', '.')}`]] };
+  });
+}
+
+// The decimal mark, or null while the comma is not explained.
+function decimalOf(table, answers) {
+  return commaQuestion(table, answers).decimal ?? (answers.comma && (answers.comma === 'decimal' ? ',' : '.'));
+}
+
 // Do the chosen columns look like totals that count up?
 function countsUp(table, answers) {
   const valueColumns = valueColumnsOf(answers);
   if (valueColumns.length === 0 || answers.dateColumn === null) return false;
   const first = firstRowOf(table, answers);
-  return once(table, `counts ${energyKey(table, answers)} ${answers.dateColumn} ${first}`, () => looksLikeRunningTotal({
+  const decimal = decimalOf(table, answers);
+  return once(table, `counts ${energyKey(table, answers)} ${answers.dateColumn} ${first} ${decimal}`, () => looksLikeRunningTotal({
     data: table.rows.slice(first), energy: energyOf(answers, table), valueColumns,
     names: answers.layout === 'wide' ? [] : columnsOf(table, answers).filter(({ index }) => valueColumns.includes(index)).map(({ name }) => name),
-    dayOf: (row) => splitDateTime(row[answers.dateColumn] ?? '')[0]
+    dayOf: (row) => splitDateTime(row[answers.dateColumn] ?? '')[0], decimal
   }));
 }
 
 // Must the person say that the energy answers are right, and why? Empty text if not.
 export function energyCheck(table, answers) {
   if (countsUp(table, answers)) return { text: questionText('runningTotal'), confirm: 'They are the use in each interval' };
-  if (!answers.mustCheck) return { text: '', confirm: '' };
+  if (!answers.mustCheck || valueColumnsOf(answers).length === 0) return { text: '', confirm: '' };
   return { text: questionText(answers.kind === 'typed' ? 'roles' : 'energy'), confirm: 'I have checked these' };
 }
 
@@ -289,6 +307,7 @@ export function checkAnswers(table, answers, { aurora = false, dates = null, dat
     && !isChecked(table, answers)) {
     add('convert-checked', countsUp(table, answers) ? 'Say that the columns hold the use in each interval, or choose others.' : 'Check the power columns, then tick the box.');
   }
+  if (decimalOf(table, answers) === null) add('convert-comma', `Say what the comma in ${commaQuestion(table, answers).sample} means.`);
   if (answers.unit === null) add('convert-unit', 'Choose a unit.');
   if (answers.qualityColumn === ASK_QUALITY) add('convert-quality', 'Choose a column, or say there is none.');
   if (aurora && datesUnsure && dates === null) add('convert-dates', 'Say which day the reading is from.');
@@ -297,12 +316,6 @@ export function checkAnswers(table, answers, { aurora = false, dates = null, dat
 
 // Does the result depend on where the home is? Not if the file's times are on a fixed clock.
 export const usesPlace = (table, answers) => answers.clock !== 'fixed' && !hasOwnClock(table, answers);
-
-function decimalOf(table, answers) {
-  const columns = valueColumnsOf(answers);
-  const first = firstRowOf(table, answers);
-  return once(table, `decimal ${columns.join()} ${first}`, () => guessDecimal(table.rows.slice(first), columns));
-}
 
 // The mapping for convert(). Call it only when checkAnswers() finds nothing wrong.
 export function mappingOf(table, answers, zone) {

@@ -83,11 +83,11 @@ test('several quotes are described by all their verdicts, not only the first', (
   // The first is ahead by more dollars, but by less than 5% of its price.
   const ahead = say([[8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']]);
   assert.equal(ahead.headline, 'Small would pay for itself in about 9.4 years, before its 10-year warranty ends.');
-  assert.equal(ahead.lead, 'Large comes out slightly further ahead in dollars, but it is too close to call.');
+  assert.equal(ahead.lead, 'Large comes out further ahead in dollars, but it is too close to call.');
   assert.equal(ahead.featured.name, 'Small');
   assert.equal(ahead.breakEven.label, 'Break-even price for Small');
   assert.deepEqual(ahead.figures[0], ['Price of this quote', '$6,743']);
-  assert.match(say([[9000, 9400, 9.5, 'A'], [8800, 9190, 9.5, 'B'], [6000, 6350, 9.4, 'C']]).lead, /^A and B come out slightly further ahead in dollars, but they are too close/);
+  assert.match(say([[9000, 9400, 9.5, 'A'], [8800, 9190, 9.5, 'B'], [6000, 6350, 9.4, 'C']]).lead, /^A and B come out further ahead in dollars, but they are too close/);
   // The first loses the fewest dollars, but only the other is close to its price.
   const behind = say([[2000, 1700, 12, 'Cheap'], [9000, 8650, 10.6, 'Dear']]);
   assert.equal(behind.headline, 'Neither of your two quotes clearly pays for itself. Dear comes closest.');
@@ -97,6 +97,18 @@ test('several quotes are described by all their verdicts, not only the first', (
   // Doubtful data softens each form.
   assert.match(say([[8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']], { quality: POOR }).headline, /^Small would probably pay for itself/);
   assert.match(say([[2000, 1700, 12, 'Cheap'], [9000, 8650, 10.6, 'Dear']], { quality: POOR }).lead, /^It would probably roughly break even/);
+});
+
+test('the advice about grid charging names the battery it is about', () => {
+  const advice = (...list) => {
+    const result = resultOf(list);
+    for (const quote of result.quotes) Object.assign(quote, { best: 'grid', strategies: { grid: quote.strategies.any } });
+    return describeAnswer(rankQuotes(result), result, planOf(0.3), 'dollar').lead;
+  };
+  // Another quote is named just before it.
+  assert.match(advice([8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']),
+    /^Large comes out further ahead .* close to call\. Ask the installer whether Small and your plan allow charging from the grid\.$/);
+  assert.match(advice([6100, 7044, 8.5]), /whether this battery and your plan allow/);
 });
 
 test('payback after 25 years but within the warranty', () => {

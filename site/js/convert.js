@@ -20,7 +20,7 @@
 //   wide            { firstColumn, lastColumn } of the intervals, or null
 //   unit            'kWh', 'Wh' or 'kW'
 //   qualityColumn   or null. Yes and no are understood if its heading asks about estimates.
-//   decimal         '.' or ','
+//   decimal         '.' or ','; the other one may separate thousands
 
 import {
   asksIfEstimated, isBlank, QUALITIES, readDate, readEstimated, readHeadings, readNumber, readQuality, readRowTime, splitDateTime
@@ -141,6 +141,22 @@ function negativeColumns({ rows }, { headerRow, decimal }, cells) {
   }));
 }
 
+// Reports rows with a value beyond the last column, as a comma inside a number leaves. The last column is the last
+// one with a name, or without names the last of a row of the usual width. A column that has a value in every row
+// only lacks a name.
+function reportExtraCells({ rows }, headerRow, used, report) {
+  let width;
+  if (headerRow == null) {
+    const widths = new Map();
+    for (const r of used) widths.set(rows[r].length, (widths.get(rows[r].length) ?? 0) + 1);
+    [width] = [...widths].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a), [0, 0]);
+  } else {
+    const filled = used.reduce((least, r) => Math.min(least, rows[r].findLastIndex(Boolean) + 1), Infinity);
+    width = Math.max(rows[headerRow].findLastIndex(Boolean) + 1, filled);
+  }
+  for (const r of used) if (rows[r].findLastIndex(Boolean) >= width) report.add('extra-cells', r);
+}
+
 // Every reading in the file as it is written there, in file order:
 // { row, source, label, midnight, offset, value, quality }. A source is { flow, type }: one flow, or
 // one of the types or columns that make it up.
@@ -161,6 +177,7 @@ function readEntries(table, mapping, report, leftOut) {
     return sources.get(type);
   };
   const entries = [];
+  const used = []; // rows
   const unassigned = new Set();
   let dateOnly = 0;
   let bad = null;
@@ -191,6 +208,7 @@ function readEntries(table, mapping, report, leftOut) {
       unassigned.add(type);
       continue;
     }
+    used.push(r);
     const qualityCell = qualityColumn == null ? '' : row[qualityColumn] ?? '';
     const qualityText = isBlank(qualityCell) ? '' : qualityCell;
     const quality = qualityOf(qualityText) ?? 'A';
@@ -229,6 +247,7 @@ function readEntries(table, mapping, report, leftOut) {
   if (bad) throw new InputError('bad-row', bad);
   if (sources.size > MAX_TYPES) throw new InputError('too-many-types', { count: sources.size, limit: MAX_TYPES });
   if (entries.length === 0) throw new InputError('no-rows');
+  reportExtraCells(table, headerRow, used, report);
   return { entries, sources: [...sources.values()], wide: layout === 'wide' };
 }
 

@@ -2,7 +2,7 @@
 
 import { runBattery } from '../battery.js';
 import { createSchedule } from '../plan.js';
-import { typicalDay } from '../results.js';
+import { monthStart, typicalDay } from '../results.js';
 import { DAY, timeZone, toLabel } from '../time.js';
 import { capitalise, clockTime, date, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent } from './format.js';
 import { colourStep } from './plan-entry.js';
@@ -107,7 +107,7 @@ export function lessBought({ baseline }, { energy }) {
   return `With this battery you would have bought ${percent(Math.abs(change))} ${change > 0 ? 'less' : 'more'} power from the grid.`;
 }
 
-const READING_NAMES = { 5: '5 minute readings', 15: '15 minute readings', 30: 'half-hour readings', 60: 'hourly readings' };
+const READING_NAMES = { 5: '5-minute readings', 15: '15-minute readings', 30: 'half-hour readings', 60: 'hourly readings' };
 
 // Sentences about how complete the data is.
 export function describeQuality(exam) {
@@ -145,14 +145,15 @@ export function leftOutTexts({ coverage, offsetMinutes, zone }, { before = true 
 }
 
 // Everything to know about the data behind an answer, or behind not having one. `found` is from
-// checkMeterEntry(), `fileIssues` from reading the file and `resultIssues` from calculate().
-export function dataNotes(found, fileIssues, resultIssues = []) {
+// checkMeterEntry(), `fileIssues` from reading the file, `resultIssues` from calculate() and `warnings` from convert().
+export function dataNotes(found, fileIssues, resultIssues = [], warnings = []) {
   const { exam, solar, usesSolarStart, channels } = found;
   const inUse = new Set(channels.filter(({ role }) => role !== 'ignore' && role !== 'separate').map(({ id }) => id));
   // A channel that was empty from the start is not among those the person was asked about.
   const issues = fileIssues.filter(({ code, channel, nmi }) => channel === undefined || inUse.has(channel)
     || (code.startsWith('channel-') && channels.some((one) => one.id.startsWith(`${nmi},`))) || code === 'unit-not-used');
   const texts = [
+    ...warnings.map(converterIssueText),
     ...(exam.readings ? [
       ...implausibleTexts(exam),
       usesSolarStart && `Readings before ${solar} are not used, because power sent to the grid is not recorded until then.`,
@@ -198,6 +199,16 @@ export function gapLength({ start, end }, zoneName) {
 // Months to compare with bills. A few hours at the edge of a file, such as those that a clock change or a
 // different time zone leaves over, are not worth comparing.
 export const billMonths = ({ months }) => months.filter(({ days }) => days >= 1);
+
+const EDGE = 120; // minutes
+
+// Is a month complete enough to match a bill? Up to two hours may be absent where the file starts or ends, as its
+// days may be on another clock than the home's.
+export function isWholeMonth({ year, month }, { coverage, zone }) {
+  const [start, end] = [month, month + 1].map((one) => monthStart(timeZone(zone), year, one));
+  const absent = Math.max(coverage.start - start, 0) + Math.max(end - coverage.end, 0);
+  return absent <= EDGE && coverage.gaps.every((gap) => gap.end <= start || gap.start >= end);
+}
 
 // "June has 7% of its readings, July 16% and August 62%." Empty if every month is nearly complete.
 export function describePoorMonths(shares) {

@@ -139,6 +139,7 @@ const CONVERTER_REASONS = {
 };
 
 const CONVERTER_ISSUES = {
+  'extra-cells': ({ count, line }) => `${plural(count, 'row')} ${count === 1 ? 'has' : 'have'} more values than there are columns. The first is line ${groupDigits(line)}. A comma inside a number can cause this, which would make the figures wrong. Check the file.`,
   'quality-unrecognised': (issue) => `${plural(issue.count, 'reading')} ${isAre(issue.count)} marked ${quoted(issue.value)} or something else that is not recognised. They are treated as actual readings.`,
   duplicate: ({ count }) => `${plural(count, 'row')} ${count === 1 ? 'appears' : 'appear'} twice with the same values. One of each is used.`,
   'repeated-hour': ({ count }) => `Clocks go back once a year, and ${plural(count, 'reading')} could belong to either hour. ${count === 1 ? 'It is' : 'They are'} treated as missing.`,
@@ -168,6 +169,7 @@ const QUESTIONS = {
   energy: () => 'Please check. The column names do not make this certain.',
   runningTotal: () => 'These columns look like running totals, which count up. The simulator needs the power used in each interval.',
   roles: () => 'Please check. The names in the file do not make this certain.',
+  decimal: () => 'A comma in these numbers can mean two things.',
   unit: () => 'The file does not say which unit it uses.',
   quality: () => 'One column may say whether readings were estimated, but it is not certain.'
 };

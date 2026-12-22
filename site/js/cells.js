@@ -115,12 +115,35 @@ export function readRowTime(text, timeMarks) {
 
 export const isBlank = (text) => text === '' || /^(n\/?a|null|nan|[-–—]{1,3})$/i.test(text);
 
-// NaN for a blank cell, which is an unknown reading.
+// Numbers with thousands separators, by their decimal mark. The other mark separates the thousands.
+export const DECIMAL_MARKS = ['.', ','];
+const GROUPED = { '.': /^[-+]?(?!0,)\d{1,3}(,\d{3})+(\.\d*)?$/, ',': /^[-+]?(?!0\.)\d{1,3}(\.\d{3})+(,\d*)?$/ };
+
+// NaN for a blank cell, which is an unknown reading. `decimal` is one of DECIMAL_MARKS.
 export function readNumber(text, decimal) {
   if (isBlank(text)) return NaN;
-  if (text.length > MAX_LENGTH || (decimal === ',' && text.includes('.'))) return null;
-  const plain = decimal === ',' ? text.replace(',', '.') : text;
+  if (text.length > MAX_LENGTH) return null;
+  const ungrouped = GROUPED[decimal].test(text) ? text.replaceAll(decimal === ',' ? '.' : ',', '') : text;
+  if (decimal === ',' && ungrouped.includes('.')) return null;
+  const plain = decimal === ',' ? ungrouped.replace(',', '.') : ungrouped;
   return /^[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d{1,3})?$/i.test(plain) ? Number(plain) + 0 : null; // + 0 turns -0 into 0
+}
+
+// The decimal mark in some columns: { decimal, sample }. The first number that only one mark can explain, such as
+// 0,5 or 1,234.5, settles it. If there is none, numbers such as 1,234 can mean two things: decimal is null and
+// sample the first of them. Without commas a full stop is the decimal mark.
+export function findDecimal(rows, columns) {
+  let sample = null;
+  for (const row of rows) {
+    for (const column of columns) {
+      const text = row[column] ?? '';
+      if (!/[.,]/.test(text)) continue;
+      const fits = DECIMAL_MARKS.filter((mark) => readNumber(text, mark) !== null);
+      if (fits.length === 1) return { decimal: fits[0], sample: null };
+      if (fits.length === 2 && text.includes(',')) sample ??= text;
+    }
+  }
+  return { decimal: sample === null ? '.' : null, sample };
 }
 
 // Does a column answer yes or no to whether readings are estimated? N there does not mean missing.

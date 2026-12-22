@@ -36,7 +36,7 @@ const sameRates = (plan) => (ratesInUse(plan).length === 1 ? 'Your plan has one 
 
 export const oneWayText = (plan) => `${sameRates(plan)}, so there is only one sensible way to run the battery: use stored power whenever you need it.`;
 
-export const ASK_INSTALLER = 'Ask the installer whether this battery and your plan allow charging from the grid.';
+export const askInstaller = (battery = 'this battery') => `Ask the installer whether ${battery} and your plan allow charging from the grid.`;
 export const NOT_ADVICE = 'This is an estimate from past usage, not financial advice.';
 
 export const KIND_NAMES = {
@@ -118,7 +118,7 @@ function describeSeveral(quotes, result, plan, symbol) {
     const above = quotes.slice(0, quotes.indexOf(pays)).map(({ name }) => name);
     return {
       headline: `${pays.name} ${paysBack}`,
-      lead: [`${list(above)} ${above.length === 1 ? 'comes' : 'come'} out slightly further ahead in dollars, but ${above.length === 1 ? 'it is' : 'they are'} too close to call.`],
+      lead: [`${list(above)} ${above.length === 1 ? 'comes' : 'come'} out further ahead in dollars, but ${above.length === 1 ? 'it is' : 'they are'} too close to call.`],
       featured: pays
     };
   }
@@ -177,7 +177,7 @@ export function describeAnswer(quotes, result, plan, currencyId) {
   const { symbol } = currencyOf(currencyId);
   const several = quotes.length > 1;
   const { headline, lead, featured } = several ? describeSeveral(quotes, result, plan, symbol) : describeOne(quotes[0], result, plan);
-  if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(ASK_INSTALLER);
+  if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? featured.name : undefined));
   return {
     headline, lead: lead.join(' '), featured, care: featured.verdict.reasons.map(careText),
     breakEven: describeBreakEven(featured, several, symbol), figures: listFigures(featured, result, symbol)

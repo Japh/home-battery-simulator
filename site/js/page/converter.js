@@ -3,7 +3,7 @@
 // result, downloaded }, where result is { key, value } or { key, error } for the mapping with that key.
 
 import {
-  ASK_QUALITY, changeTimeColumn, changeZone, checkAnswers, clockOptions, columnsOf, columnUses, dateQuestion, energyCheck, energyKey, fieldOfError,
+  ASK_QUALITY, changeTimeColumn, changeZone, checkAnswers, clockOptions, columnsOf, columnUses, commaQuestion, dateQuestion, energyCheck, energyKey, fieldOfError,
   fileDoubt, firstRows, hasOwnClock, headerRowOf, isAuroraMapping, isChecked, mappingKey, mappingOf, midnightSample, numberColumns, timeHint, typesOf, wideText
 } from './convert-entry.js';
 import { describeClockFit, describeLeftOut, describeSentHours, perDayText, periodText, readingName, readingValue, viewName } from './conversion.js';
@@ -17,7 +17,7 @@ import { placeFields } from './step-meter.js';
 import { leftOutTexts } from './report-data.js';
 import { converterErrorText, converterIssueText, fileDoubtText } from './words.js';
 
-// What follows from the answers: { problems, mapping, key, aurora, value, error }. mapping is null while there are problems.
+// What follows from the answers: { problems, mapping, key, aurora, value, error, datesCorrected }. mapping is null while there are problems.
 export function deriveConverter({ converter, meter }) {
   const { table: rows, answers, aurora, dates, result } = converter;
   // The dates of an Aurora file can only be corrected while its other answers stay as they were.
@@ -34,6 +34,8 @@ export function deriveConverter({ converter, meter }) {
     const text = converterErrorText(found.error);
     found.problems = [...problems, { id: fieldOfError(found.error, answers) ?? 'convert-check', text, link: text }];
   }
+  // Whether to say that dates were corrected: not while the person has yet to say which day is right.
+  found.datesCorrected = Boolean(found.value?.datesMoved) && !problems.some(({ id }) => id === 'convert-dates');
   return found;
 }
 
@@ -163,6 +165,7 @@ function energyQuestions(fields) {
   const { app, answers, rows, set, problem, column, wide, columnOptions, columns } = fields;
   const { kind } = answers;
   const check = energyCheck(rows, answers);
+  const comma = commaQuestion(rows, answers);
   const quality = answers.qualityColumn;
   return el('section', { class: 'stack', 'aria-labelledby': 'convert-energy-title' }, el('h3', { id: 'convert-energy-title' }, '4. Power bought and sent'),
     radioField({
@@ -181,6 +184,10 @@ function energyQuestions(fields) {
       id: 'convert-checked', label: check.confirm, checked: isChecked(rows, answers), error: problem('convert-checked'),
       change: (on) => app.convertEdit(() => { answers.checked = on ? energyKey(rows, answers) : null; })
     })),
+    comma.options && radioField({
+      id: 'convert-comma', legend: `What does the comma in ${comma.sample} mean?`, value: answers.comma, error: problem('convert-comma'),
+      options: comma.options, change: (value) => set({ comma: value })
+    }),
     selectField({
       id: 'convert-unit', label: 'Unit', value: answers.unit, choose: answers.unit === null ? 'Choose' : null, options: ['kWh', 'Wh', 'kW'].map((unit) => [unit, unit]), error: problem('convert-unit'),
       hint: answers.unit === 'kW' ? 'Average power, turned into energy using the length of each reading.' : null, change: (unit) => set({ unit })
@@ -221,7 +228,8 @@ function auroraQuestions({ app, converter, answers, rows, derived, problem }) {
 function checkSection(fields) {
   const { app, converter, derived, meter } = fields;
   const { value, error, problems } = derived;
-  const notes = value ? [...value.issues.map(converterIssueText), ...describeLeftOut(value.summary, value),
+  const extra = value?.issues.find(({ code }) => code === 'extra-cells');
+  const notes = value ? [...value.issues.filter((issue) => issue !== extra).map(converterIssueText), ...describeLeftOut(value.summary, value),
     ...leftOutTexts({ coverage: value.period, offsetMinutes: value.data.offsetMinutes, zone: meter.zone })] : [];
   const sent = value && describeSentHours(value.sentHours);
   const list = converter.asked ? problems : problems.filter(() => error);
@@ -235,10 +243,11 @@ function checkSection(fields) {
       el('ul', null, list.map((one) => el('li', null, one.id === 'convert-check' ? one.text : linkTo(one))))),
     open.length > 0 && el('div', { id: 'convert-open' }, el('p', null, el('strong', null, 'Still to answer')), el('ul', null, open.map((one) => el('li', null, linkTo(one))))),
     value ? [
+      extra && el('p', { class: 'note', id: 'convert-extra' }, el('strong', null, converterIssueText(extra))),
       facts([['Period', periodText(value, meter.zone)], ['Each reading covers', lengths(value.summary.lengths)],
         ['Power bought', perDayText(value.perDay.import)], ['Power sent', perDayText(value.perDay.export)]]),
       sent && el('p', { class: sent.isOdd ? 'note' : 'small' }, sent.text),
-      value.datesMoved && el('p', { class: 'small' }, 'Early-morning dates in this file were corrected.'),
+      derived.datesCorrected && el('p', { class: 'small' }, 'Early-morning dates in this file were corrected.'),
       value.views.length > 1 && selectField({
         id: 'convert-view', label: 'Show', value: Math.min(converter.view, value.views.length - 1), options: value.views.map((view, i) => [i, viewName(view, meter.zone)]),
         change: (view) => { converter.view = Number(view); app.render(); }

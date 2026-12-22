@@ -193,12 +193,6 @@ function findUnit(texts) {
   return units.size === 1 ? { kwh: 'kWh', wh: 'Wh', kw: 'kW' }[[...units][0]] : null;
 }
 
-// The decimal mark in some columns, from the first number that has one.
-export function guessDecimal(data, valueColumns) {
-  const punctuated = data.find((row) => valueColumns.some((c) => /\d?[.,]\d/.test(row[c] ?? '')));
-  return punctuated && valueColumns.some((c) => (punctuated[c] ?? '').includes(',')) ? ',' : '.';
-}
-
 function describeColumns(names, sample, wide) {
   const width = Math.min(MAX_COLUMNS, sample.reduce((most, row) => Math.max(most, row.length), 0));
   const columns = [];
@@ -226,7 +220,7 @@ export function suggestMapping({ rows }, zone) {
   const texts = columns.filter(({ kind }) => kind === 'text');
   const unitColumn = texts.find((column) => valuesOf(column).every((text) => UNIT_CELL.test(text)));
   const quality = findQuality(texts.filter((column) => column !== unitColumn), valuesOf);
-  const { energy, valueColumns, questions } = guessEnergy({
+  const { energy, valueColumns, decimal, questions } = guessEnergy({
     columns: columns.filter((column) => ![unitColumn, quality.column].includes(column)),
     sample, data, hasDate: (row) => timeColumns.date !== null && isDate(row[timeColumns.date.index] ?? ''),
     dayOf: (row) => (timeColumns.date ? splitDateTime(row[timeColumns.date.index] ?? '')[0] : ''),
@@ -236,7 +230,7 @@ export function suggestMapping({ rows }, zone) {
   return {
     mapping: {
       headerRow, layout: wide ? 'wide' : 'long', ...times.parts, energy, wide,
-      unit: unit ?? 'kWh', qualityColumn: quality.column?.index ?? null, decimal: guessDecimal(data, valueColumns)
+      unit: unit ?? 'kWh', qualityColumn: quality.column?.index ?? null, decimal: decimal ?? '.'
     },
     questions: [...new Set([...times.questions, ...questions, ...(unit ? [] : ['unit']), ...(quality.unsure ? ['quality'] : [])])]
   };
