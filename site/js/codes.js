@@ -50,3 +50,61 @@ export const DATA_CODES = {
     'identical-meters' // { count (of days), day, channels }: the same values twice, days not used
   ]
 };
+
+// Every code that table.js, convert.js and aurora.js can produce. `line` is the first line of the
+// user's file concerned, right even if cells contain line breaks. `column` is counted from 1.
+export const CONVERTER_CODES = {
+  // InputError codes.
+  errors: [
+    'spreadsheet', // {}: xlsx, xls or ods; it can be saved as CSV
+    'not-text', // {}: other binary content
+    'empty-file', // {}
+    'open-quote', // { line }: a quoted cell that never ends
+    'mapping-incomplete', // { field }: a part of the mapping is not chosen yet
+    'bad-heading', // { line, column, value }: a wide column whose heading is not a time
+    'types-unassigned', // { types }: texts in the type column without a role
+    'bad-row', // { line, count (of bad rows), reason, value, column (or null) }
+    'no-rows', // {}: only headings, or no row is a reading that is in use
+    'no-times', // { line }: the rows have dates without times, as with daily totals
+    'too-many-types', // { count, limit }: in use at once
+    'interval-length', // { line, minutes (the shortest step found, or null) }: not 5, 15, 30 or 60
+    'type-lengths', // { line, type, minutes, others }: a type with longer intervals than the others in its flow
+    'duplicate-differs', // { line, otherLine, count }: two rows for one time and type, with different values
+    'misaligned', // { line, count, minutes }: readings that do not start on a whole interval
+    'too-long' // { start, end }: more than 20 years
+  ],
+  // `reason` of a bad-row error.
+  reasons: [
+    'date',
+    'time',
+    'value', // not a number
+    'negative-value', // in an import or export column
+    'too-large' // more than 10,000 kWh in one interval
+  ],
+  // `code` of an entry in `issues`. All have { line, count (of rows) }, except the last.
+  issues: [
+    'quality-unrecognised', // { value }: treated as actual
+    'duplicate', // the same row again, dropped
+    'repeated-hour', // the hour when clocks go back, without one row for each time it happens: unknown
+    'skipped-hour', // a value for the hour that clocks skip: ignored
+    'negative-export', // { column }: an export column with only negative numbers, read without the sign
+    'length-changed', // readings that may be of either of two interval lengths: unknown
+    'type-missing', // readings of a flow with one of its types or columns missing: unknown
+    'partial-types', // { types }: intervals counted without any of these, as they do not cover the whole flow
+    'date-unclear', // Aurora files with UTC dates: rows that may be for either of two days: unknown
+    'implausible-energy' // { flow, perDay }: more than 150 kWh a day on average over the known readings
+  ],
+  // Names in `questions` from suggestMapping: what the user must choose or confirm.
+  questions: [
+    'dateColumn', // not found
+    'timeColumn', // not found
+    'dateOrder', // day first and month first both fit
+    'timeMarks', // start or end of the interval
+    'clock',
+    'energy', // which column is what, or which way a single column of numbers goes
+    'runningTotal', // with 'energy': a chosen column looks like a running total, of a meter or of each day
+    'roles', // some types have no role yet, or the guess may be wrong
+    'unit',
+    'quality' // a column may hold it, but its values are not known
+  ]
+};

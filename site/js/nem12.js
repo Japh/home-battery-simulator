@@ -3,10 +3,10 @@
 import { InputError } from './errors.js';
 import { DAY, labelParts, toLabel } from './time.js';
 
-const LENGTHS = [5, 15, 30, 60];
-const MAX_DAYS = 20 * 365.25;
+export const LENGTHS = [5, 15, 30, 60];
+export const MAX_DAYS = 20 * 365.25;
 const MAX_CHANNELS = 1000;
-const MAX_KWH = 10000; // in one interval
+export const MAX_KWH = 10000; // in one interval
 const MARKER = 'HBSIM';
 const TO_KWH = new Map([['WH', (value) => value / 1000], ['KWH', (value) => value], ['MWH', (value) => value * 1000]]);
 

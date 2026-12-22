@@ -89,8 +89,9 @@ function createZone(name) {
     // The instants at which local clocks show a label, earliest first: normally one, two when
     // clocks go back, none for a time skipped when they go forward.
     fromLocal(label) {
-      const offsets = new Set([offsetAt(label - DAY), offsetAt(label + DAY)]);
-      return [...offsets]
+      const offsets = [offsetAt(label - DAY), offsetAt(label + DAY)];
+      if (offsets[0] === offsets[1]) return [label - offsets[0]]; // no change nearby, the usual case
+      return offsets
         .map((offset) => label - offset)
         .filter((instant) => instant + offsetAt(instant) === label)
         .sort((a, b) => a - b);
