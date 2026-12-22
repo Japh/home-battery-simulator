@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; worker-src blob:; form-action 'none'; base-uri 'none'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Battery Simulator</title>
+<meta name="description" content="See what a battery would have saved you, using your own meter data.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/page/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to your details</a>
+
+<section class="example" id="example" aria-label="Example data" hidden>
+  <div class="wrap">
+    <p><strong>Example data.</strong> This home and quote are invented.</p>
+    <button type="button" id="leave-example">Use my own data</button>
+  </div>
+</section>
+
+<header class="band" id="band">
+  <div class="wrap">
+    <div class="site">
+      <h1>Home Battery Simulator</h1>
+      <a href="#leaves-out" id="to-leaves-out">What this leaves out</a>
+    </div>
+    <div id="band-state">
+      <h2 id="headline" tabindex="-1">Does this battery make financial sense for you?</h2>
+      <p class="lead">See what a battery would have saved you, using your own meter data.</p>
+    </div>
+    <noscript><p class="lead">This page needs JavaScript to read your file and work out an answer. Turn it on, then reload.</p></noscript>
+  </div>
+</header>
+
+<main class="wrap" id="main" tabindex="-1">
+  <div class="columns" id="details">
+    <div class="inputs" id="inputs"></div>
+    <div class="report" id="report"></div>
+  </div>
+  <div class="converter" id="converter" hidden></div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <section aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Privacy</h2>
+      <p>Your meter file is processed in your browser. It is not uploaded or saved. Closing or reloading this page clears everything you entered.</p>
+      <p>This page is hosted on GitHub Pages. Like most web hosts, GitHub logs the IP address of each visitor.</p>
+    </section>
+    <section aria-labelledby="about-title">
+      <h2 id="about-title">About this estimate</h2>
+      <p>Home Battery Simulator simulates your quoted battery against your own meter readings, interval by interval, rather than estimating from averages.</p>
+      <p>It is an estimate, not financial advice. <a href="https://github.com/Japh/home-battery-simulator/blob/main/docs/METHOD.md">Calculation method</a>. <a href="https://github.com/Japh/home-battery-simulator">Source code</a>.</p>
+    </section>
+  </div>
+</footer>
+
+<input type="file" id="file" hidden accept=".csv,.txt,.dat,.nem12,text/csv,text/plain">
+<p id="status" class="hidden-visually" role="status"></p>
+</body>
+</html>

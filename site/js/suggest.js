@@ -82,7 +82,8 @@ function kindOfColumn(name, cells) {
   return ['time', 'number'].find((kind) => share(kind) >= MOST) ?? 'text';
 }
 
-function guessDateOrder(texts) {
+// { dateOrder, sure }: the order that reads most of these dates, and whether no other order fits as well.
+export function guessDateOrder(texts) {
   const dates = [...new Set(texts.map((text) => splitDateTime(text)[0]))];
   const days = ORDERS.map((order) => dates.map((date) => readDate(date, order)));
   const fits = days.map((list) => countWhere(list, (day) => day !== null));
@@ -192,6 +193,12 @@ function findUnit(texts) {
   return units.size === 1 ? { kwh: 'kWh', wh: 'Wh', kw: 'kW' }[[...units][0]] : null;
 }
 
+// The decimal mark in some columns, from the first number that has one.
+export function guessDecimal(data, valueColumns) {
+  const punctuated = data.find((row) => valueColumns.some((c) => /\d?[.,]\d/.test(row[c] ?? '')));
+  return punctuated && valueColumns.some((c) => (punctuated[c] ?? '').includes(',')) ? ',' : '.';
+}
+
 function describeColumns(names, sample, wide) {
   const width = Math.min(MAX_COLUMNS, sample.reduce((most, row) => Math.max(most, row.length), 0));
   const columns = [];
@@ -226,12 +233,10 @@ export function suggestMapping({ rows }, zone) {
     wideColumns: wide && Array.from({ length: wide.lastColumn - wide.firstColumn + 1 }, (_, i) => wide.firstColumn + i)
   });
   const unit = findUnit(unitColumn ? valuesOf(unitColumn) : wide ? names : valueColumns.map((c) => names[c] ?? ''));
-  const punctuated = data.find((row) => valueColumns.some((c) => /\d?[.,]\d/.test(row[c] ?? '')));
-  const decimal = punctuated && valueColumns.some((c) => (punctuated[c] ?? '').includes(',')) ? ',' : '.';
   return {
     mapping: {
       headerRow, layout: wide ? 'wide' : 'long', ...times.parts, energy, wide,
-      unit: unit ?? 'kWh', qualityColumn: quality.column?.index ?? null, decimal
+      unit: unit ?? 'kWh', qualityColumn: quality.column?.index ?? null, decimal: guessDecimal(data, valueColumns)
     },
     questions: [...new Set([...times.questions, ...questions, ...(unit ? [] : ['unit']), ...(quality.unsure ? ['quality'] : [])])]
   };

@@ -1,0 +1,144 @@
+// Step 2: the electricity plan. `app` is described in main.js.
+
+import { drawRateStrip } from './charts.js';
+import { el } from './dom.js';
+import { currencyOf, MONTHS, shortMonth, WEEKDAYS } from './format.js';
+import { bullets, button, checkboxField, disclosure, facts, radioField, selectField, table, textField } from './forms.js';
+import { hasDaylightSaving } from './places.js';
+import { addGroup, describeRates, groupName, MOST_RATES, NAME_LENGTH, newTime, summarisePlan } from './plan-entry.js';
+
+const DAY_OPTIONS = [['every', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekend', 'Saturday and Sunday'], ['choose', 'Choose days']];
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+
+function centsField(app, { id, label, hint, value, per = 'kWh', set }) {
+  return textField({
+    id, label, hint, value, unit: `${currencyOf(app.state.plan.currency).cents} per ${per}`, error: app.problem(id), note: app.derived.plan.notes.get(id),
+    input: (text) => app.edit(() => set(text)), change: () => app.touch(id)
+  });
+}
+
+// Puts a value in or takes it out of a list.
+const toggle = (list, value, on) => (on ? [...new Set([...list, value])] : list.filter((one) => one !== value));
+
+function timeFields(app, group, name, time) {
+  const id = `time-${time.id}`;
+  const set = (field) => (text) => app.edit(() => { time[field] = text; });
+  const part = (field, label) => textField({
+    id: `${id}-${field}`, label, type: 'time', value: time[field], error: app.problem(`${id}-${field}`), input: set(field), change: () => app.touch(`${id}-${field}`)
+  });
+  return el('div', { class: 'stack time', id },
+    selectField({ id: `${id}-days`, label: 'Days', value: time.days, options: DAY_OPTIONS, change: (value) => app.edit(() => { time.days = value; }) }),
+    time.days === 'choose' && checkboxField({
+      id: `${id}-days-list`, legend: 'Which days?', small: true, error: app.problem(`${id}-days-list`),
+      options: WEEK.map((day) => ({ value: day, name: WEEKDAYS[day], checked: time.chosen.includes(day) })),
+      change: (day, on) => app.edit(() => { time.chosen = toggle(time.chosen, day, on); }, `${id}-days-list`)
+    }),
+    el('div', { class: 'pair' }, part('from', 'From'), part('to', 'To')),
+    group.times.length > 1 && button('Remove this time', () => app.remove(`rate-${group.id}-add`, 'Time', () => {
+      group.times = group.times.filter((one) => one !== time);
+    }), { kind: 'link', 'aria-label': `Remove this time from ${name}` }));
+}
+
+function groupFields(app, group, index) {
+  const { plan } = app.state;
+  const id = `rate-${group.id}`;
+  const name = groupName(group, index);
+  return el('fieldset', { class: 'stack rule', id }, el('legend', { class: 'heading' }, name),
+    textField({
+      id: `${id}-name`, label: 'Name', value: group.name, wide: true, most: NAME_LENGTH, numeric: false, error: app.problem(`${id}-name`),
+      input: (text) => app.edit(() => { group.name = text; }), change: () => app.touch(`${id}-name`)
+    }),
+    centsField(app, { id: `${id}-price`, label: 'Rate', value: group.rate, set: (text) => { group.rate = text; } }),
+    el('p', { class: 'strong' }, 'When it applies'),
+    group.times.map((time) => timeFields(app, group, name, time)),
+    button(`Add another time for ${name}`, () => {
+      const time = newTime(plan.next);
+      app.edit(() => { group.times.push(time); plan.next++; });
+      app.focus(`time-${time.id}-days`);
+    }, { kind: 'link', id: `${id}-add` }),
+    selectField({
+      id: `${id}-months`, label: 'Months', value: group.months, options: [['all', 'All year'], ['some', 'Some months']],
+      change: (value) => app.edit(() => { group.months = value; })
+    }),
+    group.months === 'some' && checkboxField({
+      id: `${id}-months-list`, legend: 'Which months?', small: true, error: app.problem(`${id}-months-list`),
+      hint: 'Add a rate for each season, with the months it applies. Times not covered use the rate for all other times.',
+      options: MONTHS.map((_, m) => ({ value: m + 1, name: shortMonth(m + 1), checked: group.chosenMonths.includes(m + 1) })),
+      change: (month, on) => app.edit(() => { group.chosenMonths = toggle(group.chosenMonths, month, on); }, `${id}-months-list`)
+    }),
+    plan.groups.length > 1 && button(`Remove ${name}`, () => app.remove('plan-add-rate', name, () => {
+      plan.groups = plan.groups.filter((one) => one !== group);
+    }), { kind: 'link' }));
+}
+
+function ratesCheck(app) {
+  const { plan, view } = app.state;
+  const month = view.stripMonth ?? new Date().getMonth() + 1;
+  const found = describeRates(plan, month);
+  if (!found) return null;
+  return el('div', { class: 'stack rule' }, el('h3', null, 'Check your rates'),
+    el('p', null, 'This is what you have entered. It should match your plan.'),
+    found.seasonal && selectField({
+      id: 'plan-strip-month', label: 'Month', value: month, options: MONTHS.map((name, m) => [m + 1, name]),
+      change: (value) => app.look({ stripMonth: Number(value) })
+    }),
+    el('div', { 'aria-hidden': 'true' }, found.strips.map(({ name, parts }, i) => [
+      el('p', { class: 'small muted' }, name),
+      el('div', { class: 'chart', draw: (node, width) => drawRateStrip(node, width, parts, { hours: i === found.strips.length - 1 }) })
+    ])),
+    el('div', { class: 'small' }, bullets(found.words)));
+}
+
+const billHelp = () => disclosure('plan-bill', 'Find these on your bill',
+  el('p', { class: 'small' }, 'Bills lay this out in different ways. Look for a table like this invented one:'),
+  table({
+    label: 'An invented bill, and what to enter', head: ['On the bill', 'Price', 'Enter as'], textual: [2], rows: [
+      ['Peak usage, 118 kWh', '$0.4400', 'Rate: 44'], ['Off-peak usage, 240 kWh', '24.00c', 'All other times: 24'],
+      ['Supply charge, 31 days', '$1.1000', 'Daily supply charge: 110'], ['Solar credit, 260 kWh', '$0.0500', 'Feed-in rate: 5']
+    ]
+  }),
+  el('div', { class: 'small' }, bullets([
+    'If the price starts with $0, move the decimal point two places right: $0.44 is 44 cents.',
+    'If the bill does not give the hours, look at your plan’s fact sheet or ask your retailer.',
+    'If your plan has a discount off usage, enter the rate after the discount.',
+    'If the bill has a demand charge, or rates that change after a certain amount of use, this tool cannot include them. The answer may be wrong for you.'
+  ])));
+
+export function planForm(app) {
+  const { plan, meter } = app.state;
+  const several = plan.type === 'times';
+  return el('div', { class: 'stack' },
+    el('p', { class: 'small muted' }, 'Copy these from a recent bill. Use the rates that include GST.'),
+    radioField({
+      id: 'plan-type', legend: 'How does your plan charge for power?', value: plan.type, error: app.problem('plan-type'),
+      options: [['flat', 'One rate all day'], ['times', 'Different rates at different times']],
+      change: (value) => app.edit(() => { plan.type = value; })
+    }),
+    plan.type === 'flat' && centsField(app, { id: 'plan-rate', label: 'Rate', value: plan.rate, set: (text) => { plan.rate = text; } }),
+    several && plan.groups.map((group, index) => groupFields(app, group, index)),
+    several && (plan.groups.length < MOST_RATES ? button('Add another rate', () => {
+      let group;
+      app.edit(() => { group = addGroup(plan); });
+      app.focus(`rate-${group.id}-price`);
+    }, { kind: 'full', id: 'plan-add-rate' }) : el('p', { class: 'small', id: 'plan-add-rate', tabindex: '-1' }, `You can enter up to ${MOST_RATES} rates.`)),
+    several && el('div', { class: 'stack rule' },
+      centsField(app, { id: 'plan-other', label: 'All other times', hint: 'Often called off-peak.', value: plan.other, set: (text) => { plan.other = text; } }),
+      hasDaylightSaving(meter.zone, new Date().getFullYear()) && radioField({
+        id: 'plan-clock', legend: 'Do these times move with daylight saving?', value: plan.clock,
+        options: [['local', 'Yes, they follow the clock on the wall', 'Choose this if you are not sure.'], ['standard', 'No, they stay on standard time all year']],
+        change: (value) => app.edit(() => { plan.clock = value; })
+      })),
+    several && ratesCheck(app),
+    plan.type !== null && app.derived.meter.sendsPower && centsField(app, {
+      id: 'plan-feed-in', label: 'Feed-in rate', hint: 'What you are paid for solar sent to the grid. Enter 0 if you are not paid.',
+      value: plan.feedIn, set: (text) => { plan.feedIn = text; }
+    }),
+    plan.type !== null && centsField(app, { id: 'plan-supply', label: 'Daily supply charge', per: 'day', value: plan.supply, set: (text) => { plan.supply = text; } }),
+    billHelp(),
+    disclosure('plan-currency-more', 'Not in Australia?', selectField({
+      id: 'plan-currency', label: 'Currency', value: plan.currency, options: [['dollar', '$ and cents'], ['pound', '£ and pence'], ['euro', '€ and cents']],
+      change: (value) => app.edit(() => { plan.currency = value; })
+    })));
+}
+
+export const planSummary = (app) => facts(summarisePlan(app.state.plan, app.derived.meter));

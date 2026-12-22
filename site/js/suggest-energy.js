@@ -155,12 +155,18 @@ function isRunningTotal(all) {
   return series.length >= 24 && (onlyRises(series) || onlyRises(series.toReversed()));
 }
 
-function hasRunningTotal(data, energy, valueColumns, dayOf) {
+// Does what is in use look like a total that keeps counting up? `names` has the names of the value columns.
+// Types that the user has left out do not matter.
+export function looksLikeRunningTotal({ data, energy, valueColumns, names, dayOf }) {
+  const leftOut = (type) => ['separate', 'ignore'].includes(energy.roles?.get(type));
+  const types = [...(energy.roles?.keys() ?? [])].filter((type) => !leftOut(type));
+  if ([...types, ...names].some((name) => SO_FAR.test(name))) return true;
   const readings = new Map();
   for (const row of data) {
     const day = dayOf(row);
     for (const c of valueColumns) {
       const key = energy.kind === 'typed' ? row[energy.typeColumn] ?? '' : c;
+      if (leftOut(key)) continue;
       if (!readings.has(key)) readings.set(key, []);
       readings.get(key).push({ value: amount(row[c]), day });
     }
@@ -210,8 +216,7 @@ export function guessEnergy({ columns, sample, data, hasDate, dayOf, wideColumns
   const { energy, questions } = guess;
   const valueColumns = wideColumns
     ?? [energy.valueColumn, energy.column, energy.import, energy.export].flat().filter((c) => c != null);
-  const saysSoFar = [...(energy.roles?.keys() ?? []), ...columns.filter(({ index }) => valueColumns.includes(index)).map(({ name }) => name)]
-    .some((name) => SO_FAR.test(name));
-  if (saysSoFar || hasRunningTotal(data, energy, valueColumns, dayOf)) questions.push('energy', 'runningTotal');
+  const names = columns.filter(({ index }) => valueColumns.includes(index)).map(({ name }) => name);
+  if (looksLikeRunningTotal({ data, energy, valueColumns, names, dayOf })) questions.push('energy', 'runningTotal');
   return { energy, valueColumns, questions };
 }

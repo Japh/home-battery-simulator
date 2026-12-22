@@ -1,0 +1,95 @@
+// The fields and boxes that the steps and the converter are made of.
+
+import { el } from './dom.js';
+
+const describedBy = (...ids) => ids.filter(Boolean).join(' ') || null;
+
+const errorText = (id, error) => error && el('p', { class: 'error', id: `${id}-error` }, el('span', null, error));
+const hintText = (id, hint) => hint && el('span', { class: 'hint', id: `${id}-hint` }, hint);
+
+export function textField({ id, label, hint, value, unit, before, error, note, wide = false, most = 20, input, change, type = 'text', numeric = true }) {
+  return el('div', { class: `field${error ? ' wrong' : ''}` },
+    el('label', { for: id }, label), hintText(id, hint),
+    el('div', { class: 'control' },
+      before && el('span', { id: `${id}-before` }, before),
+      el('input', {
+        id, type, value, class: wide ? 'wide' : null, maxlength: type === 'text' ? most : null, autocomplete: 'off',
+        inputmode: type === 'text' && numeric ? 'decimal' : null, 'aria-invalid': error ? 'true' : null,
+        'aria-describedby': describedBy(before && `${id}-before`, unit && `${id}-unit`, hint && `${id}-hint`, note && `${id}-note`, error && `${id}-error`),
+        input: (event) => input(event.target.value), change
+      }),
+      unit && el('span', { id: `${id}-unit` }, unit)),
+    note && el('p', { class: 'field-note', id: `${id}-note` }, note), errorText(id, error));
+}
+
+// Options are [value, name]. A value of null stands for "Choose".
+export function selectField({ id, label, hint, value, options, error, choose, change }) {
+  return el('div', { class: `field${error ? ' wrong' : ''}` },
+    el('label', { for: id }, label), hintText(id, hint),
+    el('div', { class: 'control' },
+      el('select', {
+        id, value: value === null ? '' : String(value), 'aria-invalid': error ? 'true' : null,
+        'aria-describedby': describedBy(hint && `${id}-hint`, error && `${id}-error`),
+        change: (event) => change(event.target.value === '' ? null : event.target.value)
+      }, choose && el('option', { value: '' }, choose), options.map(([one, name]) => el('option', { value: String(one) }, name)))),
+    // A list cannot wrap its value, so style.css shows it again below where there is little room for it.
+    el('p', { class: 'chosen', 'aria-hidden': 'true' }, options.find(([one]) => String(one) === String(value))?.[1]),
+    errorText(id, error));
+}
+
+// Options are [value, name, hint].
+export function radioField({ id, legend, hint, value, options, error, change }) {
+  return el('fieldset', {
+    id, class: `field${error ? ' wrong' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-legend`, 'aria-invalid': error ? 'true' : null,
+    'aria-describedby': describedBy(hint && `${id}-hint`, error && `${id}-error`)
+  }, el('legend', { id: `${id}-legend` }, legend), hintText(id, hint), errorText(id, error),
+  options.map(([one, name, about]) => option({ id: `${id}-${one}`, type: 'radio', name: id, checked: value === one, label: name, hint: about, change: () => change(one) })));
+}
+
+function option({ id, type, name, checked, label, hint, change }) {
+  return el('div', { class: 'option' },
+    el('input', { id, type, name, checked, 'aria-describedby': hint ? `${id}-hint` : null, change: (event) => change(event.target.checked) }),
+    el('label', { for: id }, label, hint && el('span', { class: 'hint', id: `${id}-hint` }, hint)));
+}
+
+// Options are { value, name, checked }.
+export function checkboxField({ id, legend, hint, options, error, small = false, change }) {
+  return el('fieldset', {
+    id, class: `field${error ? ' wrong' : ''}`, 'aria-describedby': describedBy(hint && `${id}-hint`, error && `${id}-error`)
+  }, el('legend', null, legend), hintText(id, hint), errorText(id, error),
+  el('div', { class: small ? 'small-options' : null }, options.map(({ value, name, checked }) =>
+    option({ id: `${id}-${value}`, type: 'checkbox', checked, label: name, change: (now) => change(value, now) }))));
+}
+
+export function tickField({ id, label, checked, error, change }) {
+  return el('div', { class: `field${error ? ' wrong' : ''}` },
+    el('div', { class: 'option' },
+      el('input', { id, type: 'checkbox', checked, 'aria-invalid': error ? 'true' : null, 'aria-describedby': error ? `${id}-error` : null, change: (event) => change(event.target.checked) }),
+      el('label', { for: id }, label)),
+    errorText(id, error));
+}
+
+export const button = (text, click, { kind = '', id = null, ...rest } = {}) =>
+  el('button', { type: 'button', class: `button ${kind}`.trim(), id, click, ...rest }, text);
+
+export const disclosure = (id, summary, ...children) => el('details', { id }, el('summary', null, summary), el('div', { class: 'inside' }, children));
+
+// Label and value rows.
+export const facts = (rows) => el('dl', { class: 'facts' }, rows.map(([name, value]) => el('div', null, el('dt', null, name), el('dd', null, value))));
+
+export const bullets = (items) => el('ul', null, items.map((item) => el('li', null, item)));
+
+// Tables turn into stacked rows on small screens, which removes their meaning unless the roles are written out.
+// The first cell of each row is its heading. `stacked` is false for tables that scroll sideways instead.
+export function table({ label, head, rows, foot = null, stacked = true, textual = [] }) {
+  const cell = (content, i, isHead) => el(isHead || i === 0 ? 'th' : 'td', {
+    role: isHead ? 'columnheader' : i === 0 ? 'rowheader' : 'cell', scope: isHead ? 'col' : i === 0 ? 'row' : null,
+    class: textual.includes(i) ? 'textual' : null, 'data-label': stacked && !isHead && i > 0 ? head[i] : null
+  }, content);
+  const row = ({ cells, best }) => el('tr', { role: 'row', class: best ? 'best' : null }, cells.map((content, i) => cell(content, i, false)));
+  const body = el('table', { role: 'table', 'aria-label': label, class: stacked ? 'stacked' : null },
+    el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, head.map((content, i) => cell(content, i, true)))),
+    el('tbody', { role: 'rowgroup' }, rows.map((cells) => row(Array.isArray(cells) ? { cells } : cells))),
+    foot && el('tfoot', { role: 'rowgroup' }, row({ cells: foot })));
+  return stacked ? body : el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': label }, body);
+}
