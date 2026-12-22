@@ -29,7 +29,7 @@ test('poor data gives no verdict, with every reason', () => {
     reasons: [{ code: 'missing-data', share: 0.10001 }, { code: 'thin-months', months: [1, 2, 3] }]
   });
   assert.equal(kind(0, -1000, { missingMinutes: 10001 }), 'cannot-say');
-  assert.equal(kind(200, 500, { thinMonths: [1, 2, 3] }), 'cannot-say');
+  assert.equal(kind(200, 500, { thinMonths: [6, 7] }), 'cannot-say');
   assert.deepEqual(judge(null, { exportMissing: true }), { kind: 'cannot-say', doubtful: false, reasons: [{ code: 'export-missing' }] });
 });
 
@@ -44,7 +44,6 @@ test('middling data makes a verdict doubtful', () => {
   assert.deepEqual(reasons({ missingMinutes: 1001 }), [{ code: 'missing-data', share: 0.01001 }]);
   assert.deepEqual(reasons({ missingMinutes: 10000 }), [{ code: 'missing-data', share: 0.1 }]);
   assert.deepEqual(reasons({ thinMonths: [2] }), [{ code: 'thin-months', months: [2] }]);
-  assert.deepEqual(reasons({ thinMonths: [2, 3] }), [{ code: 'thin-months', months: [2, 3] }]);
   assert.deepEqual(reasons({ estimatedIntervals: 100 }), []);
   assert.deepEqual(reasons({ estimatedIntervals: 101 }), [{ code: 'estimated-data', share: 0.101 }]);
 });

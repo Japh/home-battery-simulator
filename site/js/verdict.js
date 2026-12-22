@@ -13,7 +13,7 @@ export function judge(quote, quality) {
 
   const blocking = [];
   if (missingMinutes * 10 > periodMinutes) blocking.push(missing);
-  if (thinMonths.length >= 3) blocking.push(thin);
+  if (thinMonths.length >= 2) blocking.push(thin);
   if (blocking.length > 0) return { kind: 'cannot-say', doubtful: false, reasons: blocking };
 
   const reasons = [];

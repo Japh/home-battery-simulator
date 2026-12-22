@@ -154,13 +154,13 @@ Each quote is judged over its own warranty, using the strategy with the highest 
 
 In this order:
 
-1. **Cannot say**: more than 10% of the period is missing, or three or more calendar months are thin, or export data is missing.
+1. **Cannot say**: more than 10% of the period is missing, or two or more calendar months are thin, or export data is missing.
 2. **Does not save**: annual savings are 0 or less.
 3. **Too close to call**: the gain or loss is within 5% of the price.
 4. **Pays back**: there is a gain.
 5. **Does not pay back**: there is a loss.
 
-A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one or two calendar months are thin, or more than 10% of the intervals used are `estimated`.
+A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one calendar month is thin, or more than 10% of the intervals used are `estimated`.
 
 Quotes are ranked by gain or loss over their own warranties.
 
