@@ -435,7 +435,7 @@ test('thousands are separated by the mark that is not the decimal mark', () => {
   assert.deepEqual([signed.summary.import, signed.summary.export], [2, 1.234]);
 });
 
-test('rows with more values than there are columns are reported, unless every row has them', () => {
+test('rows with more values than there are columns are reported, unless they are a column without a name', () => {
   const extra = (lines, overrides) => {
     const issue = noted(convert(table(...lines), long(overrides)), 'extra-cells');
     return issue && [issue.count, issue.line];
@@ -448,6 +448,10 @@ test('rows with more values than there are columns are reported, unless every ro
   assert.equal(extra(['d,t,wh', ...rows('250,A', '300,A', '350,B')]), undefined);
   assert.equal(extra(['d,t,wh', ...rows('250', '300'), ',,,,a note', 'Total,,1,234']), undefined);
   assert.deepEqual(extra(['d,t,wh', ...rows('250,A', '1,234,A', '350,B')]), [1, 3]);
+  // Unquoted decimal commas split every row.
+  assert.deepEqual(extra(['d,t,kwh', ...rows('0,5', '1,25', '0,0')]), [3, 2]);
+  assert.deepEqual(extra(['d,t,in,out', ...rows('0,5,1,2', '1,2,0,3')]), [2, 2]);
+  assert.equal(extra(['d,t,kwh', ...rows('5,1.5', '1,2.5')]), undefined);
   // Without a heading row, the usual width counts. A last column that is often empty is still a column.
   const bare = { headerRow: null };
   assert.deepEqual(extra(rows('250', '1,234', '300'), bare), [1, 2]);

@@ -143,8 +143,8 @@ function negativeColumns({ rows }, { headerRow, decimal }, cells) {
 
 // Reports rows with a value beyond the last column, as a comma inside a number leaves. The last column is the last
 // one with a name, or without names the last of a row of the usual width. A column that has a value in every row
-// only lacks a name.
-function reportExtraCells({ rows }, headerRow, used, report) {
+// only lacks a name, unless commas separate the columns and it holds only digits, as unquoted decimal commas leave.
+function reportExtraCells({ rows, delimiter }, headerRow, used, report) {
   let width;
   if (headerRow == null) {
     const widths = new Map();
@@ -152,7 +152,9 @@ function reportExtraCells({ rows }, headerRow, used, report) {
     [width] = [...widths].reduce((a, b) => (b[1] > a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a), [0, 0]);
   } else {
     const filled = used.reduce((least, r) => Math.min(least, rows[r].findLastIndex(Boolean) + 1), Infinity);
-    width = Math.max(rows[headerRow].findLastIndex(Boolean) + 1, filled);
+    const named = rows[headerRow].findLastIndex(Boolean) + 1;
+    const isSplit = delimiter === ',' && used.every((r) => rows[r].slice(named, filled).every((cell) => /^\d+$/.test(cell)));
+    width = isSplit ? named : Math.max(named, filled);
   }
   for (const r of used) if (rows[r].findLastIndex(Boolean) >= width) report.add('extra-cells', r);
 }
