@@ -6,7 +6,7 @@ The rules the simulator follows. Anyone should be able to reproduce its results 
 
 - An instant is a whole number of minutes since 1970-01-01 00:00 UTC. Nothing depends on the computer's own time zone.
 - The user picks an IANA time zone, starting with the browser's. **Local time** follows that zone's clocks, including daylight saving. **Standard time** is the zone's offset without daylight saving, all year.
-- Calendar months, weekdays and times of day in results use local time.
+- Calendar months in results use local time. The typical day uses the plan's clock (section 5), so that it lines up with the rate periods.
 
 ## 2. Data flow
 
@@ -109,7 +109,7 @@ In an interval of `t` minutes the battery can move `p = P x t / 60` kWh, chargin
 
 In a flat month every strategy behaves like `any`.
 
-**Charging window.** For an interval at the lowest rate in a month that is not flat, add up the lowest-rate time from its start to the next highest-rate start. Each instant counted is at the lowest rate by the rule in section 5. The interval is in the window if that total is no more than the time needed to fill the battery: `(C x 60) / (P x t)` intervals of `t` minutes, rounded to 12 significant digits and then up to a whole number. The rounding makes 5 kWh at 3 kW exactly 20 intervals of 5 minutes, not 21. There is no window if `C` or `P` is 0, or if no highest-rate start follows within 400 days. The window depends only on the plan, not on which readings are present.
+**Charging window.** For an interval at the lowest rate in a month that is not flat, add up the lowest-rate time from its start to the next highest-rate start. Each instant counted is at the lowest rate by the rule in section 5. The interval is in the window if that total is no more than the time needed to fill the battery: `(C x 60) / (P x t)` intervals of `t` minutes, rounded to 12 significant digits and then up to a whole number. The rounding makes 5 kWh at 3 kW exactly 20 intervals of 5 minutes, not 21. There is no window if `C` or `P` is 0, or if the rate at that start is not above the rate now, as can happen when the next month has different rates. A flat month's single rate counts as its lowest. The window depends only on the plan, not on which readings are present.
 
 The `grid` strategy is a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. It is not the best possible schedule. Charge left at the end is not credited.
 
@@ -123,11 +123,19 @@ The data rarely covers a whole number of years, so dividing by its length would 
 
     annual total = sum over m of ( total in m / days of data in m ) x days(m)
 
-where days of data is complete minutes / 1440 and `days(February)` is 28.25. If any calendar month has no data, use total x 365.25 / days of data, and warn.
+where days of data is complete minutes / 1440 and `days(February)` is 28.25.
+
+A month with less than 7 days of data is **thin**. Too little is known about it to stand for the whole month: a file on UTC+10 can end with a single hour of the next local month. Its readings are not used here. Its daily average is worked out instead from the nearest months that are not thin, one before and one after, going round from December to January: a straight line between the two, by number of months. The page says which months were filled in this way. If every month is thin, use total x 365.25 / days of data.
+
+Filling in uses the neighbouring months' costs, so if the plan's rates change with the season, a filled month can carry the wrong season's rates. A missing midwinter or midsummer month is also smoothed over, because it is usually more extreme than its neighbours. These are reasons why a result with a thin month is marked doubtful (section 9).
 
 Annual bill = annual energy cost + supply charge x 365.25. Annual savings = annual bill without the battery - annual bill with it.
 
 This assumes missing readings are spread evenly through each month.
+
+### Typical day and real months
+
+The typical day shows average import and export by time of day, in slots of 30 minutes or the longest interval length, whichever is longer. Real months show what the meter recorded in each month, for comparing with bills. In both, an interval that spans two slots or two months is shared between them by time. Bills use the month in which an interval starts.
 
 ## 8. Payback
 
@@ -146,13 +154,13 @@ Each quote is judged over its own warranty, using the strategy with the highest 
 
 In this order:
 
-1. **Cannot say**: more than 10% of the period is missing, or three or more calendar months have less than 7 days of data, or export data is missing.
+1. **Cannot say**: more than 10% of the period is missing, or three or more calendar months are thin, or export data is missing.
 2. **Does not save**: annual savings are 0 or less.
 3. **Too close to call**: the gain or loss is within 5% of the price.
 4. **Pays back**: there is a gain.
 5. **Does not pay back**: there is a loss.
 
-A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one or two calendar months have less than 7 days of data, or more than 10% of the intervals used are `estimated`.
+A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one or two calendar months are thin, or more than 10% of the intervals used are `estimated`.
 
 Quotes are ranked by gain or loss over their own warranties.
 
