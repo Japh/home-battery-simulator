@@ -34,21 +34,24 @@ The reader returns one channel for each combination of NMI, suffix and meter ser
 - The clock is UTC+10 all year, unless the user says otherwise. Files from Western Australia and the Northern Territory may use another clock, so the page asks for those zones. A file written by this tool's converter states its clock in the 100 record (section 10), which is always used without asking.
 - The number of values in a 300 record comes from the interval length in its 200 record, never from the width of the row. Extra empty trailing fields are ignored, and missing optional trailing fields are allowed.
 - Lengths of 5, 15 and 30 minutes are standard. **60 minutes is this tool's own extension**, for data that is only available hourly.
-- Suffixes: `D`, `E`, `F` import; `A`, `B`, `C` export; `N` net (positive is import, unless the user says the opposite). Others, including reactive power, are `other` and are not used. Of several measurements of one flow, average and check channels (`A`, `C`, `D`, `F`) start unselected when the master channel (`E` or `B`) is present.
+- Suffixes: `D`, `E`, `F` import; `A`, `B`, `C` export; `N` net (positive is import, unless the user says the opposite). Others, including reactive power, are `other` and are not used. Suffixes with the same number, such as `D1`, `E1` and `F1`, can be several measurements of one flow. Only one starts selected: the master (`E`, `B`) if present, then the average (`D`, `A`), then the check (`F`, `C`).
 - Units: Wh, kWh and MWh, in any case. Other units make the channel `other`.
 - Quality: `A`, `S`, `F` and `E` carry usable values. `N` was withdrawn from the standard in 2021 but appears in older files; it means unknown, whatever number is given. `V` means the quality is set by the 400 records that follow. Intervals no 400 record covers are unknown. 400 records never change values.
 - Blank values are unknown. On `net` channels values may be negative. On `import` and `export` channels a negative or unreadable value is an error. Values on `other` channels are not checked.
 - A blank or unrecognised quality letter is treated as `A` and reported. 400 records after a 300 record that is not `V` are applied in the same way: they replace the quality of the intervals they cover.
 - Missing 100 or 900 records, blank lines, either line ending and trailing commas are accepted. NEM13 files, and files with no 300 records, are refused with a clear message.
 - If a day appears twice for one channel, the record with the latest update time is used; without update times, the later one in the file. This is reported if the values differ.
-- Any malformed 200, 300 or 400 record is an error naming the first bad line and the number of bad lines.
-- Files covering more than 20 years are refused.
+- Any malformed 200, 300 or 400 record is an error naming the first bad line and the number of bad lines. So is a value above 10,000 kWh in one interval, which is not a home and is usually a misplaced date.
+- A line that is not a known record is reported. If 300 or 400 records follow it before the next 200 record, the file is refused and that line is named: it may be a damaged 200 record, and the readings after it could be credited to the wrong channel.
+- 400 records that overlap are reported, and the later one is used.
+- A 200 record with no 300 records is reported. So is an import, export or net channel without a single known value, because any energy it measured is left out.
+- Files covering more than 20 years, or with more than 1,000 channels, are refused.
 
 ## 4. From channels to readings
 
-The user confirms what each channel is: `import`, `export`, `net`, `separate` or `ignore`. Import and export start from the channel's direction. If a file has several NMIs, the user picks one.
+The user confirms what each channel is: `import`, `export`, `net`, `net-reversed` (positive is export), `separate` or `ignore`. Import and export start from the channel's direction. If a file has several NMIs, the user picks one.
 
-A **net** channel supplies both import and export. Each value is split at the channel's own interval length, before any adding up: a positive value is import, a negative value is export of its size, and the other flow is 0. If import or export channels are present, a net channel starts as `ignore`; net cannot be combined with them.
+A **net** channel supplies both import and export. Each value is split at the channel's own interval length, before any adding up: a positive value is import, a negative value is export of its size, and the other flow is 0; `net-reversed` swaps the two. If import or export channels are present, a net channel starts as `ignore`; net cannot be combined with them.
 
 **Separate** means a separately metered circuit, such as off-peak hot water. A battery usually cannot supply one, so it is left out of the simulation and of every bill shown.
 
@@ -56,7 +59,7 @@ Readings are parallel arrays, sorted by time and never overlapping:
 
     { start, minutes, import, export, estimated }   // instant, interval length, kWh, kWh, true or false
 
-- Channels with the same role are added together. Import and export are never netted against each other. If any part of a sum is unknown, the sum is unknown. `separate`, `ignore` and `other` channels have no effect on readings at all.
+- Channels with the same role are added together. Import and export are never netted against each other. If any part of a sum is unknown, the sum is unknown; so if a meter is changed partway through a day, that day is usually lost. `separate`, `ignore` and `other` channels have no effect on readings at all.
 - An interval is **complete** when every role in use has a known value. Incomplete intervals are left out of everything and reported. A missing reading is unknown, not zero.
 - `estimated` is true if any reading that went into the interval has quality `S`, `F` or `E`.
 - For two meters with the same suffix (a meter change), each day needs only the meters that have data on that day. If both have data on one day they are added together and this is reported; but if their values are identical and not all zero, they are probably the same energy recorded twice, and the day is unknown.
@@ -64,7 +67,7 @@ Readings are parallel arrays, sorted by time and never overlapping:
 - If channels in use have different interval lengths on the same day, the shorter ones are added up to the longest. An interval length may change from one day to another.
 - **The period.** For each role in use, find the first and last interval with a known value on any of its channels. The period runs from the latest of the firsts to the end of the earliest of the lasts. Time in the period without a complete interval is **missing**. Data outside it is left out and reported, not counted as missing. If the period is empty there is no result.
 - The user may start the period on a later date. This is offered when export is 0 for at least the first 30 days and appears later, because the meter may have recorded zeros before solar was installed, and pooling those months would understate the savings. The page asks whether that is what happened.
-- If there is no export channel, the user says which is true: the home sends no power to the grid (export is 0), or export data is missing. In the second case there is no result, because the bills would be wrong.
+- If there is no export channel, the user says which is true: the home sends no power to the grid (export is 0), or export data is missing. In the second case there is no result, because the bills would be wrong. Channels without a single known value count as absent.
 
 ## 5. Electricity plan
 
@@ -175,7 +178,7 @@ The clock is UTC+10. If hourly readings do not line up with whole hours on that 
 - **When clocks go back**, a local time happens twice. In a long file, repeated rows are taken in file order, the earlier instant first. In a wide file there is only one value for two real intervals, so both are unknown. If a long file has only one row for a repeated time, it is also unknown.
 - **When clocks go forward**, readings for the skipped time are ignored.
 - Interval length is worked out for each day and flow, and must be 5, 15, 30 or 60 minutes. A new 200 record is written when it changes, as when a meter moves from 30 to 5 minutes. A day with gaps takes the length of the nearest day where it is clear. Instants must line up with whole intervals from midnight on the output clock.
-- Unknown readings are written with quality `N` and the value 0. Days with no known reading are left out.
+- Unknown readings are written with quality `N` and the value 0. Days the user's file has no rows for are left out; days whose readings are all unknown are written.
 - Values are written in full, never rounded or in exponential form, so that a downloaded file gives identical results when it is loaded again.
 
 ### Aurora Energy
