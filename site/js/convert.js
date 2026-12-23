@@ -26,6 +26,7 @@ import {
   asksIfEstimated, isBlank, QUALITIES, readDate, readEstimated, readHeadings, readNumber, readQuality, readRowTime, splitDateTime
 } from './cells.js';
 import { InputError } from './errors.js';
+import { findTimes } from './label-times.js';
 import { LENGTHS, MAX_DAYS, MAX_KWH, writeNem12 } from './nem12.js';
 import { DAY, timeZone } from './time.js';
 
@@ -624,13 +625,14 @@ function buildDays(readings, offset) {
   return days;
 }
 
-// { nem12, issues, preview, summary }.
+// { nem12, issues, preview, summary, suggestedTimes }.
 // preview: the first readings, as { start, minutes, import, export }. NaN is unknown, and null
 //   means the file has nothing for that flow.
 // summary: { start, end, offsetMinutes, lengths, import, export, rows, newestFirst, midnight }.
 //   import and export are totals of the known readings in kWh, or null. rows is { total, used,
 //   leftOut: { separate, ignore, notReadings, totals, duplicate, skippedHour } }.
 //   midnight is how end times of 0:00 were read.
+// suggestedTimes: the times of each rate if the types of power bought show them, or null. See label-times.js.
 export function convert(table, mapping) {
   const { rows, lines } = table;
   const report = createReport(lines);
@@ -646,10 +648,10 @@ export function convert(table, mapping) {
 
   setLengths(entries, sources, isEnd, report, lines);
   const placed = placeEntries(read, mapping, isEnd, report, leftOut, lines);
-  const flows = FLOWS.map((flow) => {
-    const types = sources.filter((source) => source.flow === flow).map((source) => ({ name: source.type, starts: placed.get(source) }));
-    return types.length > 0 ? addTypes(types, mapping.unit, mapping.energy.kind === 'columns', report, lines) : null;
-  });
+  const typesByFlow = FLOWS.map((flow) =>
+    sources.filter((source) => source.flow === flow).map((source) => ({ name: source.type, starts: placed.get(source) })));
+  const flows = typesByFlow.map((types) =>
+    (types.length > 0 ? addTypes(types, mapping.unit, mapping.energy.kind === 'columns', report, lines) : null));
   const readings = flows.flatMap((list) => list ?? []);
   if (readings.length === 0) throw new InputError('no-rows');
   const offsetMinutes = outputOffset(readings, mapping.clock, lines);
@@ -684,9 +686,11 @@ export function convert(table, mapping) {
     if (perDay > PLAUSIBLE + 1e-6) implausible.push({ code: 'implausible-energy', flow: FLOWS[f], perDay });
     return total;
   });
+  const suggestedTimes = mapping.energy.kind === 'typed'
+    ? findTimes(typesByFlow[0].filter(({ name }) => !isBlank(name)), mapping.clock.zone) : null;
   const total = rows.length - (mapping.headerRow == null ? 0 : mapping.headerRow + 1);
   return {
-    nem12: writeNem12({ channels, offsetMinutes }),
+    nem12: writeNem12({ channels, offsetMinutes, suggestedTimes }),
     issues: [...report.list(), ...implausible],
     preview: firstReadings(flows),
     summary: {
@@ -695,7 +699,8 @@ export function convert(table, mapping) {
       import: totals[0], export: totals[1],
       rows: { total, used: total - Object.values(leftOut).reduce((sum, count) => sum + count, 0), leftOut },
       newestFirst, midnight
-    }
+    },
+    suggestedTimes
   };
 }
 

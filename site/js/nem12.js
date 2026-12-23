@@ -1,6 +1,7 @@
 // NEM12 reader and writer. docs/METHOD.md, sections 2, 3 and 10. Codes are listed in codes.js.
 
 import { InputError } from './errors.js';
+import { readTimes, writeTimes } from './label-times.js';
 import { DAY, labelParts, toLabel } from './time.js';
 
 export const LENGTHS = [5, 15, 30, 60];
@@ -8,6 +9,7 @@ export const MAX_DAYS = 20 * 365.25;
 const MAX_CHANNELS = 1000;
 export const MAX_KWH = 10000; // in one interval
 const MARKER = 'HBSIM';
+const FREE_TEXT = '0'; // the reason code that lets a reason description say anything
 const TO_KWH = new Map([['WH', (value) => value / 1000], ['KWH', (value) => value], ['MWH', (value) => value * 1000]]);
 
 // Fields without surrounding spaces or quotes. A comma inside quotes becomes a space.
@@ -81,6 +83,7 @@ export function parseNem12(text, { offsetMinutes = 600 } = {}) {
   let bad = null;
   let firstDay = Infinity;
   let lastDay = -Infinity;
+  const reasons = new Set(); // free text of the days that are all actual
 
   function reject(line, record, reason, value = '', column = null) {
     const count = (bad?.count ?? 0) + 1;
@@ -164,6 +167,7 @@ export function parseNem12(text, { offsetMinutes = 600 } = {}) {
     firstDay = Math.min(firstDay, day);
     lastDay = Math.max(lastDay, day);
     const quality = readQuality(more, 'ASFENV', line);
+    if (more === 'A' && row[end + 1] === FREE_TEXT) reasons.add(row[end + 2] ?? '');
     return {
       line, day, stream, fields: row.slice(2, end), updated: updateTime(row[end + 3]),
       // Under V, whatever no 400 record covers is unknown.
@@ -260,7 +264,10 @@ export function parseNem12(text, { offsetMinutes = 600 } = {}) {
   if (lastDay - firstDay + 1 > MAX_DAYS) {
     throw new InputError('too-long', { start: firstDay * DAY - offset, end: (lastDay + 1) * DAY - offset });
   }
-  return { channels: found, offsetMinutes: offset, converted, issues: [...issues.values()] };
+  // Only a file from the converter has these, and in only one version.
+  const times = converted ? [...reasons].filter((text) => text.startsWith(MARKER)) : [];
+  const suggestedTimes = times.length === 1 ? readTimes(times[0]) : null;
+  return { channels: found, offsetMinutes: offset, converted, issues: [...issues.values()], suggestedTimes };
 }
 
 // Every digit of a number, without an exponent.
@@ -280,11 +287,14 @@ function clockMarker(offsetMinutes) {
   return `${MARKER}${offsetMinutes < 0 ? '-' : '+'}${pad(Math.floor(size / 60))}${pad(size % 60)}`;
 }
 
-function writeDay(day, { values, quality }) {
+const isAllActual = ({ values, quality }) => /^A+$/.test(quality) && !values.some(Number.isNaN);
+
+// `reason` is free text, or ''.
+function writeDay(day, { values, quality }, reason) {
   const letters = [...quality].map((letter, i) => (Number.isNaN(values[i]) ? 'N' : letter));
   const numbers = letters.map((letter, i) => (letter === 'N' ? '0' : fullNumber(values[i])));
   const uniform = letters.every((letter) => letter === letters[0]);
-  const lines = [`300,${dateText(day)},${numbers.join(',')},${uniform ? letters[0] : 'V'},,,,`];
+  const lines = [`300,${dateText(day)},${numbers.join(',')},${uniform ? letters[0] : 'V'},${reason && FREE_TEXT},${reason},,`];
   for (let first = 0; !uniform && first < letters.length;) {
     let next = first + 1;
     while (letters[next] === letters[first]) next++;
@@ -296,13 +306,15 @@ function writeDay(day, { values, quality }) {
 
 // `other` channels are left out: their unit is not known here, and nothing uses them. Days with
 // nothing known are kept, because a day without a record can mean something else (section 4).
-export function writeNem12({ channels, offsetMinutes }) {
+// suggestedTimes (label-times.js) goes with the first day that is all actual, if it fits.
+export function writeNem12({ channels, offsetMinutes, suggestedTimes = null }) {
   const clean = (field) => field.replace(/[",\r\n]/g, ' ').trim();
   const written = channels.filter((channel) => channel.direction !== 'other');
   const suffixes = new Map(written.map(({ nmi }) => [nmi, new Set()]));
   for (const { nmi, suffix } of written) suffixes.get(nmi).add(suffix);
   const lines = [];
   let lastDay = 0;
+  let reason = (suggestedTimes && writeTimes(suggestedTimes)) ?? '';
   for (const { nmi, suffix, serial, days } of written) {
     let length = null;
     for (const day of [...days.keys()].sort((a, b) => a - b)) {
@@ -311,7 +323,9 @@ export function writeNem12({ channels, offsetMinutes }) {
         length = record.minutes;
         lines.push(`200,${clean(nmi)},${clean([...suffixes.get(nmi)].join(''))},,${clean(suffix)},,${clean(serial)},KWH,${length},`);
       }
-      lines.push(...writeDay(day, record));
+      const hasReason = reason !== '' && isAllActual(record);
+      lines.push(...writeDay(day, record, hasReason ? reason : ''));
+      if (hasReason) reason = '';
       lastDay = Math.max(lastDay, day);
     }
   }

@@ -28,6 +28,7 @@ The reader returns one channel for each combination of NMI, suffix and meter ser
 - "Import" and "export" are always from the home's point of view: import is power bought from the grid, export is power sent to it. NEM12 documents use the opposite sense.
 - A day number counts days since 1970-01-01 on the file's own fixed clock. `minutes` is the interval length. `values` is a `Float64Array` of kWh, with `NaN` for an unknown reading. `quality` is a string with one letter per interval: `A` actual, `S` or `F` substituted, `E` estimated, `N` missing.
 - The reader also returns `offsetMinutes` (the file's clock) and `issues`, a list of `{ code, line, count, ... }`. A file that cannot be used throws an `InputError` with `code`, `line` and details. Page wording is kept separate from these codes.
+- `suggestedTimes`, also returned, holds the days, hours and clock of each rate if this tool's converter stored them in the file (section 10), or null. It never changes the channels, issues or results.
 
 ## 3. NEM12 files
 
@@ -92,6 +93,14 @@ Each calendar month, on the plan's clock, has a **highest** and a **lowest** rat
 Every instant is judged by its own month, with one exception: time that a period carries past midnight from the last day of the previous month is judged by the previous month's highest and lowest.
 
 A **highest-rate start** is an instant at the highest rate, in a month that is not flat, when the instant just before was not at the highest rate of a month that is not flat.
+
+### Comparing with the times in a file
+
+If a file suggests times (section 10), a plan with periods can be compared with them. The plan **differs** if any one of its rates, or the base rate, covers times that have two different names in the file. Periods with the same name are one rate. Every weekday in all 12 months is checked, treating each month as repeating all week every week. Otherwise only the clock is left to compare: in a zone with daylight saving, local and standard time are not the same.
+
+So names and prices do not matter, a plan entered the other way round matches, and so does one that splits a rate further, such as peak into a summer and a winter price. A plan that leaves peak out for part of the year does not.
+
+The times are only used where the chosen zone has the same offset from UTC as the file's zone on both 1 January and 1 July. A zone has daylight saving if its own two offsets differ.
 
 ## 6. Battery
 
@@ -198,6 +207,33 @@ The clock is UTC+10. If readings do not line up with whole intervals on that clo
 - Files using more than 100 types are refused.
 - Unknown readings are written with quality `N` and the value 0. Days the user's file has no rows for are left out; days whose readings are all unknown are written.
 - Values are written in full, never rounded or in exponential form, so that a downloaded file gives identical results when it is loaded again.
+
+### Times from labels
+
+A file that names the rate of each reading, such as peak or off-peak, shows when each rate applies. The converter works out the days, hours and clock:
+
+    {
+      zone, clock,                              // clock is 'local' or 'standard'
+      rates: [{ name, times: [{ days, from, to }] }],   // days, from and to as in section 5
+      rest                                      // the name of the rate at all other times
+    }
+
+This is extra information. The energy, issues and results are the same with and without it. If any rule here is not met, there is none.
+
+- **Labels** are the texts in the column that says what each row is, on rows assigned to `import`. There must be 2 to 4, not counting blank ones. Side-by-side columns suggest nothing.
+- **Labelled readings**: a reading has the label of its row if its value is known, which leaves out readings at an unknown time. An interval with rows for several labels has the one that is above zero. If several are, the rate changed during the interval, so it agrees with no label but still counts as a reading. If none is, it says nothing and is left out.
+- **Cells**: the week is divided into cells as long as the shortest of these readings. A longer reading counts in every cell it covers, even in part. This is done on local time and on standard time. A clock is *clean* if every cell has at least 4 readings and at least 80% of them have the same label, which allows for public holidays. That is the cell's label. A label that no cell has is left out, and at least 2 must remain.
+- **Clock**: clocks move if the zone's offset on 1 January and 1 July differs in any year of the file, or if some reading is at a time when the zone is not on standard time (section 1), as during Ramadan in Morocco. If they move, exactly one clock must be clean. If both are, as when the file covers only summer, it cannot tell them apart. The clean one must also have more readings that agree with the label of their cell than the other, as a few wrong labels could spoil a single cell of the right clock. If clocks do not move, the clock is `local`. Standard time is not suggested where the offsets on 1 January and 1 July are the same in the last year of the file, because plans there are always taken to be on local time.
+- **Changes**: a changed plan or a short season can be too short to show in the cells. So at each time of day the readings are also taken in order of time, whatever is missing between them. Nothing is suggested if 4 readings on one weekday do not have the label of their cell, or 7 over all the weekdays that have the same hours, in a row or with one that has it among them. Public holidays never run that long. **A change that lasted less than four weeks can be missed**, above all at the end of the file, where it may be the plan that applies now. If only one weekday changed, a holiday, a wrong label or a missing day on that weekday can hide a change of up to five weeks, or longer if there are several. This is one reason to check the times against the plan.
+- **Times** are the runs of cells with the same label on each day, and days with the same run share one time. A run that reaches midnight and goes on the next day is one time that ends the next day, unless it would last 24 hours or more, which section 5 does not allow. Nothing is suggested if a rate other than the rest needs more than 3 times.
+- **The rest** is the label that reads as off-peak. If there is none, or more than one, it is the one of them that covers the most of the week.
+- **Names**: a label that contains "off" or "non" and then "peak", with nothing or only spaces and marks between them, becomes "Off-peak". Otherwise one with "shoulder" becomes "Shoulder" and one with "peak" becomes "Peak", in any case. If two labels would get the same name, or a label has none of these words, it is used as written: commas, double quotes, semicolons, vertical bars, line breaks and invisible characters become spaces, it is cut to 30 characters, and a number is added if the name is taken, ignoring case. Nothing is suggested if nothing is left of a name.
+
+**In the NEM12 file** the times are kept with the first 300 record whose readings are all known and `A`, as reason code `0`, free text, and a reason description such as:
+
+    HBSIM times 1;Australia/Hobart;standard;Off-peak;Peak|12345 0700-1000|12345 1600-2100
+
+After `HBSIM times 1` come the zone, the clock, the name of the rest and then each rate: its name and its times, each with the weekdays, 0 for Sunday, and the start and end. Midnight as an end is `2400`. If the text is longer than 240 characters or there is no such record, it is left out. The reader looks for it only in a file with the `HBSIM` marker in its 100 record. It ignores the text unless it has this form, a known zone, 2 to 4 different names as above, 1 to 3 times for each rate and no overlap between rates, or if there are several that differ. Text edited by hand that meets all this is used as it stands.
 
 ### Aurora Energy
 

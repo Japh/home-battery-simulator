@@ -32,7 +32,8 @@ async function read({ id, file, zone }) {
   return { kind: 'table', table, aurora, suggestion };
 }
 
-// Without a table the one held from the last job is used.
+// Without a table the one held from the last job is used. As for a NEM12 file, data.suggestedTimes has the times
+// that the labels show (label-times.js), here even if the download had no room for them.
 function convertTable({ id, table, mapping, aurora, dates }) {
   if (table) {
     turns++;
@@ -42,6 +43,7 @@ function convertTable({ id, table, mapping, aurora, dates }) {
   const result = aurora ? convertAurora(held.table, mapping, { dates }) : convert(held.table, mapping);
   const data = parseNem12(result.nem12);
   if (!hasEnergy(data)) throw new InputError('no-rows');
+  data.suggestedTimes = result.suggestedTimes;
   return { ...result, data, ...describeConversion(data, result, mapping.clock.zone) };
 }
 
