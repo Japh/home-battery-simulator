@@ -1,10 +1,10 @@
 // What a file lacks, where that is too much for an answer.
 
 import { drawnDays } from '../detail.js';
-import { DAY, labelParts, timeZone } from '../time.js';
+import { DAY, labelParts, timeZone, toLabel } from '../time.js';
 import { el, svg, unbroken } from './dom.js';
 import { rect } from './draw.js';
-import { clockTime, dateRange, dateTime, duration, groupDigits, MONTHS, percent, shortMonth } from './format.js';
+import { clockTime, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent, shortMonth } from './format.js';
 import { section } from './forms.js';
 import { longestGaps, monthShares, periodLabels } from './meter-entry.js';
 import { gapLength } from './report-data.js';
@@ -64,14 +64,16 @@ export function describeCoverage(exam, isStriped) {
   const { gaps } = exam.coverage;
   const [start, end] = periodLabels(exam);
   const period = dateRange(start, end);
-  // The months that the file starts or ends inside, but for those with so little that they count as whole ones.
-  const edges = [start, end].filter((label) => labelParts(label).day > 1).map((label) => labelParts(label === end ? label - 1 : label).month).filter((month) => !exam.quality.thinMonths.includes(month));
+  // The months that the file starts or ends inside, but for those with so little that they are measured as whole ones.
+  const isInside = (label) => { const { year, month } = labelParts(label); return label !== toLabel(year, month, 1); };
+  const edges = [isInside(start) && start, isInside(end) && end - 1].filter((label) => label !== false).map((label) => labelParts(label).month)
+    .filter((month, i, all) => !exam.quality.thinMonths.includes(month) && all.indexOf(month) === i);
   const isYears = labelParts(start).year !== labelParts(end - 1).year;
   return {
     title: gaps.length > 0 ? 'What is missing' : 'What your file has',
     about: gaps.length > 0 ? `Each column is a day.${isStriped ? ' The striped parts have no readings.' : ''}`
       : `Each column is a day. Every reading from ${period} is there, but that is not enough of the year.`,
-    months: `The share of readings present in each month${isYears ? ', with the same month of every year taken together' : ''}.${edges.length > 0 ? ' Where the file starts or ends inside a month, only the days it covers are counted.' : ''}`
+    months: `The share of readings present in each month${isYears ? ', with the same month of every year taken together' : ''}.${edges.length > 0 ? ` Of ${list(edges.map((month) => MONTHS[month - 1]))}, only the days in the file are counted.` : ''}`
   };
 }
 

@@ -54,7 +54,7 @@ const TWO_RATES = planOf(0.27, [period(0.44, 15, 21, { name: 'Peak' })]);
 function answerFor(price, plan = TWO_RATES) {
   const result = calculate({ readings: YEAR, coverage: fullCoverage(YEAR), plan, zone: 'UTC', quotes: [quoteAt(price)], efficiency: 0.88, wear: 0.025 });
   const quotes = rankQuotes(result);
-  return { result, quotes, currency: 'dollar', words: describeAnswer(quotes, result, plan, 'dollar') };
+  return { result, quotes, currency: 'dollar', words: describeAnswer(quotes, result, { plan, wear: 0.025 }, 'dollar') };
 }
 
 test('the answer at another price has the figures of a quote at that price, and leaves the real answer alone', () => {
@@ -145,6 +145,14 @@ test('nothing written on the chart of several quotes covers a line or anything e
       at.marks.slice(1).forEach(({ at: y }, i) => assert.ok(at.marks[i].at - y > 16, about));
     }
   }
+});
+
+test('a quote that takes over 25 years has its crossing marked if the chart goes on so long', () => {
+  const quotes = [[9000, 400, 10], [9000, 900, 30]].map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` }));
+  const { lines: [slow], years } = describeQuoteLines(quotes, 0.025, '$');
+  assert.equal(years, 45);
+  assert.ok(slow.paid > 25 && Math.abs(slow.left(slow.paid)) < 1);
+  assert.equal(describeQuoteLines(quotes.slice(0, 1), 0.025, '$').lines[0].paid, null); // the chart ends before it
 });
 
 test('there are no words over the end of the warranties without room for them', () => {
@@ -406,7 +414,7 @@ test('the hour that comes twice as clocks go back is drawn as an average, and do
 // ---- One week
 
 test('the story of a week fits what happened', () => {
-  const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, fullDays: 6, missing: 0, gained: 0 };
+  const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, fullDays: 6, known: 7 * DAY, missing: 0, gained: 0 };
   const say = (rest) => {
     const { amount, about, story } = describeWeek({ ...week, ...rest }, '$');
     return [amount, about, story];
@@ -422,7 +430,8 @@ test('the story of a week fits what happened', () => {
   assert.deepEqual(say({ saved: -0.001, without: { import: 78, export: 0 }, with: { import: 78, export: 0 } }), ['$0.00', 'saved in these seven days', 'There was no spare solar to store.']);
   assert.equal(say({ with: { import: 78, export: 83 } })[2], 'The battery took in almost nothing.');
   assert.deepEqual(say({ missing: 300 }).slice(1), ['saved in the readings there are for these seven days', 'Some readings are missing, so this is not the whole amount. The battery fills up on six of these seven days.']);
-  assert.equal(say({ missing: 7 * DAY - 60 })[0], 'No readings');
+  assert.equal(say({ known: 60, missing: 7 * DAY - 60 })[0], 'No readings'); // an hour from a file on another clock
+  assert.equal(say({ known: 120, missing: 7 * DAY - 60 })[0], '$20.71'); // two hours of a week that the clocks make an hour longer
   assert.deepEqual(say({ length: 1, fullDays: 1 }).slice(1), ['saved in this day', 'The battery fills up.']);
   assert.equal(exactMoney(-1234.5, '£'), '−£1,234.50');
 });

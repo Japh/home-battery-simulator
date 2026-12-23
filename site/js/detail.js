@@ -190,7 +190,7 @@ export function daysTogether(days, start, length = WEEK) {
   const flowsOf = (side) => ({ import: total(side.import), export: total(side.export) });
   return {
     start, length: last - start, without: flowsOf(days.without), with: flowsOf(days.with), gridCharge: total(days.gridCharge), fullDays: total(days.full),
-    missing: total(days.missing) + outside, gained: days.stored[last - 1] - (days.stored[start - 1] ?? 0),
+    known: total(days.known), missing: total(days.missing) + outside, gained: days.stored[last - 1] - (days.stored[start - 1] ?? 0),
     saved: total(days.without.cost) - total(days.with.cost)
   };
 }

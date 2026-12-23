@@ -362,9 +362,19 @@ function inventQuotes({ pick, chance, between, whole }) {
 const inText = (name) => `“${name}”`;
 const namesIn = (text) => [...text.matchAll(/“(.+?)”/g)].map(([, name]) => name);
 
-function checkVerdicts({ readings, coverage, plan, zone, efficiency }, random, note) {
+function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency }, random, note) {
+  const plan = random.chance(0.2) ? { ...usual, exportRate: 1 } : usual; // so that a battery can add to the bills
   const wear = random.pick([0, 0.025, 0.15]);
-  const result = calculate({ readings, coverage, plan, zone, quotes: inventQuotes(random), efficiency, wear });
+  const resultOf = (quotes) => calculate({ readings, coverage, plan, zone, quotes, efficiency, wear });
+  let result = resultOf(inventQuotes(random));
+  if (random.chance(0.6)) { // prices that are about what each saves, or as far from it, where the verdicts are mixed
+    const [least, left] = [random.pick([0.9, 0.99, 1.001]), random.chance(0.5) ? random.pick([60, 150, -60, -150]) : null];
+    result = resultOf(result.quotes.map(({ strategies, best, ...quote }) => {
+      const worth = strategies[best].breakEvenPrice;
+      if (worth === null || worth < 1) return quote;
+      return { ...quote, price: Math.max(1, Math.round(left === null ? worth * random.between(least, 1.09) : worth - left + random.pick([0, 0, 1, 40]))) };
+    }));
+  }
   const savedBy = (annual, years) => { // a year at a time, each with less than the one before
     let sum = 0;
     for (let year = 0; year < Math.floor(years); year++) sum += annual * (1 - wear) ** year;
@@ -461,36 +471,49 @@ function checkVerdicts({ readings, coverage, plan, zone, efficiency }, random, n
 
   // Together.
   const quotes = rankQuotes(result);
-  const { headline, lead, featured, mark, marked } = describeAnswer(quotes, result, plan, 'dollar');
+  const { headline, lead, featured, mark, marked } = describeAnswer(quotes, result, { plan, wear }, 'dollar');
   const first = facts.get(featured.name);
   const count = ['', '', 'two', 'three', 'four', 'five', 'six'][all.length];
   const none = all.length === 2 ? 'Neither of your two quotes' : `None of your ${count} quotes`;
   const areLevel = (text, list) => { const some = namesIn(text).map((name) => facts.get(name)); return some.includes(first) && some.every((one) => list.includes(one) && nearly(one.left, first.left)) && list.every((one) => some.includes(one) || !nearly(one.left, first.left)); };
-  const closest = [/((?:“\w+”(?:, | and )?)+) comes? closest\./, (names) => {
-    const same = all.some(isClose) ? all.filter(isClose) : all;
-    return isMost(first, same) && areLevel(names, same);
-  }];
+  // The quotes that the first one only beats by lasting longer.
+  const outlasted = !saves(first) ? [] : all.filter((one) => {
+    const years = one.quote.warrantyYears;
+    return one.gain <= first.gain && one !== first && years < first.quote.warrantyYears && one.gain - (savedBy(first.annual, years) - first.quote.price) > 1;
+  });
+  const closest = [/((?:“\w+”(?:, | and )?)+) comes? closest\./, (names) => isMost(first, all) && areLevel(names, all)];
+  const closestSaver = [/“(\w+)” is the closest that lowers your bills\./, (name) => name === featured.name && isMost(first, all.filter(saves)) && all.some((one) => !saves(one) && one.gain >= first.gain - 1.01)];
   const payText = [pattern('“(\\w+)” WOULD pay for itself in TIME, before its (\\S+)-year warranty ends\\.'), (name, time, years) => name === featured.name && clearlyPays(first) && isTime(first, time) && isTerm(first, years)];
   check(headline, [
     [/Of your (\w+) quotes, “(\w+)” comes out furthest ahead\./, (many, name) => many === count && name === featured.name && all.every((one) => one === first || (first.gain > one.gain && !nearly(first.left, one.left)))],
-    [/((?:“\w+”(?:, | and )?)+) come out furthest ahead, with almost nothing between them\./, (names) => isMost(first, all) && areLevel(names, all) && namesIn(names).length > 1],
+    [/((?:“\w+”(?:, | and )?)+) come out furthest ahead, with almost nothing between them\./, (names) => isMost(first, all) && areLevel(names, all.filter(clearlyPays)) && namesIn(names).length > 1 && all.every((one) => clearlyPays(one) || one.left < first.left - 1)],
     payText,
-    [new RegExp(`${none} clearly pays for itself\\.`), () => !all.some(clearlyPays) && all.some(isClose)], closest,
+    [new RegExp(`${none} clearly pays for itself\\.`), () => !all.some(clearlyPays) && all.some(isClose)], closest, closestSaver,
     [pattern(`${none} WOULD lower your bills\\.`), () => !all.some(saves)],
     [pattern(`${none} WOULD pay for itself before its warranty ends\\.`), () => all.every((one) => one.gain < 0 && !isClose(one))]
   ], note);
   const it = `(?:It|${inText(featured.name)})`;
   check(lead, [
     [pattern(`${it} WOULD pay for itself in TIME, before its (\\S+)-year warranty ends, leaving you about (\\S+) ahead\\.`), (time, years, amount) => clearlyPays(first) && isTime(first, time) && isTerm(first, years) && isLeft(first, amount, 'ahead')],
-    [/((?:“\w+”(?:, | and )?)+) comes? out (further|at least as far) ahead in dollars, but (?:it is|they are) too close to call\./, (names, how) => {
+    [/((?:“\w+”(?:, | and )?)+) comes? out (further|at least about as far) ahead in dollars, but (?:it is|they are) too close to call\./, (names, how) => {
       const above = namesIn(names).map((name) => facts.get(name));
-      return above.every((one) => isClose(one) && one.gain >= first.gain - 0.01 && (how !== 'further' || one.left > first.left)) && all.every((one) => above.includes(one) || one.gain <= first.gain + 0.01);
+      return above.every((one) => isClose(one) && one.left >= first.left - 1 && (how !== 'further' || one.left > first.left + 1)) && all.every((one) => above.includes(one) || one.gain <= first.gain + 0.01);
     }],
     [pattern(`${it} WOULD roughly break even over its (\\S+)-year warranty\\.`), (years) => isClose(first) && isTerm(first, years)],
-    closest, [/“(\w+)” is the closest that lowers your bills\./, (name) => name === featured.name && isMost(first, all.filter(saves)) && all.some((one) => !saves(one) && one.gain >= first.gain - 1)],
+    closest, closestSaver,
+    [pattern('((?:“\\w+”(?:, | and )?)+) WOULD be further short in dollars, but (?:it is|they are) too close to call\\.'), (names) => namesIn(names).every((name) => isClose(facts.get(name)) && facts.get(name).left < first.left - 1)],
+    [/“(\w+)” does (better than|at least as well as) (.+) only because its warranty is longer\. (?:When the (\S+)-year warranty of “(\w+)” ends, “(\w+)” would leave you better off|When the warranty of each of them ends, that one would leave you better off than “(\w+)”)\./, (name, how, names, years, ...rest) => {
+      const listed = namesIn(names).map((one) => facts.get(one));
+      return name === featured.name && rest.filter(Boolean).every((one) => one === (listed.length === 1 ? listed[0].quote.name : name)) && (listed.length === 1 ? isTerm(listed[0], years) : years === undefined)
+        && listed.length === outlasted.length && listed.every((one) => outlasted.includes(one)) && listed.every((one) => how !== 'better than' || first.left > one.left + 1);
+    }],
     [pattern(`${it} WOULD be (\\S+) short after ([\\d.]+) years\\.`), (amount, years) => isLeft(first, amount, 'short') && isTerm(first, years)],
     ...said(first)
   ], note);
+  assert.equal(lead.includes('only because its warranty is longer'), outlasted.length > 0, `${note}: ${headline} ${lead}`);
+  // The headline, the mark on the cards and their order agree: whatever is above has another verdict that is named.
+  for (const one of all) if (one.gain > first.gain + 0.01 && first.annual > 0) assert.ok(clearlyPays(first) ? isClose(one) && lead.includes(`“${one.quote.name}”`) : !saves(one), note);
+  if (clearlyPays(first)) assert.ok(marked.every(({ name }) => clearlyPays(facts.get(name))), note);
   assert.ok(marked.every(({ name }) => nearly(facts.get(name).left, first.left)) && (marked.includes(featured) || mark === null), note);
   assert.equal(mark === null, !all.some(saves), note);
 
@@ -503,22 +526,30 @@ function checkVerdicts({ readings, coverage, plan, zone, efficiency }, random, n
       [pattern('Pays for itself in TIME\\.'), (time) => isTime(one, time) && one.paid <= one.quote.warrantyYears + 0.01], [pattern('Would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears - 0.01],
       [/Never pays for itself\./, () => one.paid === null]
     ], note);
+    assert.equal(paid !== null, one.paid !== null && one.paid <= lines.years, note); // every crossing that is drawn has its circle
     assert.ok(about(left(one.quote.warrantyYears), one.gain, 0.01) && (paid === null || about(left(paid), 0, 0.01)), note);
   }
   const bigger = describeBigger(quotes, '$');
   assert.equal(bigger === null, new Set(all.map(({ quote }) => quote.capacity)).size === 1, note);
-  for (const { title, text, costs, saves: more, savesLabel, notes } of bigger?.steps ?? []) {
+  for (const { title, text, costs, adds, addsLabel, isBills, notes } of bigger?.steps ?? []) {
     const [from, to] = namesIn(text).map((name) => facts.get(name));
     assert.ok(from.quote.capacity < to.quote.capacity && all.every(({ quote: { capacity } }) => capacity <= from.quote.capacity || capacity >= to.quote.capacity), note);
     assert.equal(plain(title), `From ${from.quote.capacity} to ${to.quote.capacity} kWh`, note);
     assert.ok(about(costs, to.quote.price - from.quote.price, 1.01), note);
-    assert.ok(about(more, to.gain + to.quote.price - from.gain - from.quote.price, 1.01), note);
+    assert.equal(isBills, from.annual < 0 || to.annual < 0, note); // nothing that costs money is called a saving
+    assert.ok(about(isBills ? -adds : adds, to.gain + to.quote.price - from.gain - from.quote.price, 1.01), note);
     const isSame = from.quote.warrantyYears === to.quote.warrantyYears;
-    assert.equal(plain(savesLabel), isSame ? `Saves over ${to.quote.warrantyYears} years` : 'Saves over its own warranty', note);
+    assert.equal(plain(addsLabel), `${isBills ? 'Bills' : 'Saves'} over ${isSame ? `${to.quote.warrantyYears} years` : 'its own warranty'}`, note);
     const [price, year] = [to.quote.price - from.quote.price, to.annual - from.annual];
     const up = (amount, change) => change > 0 && about(amountOf(amount), change, 1.01);
     const none_ = (change) => Math.abs(change) < 1.01;
+    assert.equal(/savings/.test(text), !isBills, note);
     check(text.replace(/^Going from “\w+” to “\w+” /, ''), [
+      [/adds (\S+) to the price and takes about (\S+) a year off your bills\./, (x, y) => up(x, price) && up(y, year)], [/adds (\S+) to the price and about (\S+) a year to your bills\./, (x, y) => up(x, price) && up(y, -year)],
+      [/takes (\S+) off the price and about (\S+) a year off your bills\./, (x, y) => up(x, -price) && up(y, year)], [/takes (\S+) off the price and adds about (\S+) a year to your bills\./, (x, y) => up(x, -price) && up(y, -year)],
+      [/leaves the price the same and takes about (\S+) a year off your bills\./, (y) => none_(price) && up(y, year)], [/leaves the price the same and adds about (\S+) a year to your bills\./, (y) => none_(price) && up(y, -year)],
+      [/adds (\S+) to the price and leaves your bills the same\./, (x) => up(x, price) && none_(year)], [/takes (\S+) off the price and leaves your bills the same\./, (x) => up(x, -price) && none_(year)],
+      [/changes neither the price nor your bills\./, () => none_(price) && none_(year)],
       [/adds (\S+) to the price and about (\S+) a year to the savings\./, (x, y) => up(x, price) && up(y, year)], [/adds (\S+) to the price and nothing to the savings\./, (x) => up(x, price) && none_(year)],
       [/adds (\S+) to the price and takes about (\S+) a year off the savings\./, (x, y) => up(x, price) && up(y, -year)], [/takes (\S+) off the price and adds about (\S+) a year to the savings\./, (x, y) => up(x, -price) && up(y, year)],
       [/takes (\S+) off the price and leaves the savings the same\./, (x) => up(x, -price) && none_(year)], [/takes (\S+) off the price and about (\S+) a year off the savings\./, (x, y) => up(x, -price) && up(y, -year)],
@@ -560,7 +591,7 @@ test('what is said beside the charts is true of any home', () => {
     const note = `home ${seed}`;
     checkPeriod(home, note);
     checkBill(home, note);
-    if (home.result && rankQuotes(home.result)[0].verdict.kind !== 'cannot-say') checkVerdicts(home, randomFrom(seed * 7919), note);
+    if (home.result && rankQuotes(home.result)[0].verdict.kind !== 'cannot-say') for (let set = 1; set <= 5; set++) checkVerdicts(home, randomFrom(seed * 7919 + set), `${note}, quotes ${set}`);
     checkMonthTable(home, note);
     for (let start = 0; start < days.count; start += 11) {
       checkWeek(home, start, `${note}, day ${start}`);

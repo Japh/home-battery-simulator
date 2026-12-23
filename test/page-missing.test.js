@@ -53,8 +53,9 @@ test('what is said over the picture fits a file with gaps, a short one and one o
     title: 'What your file has', about: 'Each column is a day. Every reading from 1 January to 28 February 2025 is there, but that is not enough of the year.', months: 'The share of readings present in each month.'
   });
   assert.deepEqual(monthShares(short), [1, 1, ...new Array(10).fill(0)]);
-  assert.match(describeCoverage(examOf('2025-01-20', '2025-03-21'), false).months, /month\. Where the file starts or ends inside a month, only the days it covers are counted\.$/);
-  assert.doesNotMatch(describeCoverage(examOf('2025-01-28', '2025-04-01'), false).months, /Where the file/); // four days of January count against all of it
+  assert.match(describeCoverage(examOf('2025-01-20', '2025-03-21'), false).months, /month\. Of January and March, only the days in the file are counted\.$/);
+  assert.match(describeCoverage(examOf('2025-01-28', '2025-04-10'), false).months, /month\. Of April, only the days/); // four days of January are measured against all of it
+  assert.doesNotMatch(describeCoverage(examOf('2025-01-28', '2025-04-01'), false).months, /only the days/);
   assert.match(describeCoverage(examOf('2023-01-01', '2026-01-01', between('2023-03-03', '2023-12-15')), true).months, /, with the same month of every year taken together\.$/);
 });
 
@@ -72,4 +73,14 @@ test('only gaps with room for it have a label', () => {
   assert.deepEqual(placeGaps(gaps, 365, 1100).map(({ words }) => words), ['73 days', '28 days', '45 days']);
   assert.deepEqual(placeGaps(gaps, 365, 260).map(({ words }) => words), []);
   for (const { start, end, size } of placeGaps(gaps, 365, 700)) assert.ok(start >= 0 && end <= 700 && end - start > size);
+});
+
+test('the hour after the last day of the file, on the clock of the home, is not another month', () => {
+  // From midnight in Hobart, when solar was installed, to midnight on the clock of the file, UTC+10.
+  const [from, to] = ['2025-10-14T13:00Z', '2025-12-31T14:00Z'];
+  const exam = examOf('2025-10-14', '2026-01-01', (date) => date >= new Date(from) && date < new Date(to), 'Australia/Hobart', 600);
+  Object.assign(exam.coverage, { start: utc(from), end: utc(to), gaps: [], missingMinutes: 0 });
+  assert.equal(describeCoverage(exam, false).about, 'Each column is a day. Every reading from 15 October to 31 December 2025 is there, but that is not enough of the year.');
+  assert.equal(describeCoverage(exam, false).months, 'The share of readings present in each month. Of October, only the days in the file are counted.');
+  assert.deepEqual(monthShares(exam), [...new Array(9).fill(0), 1, 1, 1]);
 });

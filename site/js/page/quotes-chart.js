@@ -16,19 +16,21 @@ export const letterOf = (index) => String.fromCharCode(65 + index);
 const cut = (name, most) => (name.length > most ? `${name.slice(0, most - 1).trimEnd()}…` : name);
 
 // What to draw for quotes in the order they were entered: { lines, years, shared }. Each line has { quote, index, letter, name,
-// left(year), paid, warrantyYears, words, short }, where left() is what the quote is ahead by after some years, and paid when that
-// becomes 0, or null as in describeSavings(). `shared` is the warranty of all of them in years, or null if they differ.
+// left(year), until, paid, warrantyYears, words, short, ends }, where left() is what the quote is ahead by after some years, until when
+// that becomes 0 or null for never, and paid the same if it is within the years drawn. `shared` is the warranty of all of them in years, or null if they differ.
 export function describeQuoteLines(quotes, wear, symbol) {
   const lines = quotes.map((quote, index) => {
-    const { price, warrantyYears, paid, years, savings, ends } = describeSavings(quote, wear, symbol);
+    const { price, warrantyYears, years, savings, ends } = describeSavings(quote, wear, symbol);
     const { payback: until } = quote.strategies[quote.best];
     const isLate = until === null || until > warrantyYears;
     const short = until === null ? 'Never pays for itself' : isLate ? `Would take ${payback(until)}` : capitalise(payback(until));
     const words = isLate ? short : `Pays for itself in ${payback(until)}`;
-    return { quote, index, letter: letterOf(index), name: quote.name, left: (year) => savings(year) - price, paid, warrantyYears, years, words, short, ends };
+    return { quote, index, letter: letterOf(index), name: quote.name, left: (year) => savings(year) - price, until, warrantyYears, years, words, short, ends };
   });
   const [{ warrantyYears }] = lines;
-  return { lines, years: Math.max(...lines.map(({ years }) => years)), shared: lines.every((one) => one.warrantyYears === warrantyYears) ? warrantyYears : null };
+  const years = Math.max(...lines.map((one) => one.years));
+  for (const one of lines) one.paid = one.until !== null && one.until <= years ? one.until : null;
+  return { lines, years, shared: lines.every((one) => one.warrantyYears === warrantyYears) ? warrantyYears : null };
 }
 
 export const quoteLinesLabel = ({ lines }) => `How far ahead or behind each quote leaves you, year by year. ${lines.map(({ name, words, warrantyYears, ends }) =>

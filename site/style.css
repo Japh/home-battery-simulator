@@ -353,7 +353,7 @@ tfoot > tr > * { border-bottom: 0; font-weight: 700; }
   .stacked tr.best { padding-inline: 12px; }
   .stacked th, .stacked td, .stacked tr.best > :first-child, .stacked tr.best > :last-child { padding: 2px 0; border: 0; }
   .stacked td { display: flex; gap: 16px; justify-content: space-between; text-align: right; white-space: normal; }
-  .stacked td::before { content: attr(data-label); color: var(--muted); text-align: left; }
+  .stacked td::before { content: attr(data-label); color: var(--muted); text-align: left; overflow-wrap: anywhere; }
 }
 
 /* A small screen with very large text: every word gets a whole line if it needs one. */

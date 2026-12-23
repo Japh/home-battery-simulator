@@ -48,7 +48,7 @@ let shownReport = [];
 // The report takes a while to build, so it is only built again if something in it changed.
 function isReportNew() {
   const { state, derived } = app;
-  const { hour, week, price, stripMonth, brush, cell, stuck, ...view } = state.view; // changes of these are shown by their own part
+  const { hour, week, stripMonth, brush, cell, stuck, ...view } = state.view; // changes of these are shown by their own part
   const now = [derived.shown, derived.answer, app.closeUp(), derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, JSON.stringify(view)];
   const isNew = now.length !== shownReport.length || now.some((value, i) => value !== shownReport[i]);
   shownReport = now;
@@ -191,7 +191,7 @@ app.answer = () => {
   const { derived: { answer }, state: { plan: { currency } } } = app;
   if (worded?.answer !== answer || worded.currency !== currency) {
     const quotes = rankQuotes(answer.result);
-    worded = { answer, currency, quotes, result: answer.result, words: describeAnswer(quotes, answer.result, answer.inputs.plan, currency) };
+    worded = { answer, currency, quotes, result: answer.result, words: describeAnswer(quotes, answer.result, answer.inputs, currency) };
   }
   return worded;
 };
@@ -261,6 +261,7 @@ app.tryPrice = (value) => {
   fill(byId('top-contents'), SCREENS.answer.top(app));
   drawCharts(byId('top'));
   refreshPrices(app);
+  isReportNew(); // it has this price now
 };
 
 app.setPlace = (place, zone) => {
