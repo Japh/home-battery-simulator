@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { balance, describeAnswer, describeRuler, describeWay, oneWayText, rankQuotes, WAYS } from '../site/js/page/verdict-words.js';
+import { balance, describeAnswer, describeBigger, describeRuler, describeWay, oneWayText, rankQuotes, WAYS } from '../site/js/page/verdict-words.js';
 import { period, planOf } from './helpers.js';
 
 const GOOD = { missingMinutes: 0, periodMinutes: 525600, intervals: 17520, estimatedIntervals: 0, thinMonths: [], exportMissing: false };
@@ -49,14 +49,14 @@ test('doubtful data softens the headline and says why', () => {
 });
 
 test('several quotes', () => {
-  assert.equal(say([[6100, 7044, 8.5, 'Small'], [12000, 7445, 17.7]]).headline, 'Of your two quotes, Small comes out furthest ahead.');
+  assert.equal(say([[6100, 7044, 8.5, 'Small'], [12000, 7445, 17.7]]).headline, 'Of your two quotes, “Small” comes out furthest ahead.');
   assert.match(say([[7000, 7044, 9.9], [12000, 7445, 17.7]]).headline, /^Neither of your two quotes clearly pays for itself\. Quote 1 comes closest\.$/);
   assert.match(say([[9000, 7044, 14], [12000, 7445, 17.7], [12000, 7445, 17.7]]).headline, /^None of your three quotes would pay for itself before/);
   assert.match(say([[9000, 0, null], [12000, 0, null]]).headline, /^Neither of your two quotes would lower your bills\.$/);
   // Losing the least does not make the best quote one that saves.
   const mixed = say([[1000, 0, null, 'Cheap'], [12000, 7445, 17.7, 'Big']]);
   assert.equal(mixed.featured.name, 'Big');
-  assert.match(mixed.lead, /^Big is the closest that lowers your bills\. It would be \$4,555 short after 10 years\.$/);
+  assert.match(mixed.lead, /^“Big” is the closest that lowers your bills\. It would be \$4,555 short after 10 years\.$/);
 });
 
 test('the sums on the screen add up', () => {
@@ -74,7 +74,7 @@ test('the ruler shares one scale and does not promise a year beyond 25', () => {
   assert.equal(ruler([[5000, 0, null]]), null);
   const { rows, years } = ruler([[6100, 7044, 8.5], [30000, 7044, 60], [90000, 7044, null]]);
   assert.deepEqual(rows.map(({ until }) => until), [8.5, null, null]);
-  assert.equal(years, 26);
+  assert.equal(years, 27);
   assert.match(plain(rows[1].paid), /^Would take more than 25 years$/);
   assert.equal(rows[2].paid, 'Never paid back');
 });
@@ -82,20 +82,20 @@ test('the ruler shares one scale and does not promise a year beyond 25', () => {
 test('several quotes are described by all their verdicts, not only the first', () => {
   // The first is ahead by more dollars, but by less than 5% of its price.
   const ahead = say([[8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']]);
-  assert.equal(ahead.headline, 'Small would pay for itself in about 9.4 years, before its 10-year warranty ends.');
-  assert.equal(ahead.lead, 'Large comes out further ahead in dollars, but it is too close to call.');
+  assert.equal(ahead.headline, '“Small” would pay for itself in about 9.4 years, before its 10-year warranty ends.');
+  assert.equal(ahead.lead, '“Large” comes out further ahead in dollars, but it is too close to call.');
   assert.equal(ahead.featured.name, 'Small');
-  assert.equal(ahead.breakEven.label, 'Break-even price for Small');
+  assert.equal(ahead.breakEven.label, 'Break-even price for “Small”');
   assert.deepEqual(ahead.figures[0], ['Price of this quote', '$6,743']);
-  assert.match(say([[9000, 9400, 9.5, 'A'], [8800, 9190, 9.5, 'B'], [6000, 6350, 9.4, 'C']]).lead, /^A and B come out further ahead in dollars, but they are too close/);
+  assert.match(say([[9000, 9400, 9.5, 'A'], [8800, 9190, 9.5, 'B'], [6000, 6350, 9.4, 'C']]).lead, /^“A” and “B” come out further ahead in dollars, but they are too close/);
   // The first loses the fewest dollars, but only the other is close to its price.
   const behind = say([[2000, 1700, 12, 'Cheap'], [9000, 8650, 10.6, 'Dear']]);
-  assert.equal(behind.headline, 'Neither of your two quotes clearly pays for itself. Dear comes closest.');
+  assert.equal(behind.headline, 'Neither of your two quotes clearly pays for itself. “Dear” comes closest.');
   assert.match(behind.lead, /^It would roughly break even/);
-  assert.equal(behind.breakEven.label, 'Break-even price for Dear');
+  assert.equal(behind.breakEven.label, 'Break-even price for “Dear”');
   assert.equal(say([[1000, 0, null, 'Useless'], [9000, 8650, 10.6, 'Dear']]).featured.name, 'Dear');
   // Doubtful data softens each form.
-  assert.match(say([[8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']], { quality: POOR }).headline, /^Small would probably pay for itself/);
+  assert.match(say([[8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']], { quality: POOR }).headline, /^“Small” would probably pay for itself/);
   assert.match(say([[2000, 1700, 12, 'Cheap'], [9000, 8650, 10.6, 'Dear']], { quality: POOR }).lead, /^It would probably roughly break even/);
 });
 
@@ -107,7 +107,7 @@ test('the advice about grid charging names the battery it is about', () => {
   };
   // Another quote is named just before it.
   assert.match(advice([8534, 8910, 9.5, 'Large'], [6743, 7100, 9.4, 'Small']),
-    /^Large comes out further ahead .* close to call\. Ask the installer whether Small and your plan allow charging from the grid\.$/);
+    /^“Large” comes out further ahead .* close to call\. Ask the installer whether “Small” and your plan allow charging from the grid\.$/);
   assert.match(advice([6100, 7044, 8.5]), /whether this battery and your plan allow/);
 });
 
@@ -140,4 +140,101 @@ test('a home that sends no solar is not told about storing it', () => {
     assert.match(describeWay(way, solar), /^Stores spare solar/);
     assert.doesNotMatch(describeWay(way, none), /stores spare solar/i);
   }
+});
+
+// Names on their own, and in a sentence. A default name has no marks there.
+const NAMES = [['Quote 1', 'Quote 1'], ['Quote for 1x Battery', '“Quote for 1x Battery”'], ['Tesla', '“Tesla”'], ['the big one', '“the big one”']];
+
+test('any quote name reads well in every sentence of the answer', () => {
+  const pays = [6100, 7044, 8.5];
+  const closeAhead = [8534, 8910, 9.5];
+  const never = [9000, 0, null];
+  for (const [name, inText] of NAMES) {
+    const starts = (text, start) => assert.ok(text.startsWith(start), `${text} should start with ${start}`);
+    const best = say([[...pays, name], [12000, 7445, 17.7, 'Other']]);
+    assert.equal(best.headline, `Of your two quotes, ${inText} comes out furthest ahead.`);
+    assert.equal(best.breakEven.label, `Break-even price for ${inText}`);
+    starts(say([[...closeAhead, 'Other'], [6743, 7100, 9.4, name]]).headline, `${inText} would pay for itself in about 9.4 years, before`);
+    assert.equal(say([[...closeAhead, name], [6743, 7100, 9.4, 'Other']]).lead, `${inText} comes out further ahead in dollars, but it is too close to call.`);
+    starts(say([[...closeAhead, name], [...closeAhead, 'Other'], [6000, 6350, 9.4, 'Third']]).lead, `${inText} and “Other” come out further ahead in dollars, but they are`);
+    assert.equal(say([[7000, 7044, 9.9, name], [12000, 7445, 17.7]]).headline, `Neither of your two quotes clearly pays for itself. ${inText} comes closest.`);
+    starts(say([[12000, 7445, 17.7, name], [14000, 7445, 19]]).lead, `${inText} comes closest. It would be`);
+    starts(say([[...never, 'Other'], [12000, 7445, 17.7, name]]).lead, `${inText} is the closest that lowers your bills. It would be`);
+    // Alone, a name nobody chose is not mentioned.
+    assert.equal(say([[...pays, name]]).lead, name === 'Quote 1' ? 'Set to use stored power any time.' : `${inText}, set to use stored power any time.`);
+    // On its own as a label, a name has no marks.
+    const [row] = describeRuler(rankQuotes(resultOf([[...pays, name], [12000, 7445, 17.7, 'Other']]))).rows;
+    assert.equal(row.name, name);
+    assert.equal(plain(row.label), `${name}: paid back in 8.5 years. Warranty ends at 10 years.`);
+
+    const result = resultOf([[...pays, name], [12000, 7445, 17.7, 'Other']]);
+    for (const quote of result.quotes) Object.assign(quote, { best: 'grid', strategies: { grid: quote.strategies.any } });
+    assert.ok(describeAnswer(rankQuotes(result), result, planOf(0.3), 'dollar').lead.endsWith(`Ask the installer whether ${inText} and your plan allow charging from the grid.`));
+  }
+});
+
+// Quotes in ranked order, from [name, capacity, price, savings in the first year].
+const sized = (...list) => list.map(([name, capacity, price, annualSavings]) => ({ name, capacity, price, best: 'any', strategies: { any: { annualSavings } } }));
+
+test('what a bigger battery adds, whichever way the price and the savings go', () => {
+  const texts = [
+    [6000, 580, 'adds $1,000 to the price and about $80 a year to the savings.'],
+    [6000, 500, 'adds $1,000 to the price and nothing to the savings.'],
+    [6000, 420, 'adds $1,000 to the price and takes about $80 a year off the savings.'],
+    [4000, 580, 'takes $1,000 off the price and adds about $80 a year to the savings.'],
+    [4000, 500, 'takes $1,000 off the price and leaves the savings the same.'],
+    [4000, 420, 'takes $1,000 off the price and about $80 a year off the savings.'],
+    [5000, 580, 'leaves the price the same and adds about $80 a year to the savings.'],
+    [5000, 500, 'changes neither the price nor the savings.'],
+    [5000, 420, 'leaves the price the same and takes about $80 a year off the savings.']
+  ];
+  for (const [price, savings, text] of texts) {
+    const { steps, leftOut } = describeBigger(sized(['the big one', 10, price, savings], ['Quote 1', 5, 5000, 500]), '$');
+    assert.deepEqual(steps, [`Going from Quote 1 to “the big one” ${text}`]);
+    assert.deepEqual(leftOut, []);
+  }
+});
+
+test('a bigger battery is compared in the whole dollars that the table shows', () => {
+  const step = (from, to) => describeBigger(sized(['A', 5, ...from], ['B', 10, ...to]), '$').steps[0];
+  // The table shows $5,000 and $500, then $5,001 and $500.
+  assert.match(step([5000.4, 499.6], [5000.6, 500.4]), /adds \$1 to the price and nothing to the savings\.$/);
+  assert.match(step([5000, -20.4], [5000, 10]), /adds about \$30 a year to the savings\.$/);
+  assert.match(step([5000, -0.4], [5000, 0]), /changes neither/);
+});
+
+test('each size is compared with the next, and only the first ranked of each size', () => {
+  const six = sized(['C', 13, 9000, 700], ['A', 5, 4000, 400], ['Quote 4', 10, 7000, 620], ['B', 10, 7500, 620], ['E', 20, 15000, 760], ['D', 16, 12000, 750]);
+  const { steps, leftOut } = describeBigger(six, '$');
+  assert.deepEqual(steps.map((text) => /^Going from (.*) to (.*?) adds/.exec(text).slice(1)), [['“A”', 'Quote 4'], ['Quote 4', '“C”'], ['“C”', '“D”'], ['“D”', '“E”']]);
+  assert.deepEqual(leftOut, ['“B” has the same usable capacity as Quote 4, which ranks higher in the table, so it is left out here.']);
+
+  const three = describeBigger(sized(['A', 10, 7000, 620], ['B', 10, 7500, 620], ['C', 10, 7600, 620], ['D', 5, 4000, 400]), '$');
+  assert.equal(three.steps.length, 1);
+  assert.deepEqual(three.leftOut, ['“B” and “C” have the same usable capacity as “A”, which ranks higher in the table, so they are left out here.']);
+
+  const pairs = describeBigger(sized(['A', 10, 7000, 620], ['B', 5, 4000, 400], ['C', 10, 7600, 620], ['D', 5, 4100, 400]), '$');
+  assert.deepEqual(pairs.leftOut.map((text) => text.slice(0, 3)), ['“D”', '“C”']);
+
+  assert.equal(describeBigger(sized(['A', 10, 7000, 620], ['B', 10, 7500, 620]), '$'), null);
+  assert.equal(describeBigger(sized(['A', 10, 7000, 620]), '$'), null);
+});
+
+test('the key lists only what a bar uses', () => {
+  const names = (list) => describeRuler(rankQuotes(resultOf(list))).key.map(([name]) => name);
+  const [pays, late, over, never] = [[6100, 7044, 8.5], [9000, 7044, 14], [30000, 7044, 60], [9000, 0, null]];
+  assert.deepEqual(names([pays, pays]), ['paid', 'ahead', 'post']);
+  assert.deepEqual(names([late, late]), ['paid', 'still-paying', 'post']);
+  assert.deepEqual(names([over, never]), ['paid', 'still-paying', 'post']);
+  assert.deepEqual(names([pays, never]), ['paid', 'ahead', 'still-paying', 'post']);
+  assert.deepEqual(names([[7000, 7000, 10], [7000, 7000, 10]]), ['paid', 'post']); // exactly at the end of the warranty
+});
+
+test('the scale leaves room for an arrowhead only if a bar is open', () => {
+  const scale = (...list) => { const { years, isOpen } = describeRuler(rankQuotes(resultOf(list))); return [years, isOpen]; };
+  assert.deepEqual(scale([30000, 7044, 60]), [27, true]);
+  assert.deepEqual(scale([30000, 0, null], [6100, 7044, 8.5]), [27, true]);
+  assert.deepEqual(scale([30000, 7044, 60, 'Long', 30]), [32, true]);
+  assert.deepEqual(scale([6100, 7044, 8.5]), [11, false]);
+  assert.deepEqual(scale([9000, 7044, 25]), [26, false]);
 });

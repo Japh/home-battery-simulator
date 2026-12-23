@@ -4,7 +4,7 @@ import { runBattery } from '../battery.js';
 import { createSchedule } from '../plan.js';
 import { monthStart, typicalDay } from '../results.js';
 import { DAY, timeZone, toLabel } from '../time.js';
-import { capitalise, clockTime, date, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent } from './format.js';
+import { capitalise, clockTime, date, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent, shownDollars } from './format.js';
 import { colourStep } from './plan-entry.js';
 import { lengthsOf, periodLabels, PLAUSIBLE } from './meter-entry.js';
 import { calculationIssueText, converterIssueText, dataIssueText, SET_ONE_ASIDE } from './words.js';
@@ -98,6 +98,9 @@ export function monthlySavings({ baseline, estimatedMonths }, { monthlyBills }) 
     saved: baseline.monthlyBills[m] - monthlyBills[m], estimated: estimatedMonths.includes(m + 1)
   }));
 }
+
+// Is any bill, with or without the battery, below zero in the whole dollars shown?
+export const hasCredit = (months) => months.some(({ without, withBattery }) => shownDollars(Math.min(without, withBattery)) < 0);
 
 // How much less, or more, power is bought from the grid with the battery.
 export function lessBought({ baseline }, { energy }) {
@@ -216,6 +219,33 @@ export function describePoorMonths(shares) {
   if (poor.length === 0) return '';
   const [first, ...rest] = poor;
   return `${list([`${first.name} has ${percent(first.share)} of its readings`, ...rest.map(({ name, share }) => `${name} ${percent(share)}`)])}.`;
+}
+
+// Where the parts of one bar of the payback ruler start and end, in px. The parts are at least wide enough to be seen
+// beside the post at the end of the warranty. A row that is open has no end, and leaves room for an arrowhead.
+export function rulerBar({ warranty, until }, years, width) {
+  const x = (year) => (year / years) * width;
+  const end = x(warranty);
+  if (until === null) return { end, paid: end, ahead: null, still: [end + 2, width - 12], isOpen: true };
+  const paid = until < warranty ? Math.max(Math.min(x(until), end - 6.5), 0) : end;
+  return {
+    end, paid, ahead: until < warranty ? [paid + 3, end] : null, still: until > warranty ? [end + 2, Math.max(x(until) - 1, end + 6)] : null, isOpen: false
+  };
+}
+
+// The years to name under the ruler, as many as fit after "0 years": every 5 if a bar is open or there is little room.
+export function axisYears({ years, isOpen }, width) {
+  const step = isOpen || width < 500 ? 5 : 2;
+  const named = [];
+  let taken = 70; // the right-hand edge of the last name
+  for (let year = step; year <= years; year += step) {
+    const at = (year / years) * width;
+    const start = at > width - 12 ? Math.min(at, width) - 18 : at - 9;
+    if (start < taken) continue;
+    taken = start + 26;
+    named.push(year);
+  }
+  return named;
 }
 
 // Round numbers for an axis that covers the values and 0: about `count` steps.

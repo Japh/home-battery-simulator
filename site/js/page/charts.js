@@ -4,7 +4,7 @@
 
 import { svg } from './dom.js';
 import { clockTime, money, MONTHS, percent, shortMonth } from './format.js';
-import { ticks } from './report-data.js';
+import { axisYears, rulerBar, ticks } from './report-data.js';
 
 const px = (value) => String(Math.round(value * 100) / 100);
 const rect = (x, y, width, height, name, rest) => svg('rect', { x: px(x), y: px(y), width: px(Math.max(width, 0)), height: px(Math.max(height, 0)), class: name, ...rest });
@@ -41,16 +41,14 @@ export function drawCharts(root) {
 
 const RULER_BAR = 18;
 
-function rulerShapes({ warranty, until }, years, width, top) {
-  const x = (year) => (year / years) * width;
-  const end = x(warranty);
-  const paid = until === null ? end : Math.min(x(until), end);
+function rulerShapes(row, years, width, top) {
+  const { end, paid, ahead, still, isOpen } = rulerBar(row, years, width);
   const shapes = [rect(0, top, paid, RULER_BAR, 'paid')];
-  if (until !== null && until < warranty) shapes.push(rect(paid + 3, top, end - paid - 3, RULER_BAR, 'ahead'));
-  else if (until === null || until > warranty) {
-    const edge = until === null ? width : x(until);
-    if (edge - end > 4) shapes.push(rect(end + 2, top + 1, edge - end - 3, RULER_BAR - 2, 'still-paying'));
-  }
+  if (ahead) shapes.push(rect(ahead[0], top, ahead[1] - ahead[0], RULER_BAR, 'ahead'));
+  if (isOpen) {
+    const lines = [top + 1, top + RULER_BAR - 1].map((y) => `M${px(still[0])} ${y}H${px(still[1])}`);
+    shapes.push(svg('path', { d: lines.join(''), class: 'still-paying' }), svg('path', { d: `M${px(width - 9)} ${top + 1}v16l9 -8z`, class: 'onward' }));
+  } else if (still) shapes.push(rect(still[0], top + 1, still[1] - still[0], RULER_BAR - 2, 'still-paying'));
   shapes.push(rect(Math.min(end - 1.5, width - 3), top - 8, 3, RULER_BAR + 16, 'post'));
   return shapes;
 }
@@ -82,18 +80,12 @@ export function drawRulerRow(node, width, row, years) {
   frame(node, width, RULER_BAR + 18, rulerShapes(row, years, width, 9));
 }
 
-export function drawRulerAxis(node, width, years) {
-  const step = width < 500 ? 5 : 2;
-  const shapes = [text(0, 14, 'start', '0 years')];
-  let taken = 70; // the right-hand edge of the last name
-  for (let year = step; year <= years; year += step) {
-    const at = (year / years) * width;
-    const start = at > width - 12 ? Math.min(at, width) - 18 : at - 9;
-    if (start < taken) continue;
-    taken = start + 26;
-    shapes.push(text(Math.min(at, width), 14, at > width - 12 ? 'end' : 'middle', String(year)));
-  }
-  frame(node, width, 20, shapes);
+export function drawRulerAxis(node, width, ruler) {
+  const names = axisYears(ruler, width).map((year) => {
+    const at = (year / ruler.years) * width;
+    return text(Math.min(at, width), 14, at > width - 12 ? 'end' : 'middle', String(year));
+  });
+  frame(node, width, 20, text(0, 14, 'start', '0 years'), names);
 }
 
 // One bar of the yearly bill, with the amount at its end. A bill below zero is money back.
@@ -113,32 +105,63 @@ function monthName(m, pitch) {
 
 const tickMoney = (value, symbol) => (Number.isInteger(value) ? money(value, symbol) : `${value < 0 ? '−' : ''}${symbol}${Math.abs(value).toFixed(2)}`);
 
-export function drawMonths(node, width, months, symbol) {
+// A bar from the zero line to its tip, with round corners at the tip.
+function column(x, base, tip, width, radius, name) {
+  const round = Math.min(radius, Math.abs(tip - base));
+  const inner = tip + Math.sign(base - tip) * round;
+  const [left, right] = [px(x), px(x + width)];
+  return svg('path', {
+    d: `M${left} ${px(base)}V${px(inner)}Q${left} ${px(tip)} ${px(x + round)} ${px(tip)}H${px(x + width - round)}Q${right} ${px(tip)} ${right} ${px(inner)}V${px(base)}z`, class: name
+  });
+}
+
+// The bars of each month as [field of monthlySavings(), class], and the two fields of which the highest and the
+// lowest amount are written out.
+const MONTHLY = {
+  bills: { bars: [['without', 'without'], ['withBattery', 'with']], highest: 'without', lowest: 'withBattery', radius: 3, widthIn: (pitch) => Math.min(14, pitch * 0.36) },
+  savings: { bars: [['saved', 'with']], highest: 'saved', lowest: 'saved', radius: 4, widthIn: (pitch) => Math.min(24, pitch * 0.7) }
+};
+
+export function drawMonths(node, width, months, symbol, kind) {
+  const { bars, highest, lowest, radius, widthIn } = MONTHLY[kind];
   const height = 230;
   const [left, top, bottom] = [52, 22, 26];
-  const values = months.map(({ saved }) => saved);
+  const values = months.flatMap((month) => bars.map(([field]) => month[field]));
+  const all = (field) => months.map((month) => month[field]);
   const marks = ticks(Math.min(...values), Math.max(...values));
+  // The amount under a bar that ends at the bottom would touch the name of its month.
+  const under = Math.min(...all(lowest)) - marks[0];
+  if (marks[0] < 0 && (under / (marks.at(-1) - marks[0])) * (height - top - bottom) < 10) marks.unshift(marks[0] * 2 - marks[1]);
   const [low, high] = [marks[0], marks.at(-1)];
   const y = (value) => top + ((high - value) / (high - low)) * (height - top - bottom);
   const pitch = (width - left) / 12;
-  const bar = Math.min(24, pitch * 0.7);
+  const bar = widthIn(pitch);
   const shapes = marks.flatMap((mark) => [
     line(left, y(mark), width, y(mark), mark === 0 ? 'base' : 'grid'), text(left - 8, y(mark) + 4, 'end', tickMoney(mark, symbol))
   ]);
   const labels = []; // drawn last, as one can be wider than its bar
-  const named = [values.indexOf(Math.max(...values)), values.indexOf(Math.min(...values))];
-  months.forEach(({ month, saved, estimated }, m) => {
+  const half = (content) => textWidth(content) * 0.6; // it is bold
+  const named = [[highest, all(highest).indexOf(Math.max(...all(highest)))], [lowest, all(lowest).indexOf(Math.min(...all(lowest)))]];
+  months.forEach((month, m) => {
     const middle = left + pitch * (m + 0.5);
-    const [from, to] = [y(Math.max(saved, 0)), y(Math.min(saved, 0))];
-    shapes.push(rect(middle - bar / 2, from, bar, Math.max(to - from, 1), estimated ? 'with estimated' : 'with', { rx: Math.min(4, (to - from) / 2) }));
-    if (named.includes(m)) labels.push({ at: middle, y: saved < 0 ? to + 15 : from - 6, content: money(saved, symbol) });
-    const name = monthName(month - 1, pitch);
+    bars.forEach(([field, series], i) => {
+      const value = month[field];
+      const start = middle + (i - bars.length / 2) * (bar + 2) + 1;
+      const tip = value < 0 ? Math.max(y(value), y(0) + 1) : Math.min(y(value), y(0) - 1);
+      shapes.push(column(start, y(0), tip, bar, radius, month.estimated ? `${series} estimated` : series));
+      if (named.some(([one, at]) => one === field && at === m)) {
+        const content = money(value, symbol);
+        // Beside another bar, it starts or ends at the edge between the two, so as not to cover the other.
+        const at = bars.length === 1 ? middle : i === 0 ? start + bar - half(content) : start + half(content);
+        labels.push({ at, y: value < 0 ? tip + 15 : tip - 6, content });
+      }
+    });
+    const name = monthName(month.month - 1, pitch);
     if (name) shapes.push(text(middle, height - 6, 'middle', name));
   });
-  const half = ({ content }) => textWidth(content) * 0.6; // it is bold
-  for (const one of labels) one.at = Math.min(one.at, width - half(one));
+  for (const one of labels) one.at = Math.max(Math.min(one.at, width - half(one.content)), left + half(one.content));
   const [first, second] = labels;
-  if (second && second.at - first.at < half(first) + half(second) && Math.abs(first.y - second.y) < 16) labels.pop();
+  if (second && second.at - first.at < half(first.content) + half(second.content) && Math.abs(first.y - second.y) < 16) labels.pop();
   frame(node, width, height, shapes, labels.map(({ at, y: base, content }) => text(at, base, 'middle', content, 'strong on-bar')));
 }
 

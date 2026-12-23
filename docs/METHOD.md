@@ -141,7 +141,7 @@ A month with less than 7 days of data is **thin**. Too little is known about it 
 
 Filling in uses the neighbouring months' costs, so if the plan's rates change with the season, a filled month can carry the wrong season's rates. A missing midwinter or midsummer month is also smoothed over, because it is usually more extreme than its neighbours. These are reasons why a result with a thin month is marked doubtful (section 9).
 
-Annual bill = annual energy cost + supply charge x 365.25. Annual savings = annual bill without the battery - annual bill with it.
+Annual bill = annual energy cost + supply charge x 365.25. The bill for month `m` is its daily average cost plus the supply charge, x days(m), so the twelve add up to the annual bill. Annual savings = annual bill without the battery - annual bill with it.
 
 This assumes missing readings are spread evenly through each month.
 

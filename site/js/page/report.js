@@ -6,12 +6,12 @@ import { currencyOf, dateTime, groupDigits, money, MONTHS, percent } from './for
 import { bullets, disclosure, selectField, table } from './forms.js';
 import { longestGaps, monthShares } from './meter-entry.js';
 import { centsText } from './plan-entry.js';
-import { assumptions } from './quote-entry.js';
+import { assumptions, quoteTexts } from './quote-entry.js';
 import {
-  billMonths, dataNotes, dayFigures, describeHour, describePoorMonths, describeQuality, gapLength, hourText, isWholeMonth, lessBought, monthlySavings, startingDays
+  billMonths, dataNotes, dayFigures, describeHour, describePoorMonths, describeQuality, gapLength, hasCredit, hourText, isWholeMonth, lessBought, monthlySavings, startingDays
 } from './report-data.js';
 import { timeZone } from '../time.js';
-import { askInstaller, balanceText, describeWay, KIND_NAMES, oneWayText, paybackShort, WAYS } from './verdict-words.js';
+import { askInstaller, balanceText, describeBigger, describeWay, KIND_NAMES, oneWayText, paybackShort, WAYS } from './verdict-words.js';
 
 const section = (id, title, ...contents) => el('section', { id, 'aria-labelledby': `${id}-title` }, el('h2', { id: `${id}-title` }, title), contents);
 
@@ -44,6 +44,7 @@ function assumes({ state, derived }) {
 
 function comparison(app, { quotes, words }, symbol, chosen) {
   const warranties = new Set(quotes.map(({ warrantyYears }) => warrantyYears));
+  const bigger = describeBigger(quotes, symbol);
   return section('compared', 'Your quotes compared',
     el('p', null, `Each battery is judged over its own warranty.${warranties.size > 1 ? ' A longer warranty gives a battery more time to pay for itself.' : ''}`),
     table({
@@ -58,6 +59,10 @@ function comparison(app, { quotes, words }, symbol, chosen) {
         };
       })
     }),
+    bigger && [
+      el('h3', null, 'What a bigger battery adds'), el('p', null, 'From the smallest usable capacity to the largest. Savings are for the first year.'),
+      bullets(bigger.steps), bigger.leftOut.map((text) => el('p', { class: 'small muted' }, text))
+    ],
     selectField({
       id: 'details-for', label: 'Show details for', value: chosen.id, options: quotes.map(({ id, name }) => [id, name]),
       change: (quoteId) => app.look({ quoteId })
@@ -97,16 +102,26 @@ function ways({ result, inputs: { plan } }, symbol, quote, forName) {
     el('p', { class: 'small muted' }, 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. A smarter schedule could save more.'));
 }
 
-function months({ result }, symbol, quote, forName) {
+function months({ state: { view: { monthly } }, look }, { result }, symbol, quote, forName) {
   const figures = quote.strategies[quote.best];
   const list = monthlySavings(result, figures);
   if (list[0].without === null) return null;
   const estimated = list.some((month) => month.estimated);
-  return section('months', 'Savings through the year', forName(), el('p', null, 'Savings in each month of a typical year, before wear.'),
-    el('div', { class: 'chart', role: 'img', 'aria-label': 'Savings in each month. The figures are in the table below.', draw: (node, width) => drawMonths(node, width, list, symbol) }),
+  const isBills = monthly === 'bills';
+  return section('months', 'Bills and savings through the year', forName(),
+    el('div', { class: 'filters' }, selectField({
+      id: 'months-show', label: 'Show', value: monthly, options: [['bills', 'Bills'], ['savings', 'Savings']], change: (value) => look({ monthly: value })
+    })),
+    el('p', null, isBills ? `Your bill in each month of a typical year, including the daily supply charge.${hasCredit(list) ? ` A bill below ${symbol}0 is a credit.` : ''}`
+      : 'Savings in each month of a typical year, before wear.'),
+    isBills && el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch without' }), 'Without battery'), el('span', null, el('i', { class: 'swatch with' }), 'With battery')),
+    el('div', {
+      class: 'chart', role: 'img', 'aria-label': `${isBills ? 'Bills in each month, with and without the battery' : 'Savings in each month'}. The figures are in the table below.`,
+      draw: (node, width) => drawMonths(node, width, list, symbol, monthly)
+    }),
     estimated && el('p', { class: 'small muted' }, 'Months with a dashed outline are estimated from the months on either side.'),
     disclosure('months-table', 'Show as a table', table({
-      label: 'Savings in each month', stacked: false, head: ['Month', 'Bill without', 'Bill with', 'Saved'],
+      label: 'Bills and savings in each month', stacked: false, head: ['Month', 'Bill without', 'Bill with', 'Saved'],
       rows: list.map(({ month, without, withBattery, saved, estimated: isEstimated }) =>
         [`${MONTHS[month - 1]}${isEstimated ? ' (estimated)' : ''}`, money(without, symbol), money(withBattery, symbol), money(saved, symbol)]),
       foot: ['Total', money(result.baseline.annualBill, symbol), money(figures.annualBill, symbol), money(figures.annualSavings, symbol)]
@@ -209,10 +224,10 @@ function answerReport(app) {
   const { quotes, words } = answer;
   const quote = quotes.find(({ id }) => id === app.state.view.quoteId) ?? words.featured;
   const several = quotes.length > 1;
-  const forName = () => several && el('p', { class: 'muted' }, `For ${quote.name}.`);
+  const forName = () => several && el('p', { class: 'muted' }, quoteTexts(quote.name).figures);
   return [
     several && comparison(app, answer, symbol, quote), yearlyBill(app, answer, symbol, quote, forName), ways(answer, symbol, quote, forName),
-    months(answer, symbol, quote, forName), typicalDay(app, app.derived.answer, quote, forName), quality(app, answer)
+    months(app, answer, symbol, quote, forName), typicalDay(app, app.derived.answer, quote, forName), quality(app, answer)
   ];
 }
 

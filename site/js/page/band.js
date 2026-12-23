@@ -2,10 +2,10 @@
 
 import { drawRuler, drawRulerAxis, drawRulerRow } from './charts.js';
 import { el, unbroken } from './dom.js';
-import { capitalise, dateRange, groupDigits, list, middleCut, numberWord } from './format.js';
+import { capitalise, dateRange, groupDigits, middleCut, numberWord } from './format.js';
 import { button } from './forms.js';
 import { periodLabels } from './meter-entry.js';
-import { quoteName } from './quote-entry.js';
+import { finishText, quoteName } from './quote-entry.js';
 import { cannotRemedy } from './report-data.js';
 import { describeRuler, NOT_ADVICE } from './verdict-words.js';
 import { calculationErrorText, cannotSayText } from './words.js';
@@ -35,15 +35,14 @@ const lead = (...parts) => el('p', { class: 'lead' }, ...parts);
 function ruler(app, quotes) {
   const found = describeRuler(quotes);
   if (!found) return null;
-  const { rows, years } = found;
+  const { rows, years, key } = found;
   if (rows.length === 1) return el('div', { class: 'chart ruler', role: 'img', 'aria-label': rows[0].label, draw: (node, width) => drawRuler(node, width, found) });
   return el('div', { class: 'rulers' },
     rows.map((row) => el('div', { class: 'ruler-row' },
       el('p', { class: 'ruler-name' }, row.name), el('p', { class: 'ruler-text' }, el('span', null, `${row.paid}.`), ' ', el('span', null, `${row.ends}.`)),
       el('div', { class: 'chart ruler', role: 'img', 'aria-label': row.label, draw: (node, width) => drawRulerRow(node, width, row, years) }))),
-    el('div', { class: 'chart ruler', 'aria-hidden': 'true', draw: (node, width) => drawRulerAxis(node, width, years) }),
-    el('p', { class: 'key', 'aria-hidden': 'true' }, [['paid', 'Paying off the price'], ['ahead', 'Ahead'], ['still-paying', 'Still paying after the warranty'], ['post', 'Warranty ends']]
-      .map(([name, text]) => el('span', null, el('i', { class: `swatch ${name}` }), text))));
+    el('div', { class: 'chart ruler', 'aria-hidden': 'true', draw: (node, width) => drawRulerAxis(node, width, found) }),
+    el('p', { class: 'key', 'aria-hidden': 'true' }, key.map(([name, text]) => el('span', null, el('i', { class: `swatch ${name}` }), text))));
 }
 
 function answer(app) {
@@ -97,7 +96,7 @@ const CONTENTS = {
   finish(app) {
     const { quotes } = app.state;
     const names = quotes.list.flatMap((quote, index) => (quote.isNew && problemsOf(app, 'quotes').some(({ id }) => id.startsWith(`quote-${quote.id}-`)) ? [quoteName(quote, index)] : []));
-    return [headline(`Finish ${list(names)} to update the answer.`)];
+    return [headline(finishText(names))];
   },
   refused: (app) => [headline(app.state.refused.title), lead(app.state.asked ? 'Choose a different file to see the answer.' : 'Choose a different file.'), stepList(app)],
   working: () => [headline('Working out your answer.')],

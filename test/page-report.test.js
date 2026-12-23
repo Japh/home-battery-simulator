@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTime, date, dateRange, middleCut, money, payback, percent } from '../site/js/page/format.js';
-import { billMonths, describeHour, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, lessBought, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
+import { clockTime, date, dateRange, middleCut, money, payback, percent, shownDollars } from '../site/js/page/format.js';
+import { axisYears, billMonths, describeHour, describePoorMonths, describeQuality, gapLength, hasCredit, hourly, isWholeMonth, leftOutTexts, lessBought, monthlySavings, ratesThroughDay, rulerBar, startingDays, ticks } from '../site/js/page/report-data.js';
 import { calculate } from '../site/js/results.js';
-import { fullCoverage, period, planOf, readingsFrom, utc } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 
@@ -142,4 +142,55 @@ test('a few hours of a month are not compared with a bill', () => {
   };
   assert.deepEqual(count('Australia/Sydney'), [13, 12]);
   assert.deepEqual(count('Australia/Brisbane'), [12, 12]);
+});
+
+test('monthly bills add up to the yearly ones, with credits and an estimated month', () => {
+  // Solar is sent only from October to March, which makes those bills negative. June has no data.
+  const summer = (date) => date.getUTCMonth() < 3 || date.getUTCMonth() > 8;
+  const readings = keep(hourlyReadings('2025-01-01', '2026-01-01', () => ({ 19: 3 }), (date) => ({ 12: summer(date) ? 60 : 6 })), (date) => date.getUTCMonth() !== 5);
+  const quotes = [{ id: '1', name: 'Quote 1', price: 5000, capacity: 5, power: 5, warrantyYears: 10 }];
+  const result = calculate({ readings, coverage: fullCoverage(readings), plan: planOf(0.3), zone: 'UTC', quotes, efficiency: 0.9, wear: 0 });
+  const [quote] = result.quotes;
+  const figures = quote.strategies[quote.best];
+  const months = monthlySavings(result, figures);
+  const total = (field) => months.reduce((sum, month) => sum + month[field], 0);
+  assertClose(assert, total('without'), result.baseline.annualBill, 'without');
+  assertClose(assert, total('withBattery'), figures.annualBill, 'with');
+  assertClose(assert, total('saved'), figures.annualSavings, 'saved');
+  assert.ok(months[0].without < 0 && months[0].withBattery < months[0].without && months[6].withBattery > 0);
+  assert.deepEqual(months.filter(({ estimated }) => estimated).map(({ month }) => month), [6]);
+  assert.ok(hasCredit(months));
+});
+
+test('a credit is a bill that is shown below zero', () => {
+  const credit = (without, withBattery) => hasCredit([{ without: 50, withBattery: 20 }, { without, withBattery }]);
+  assert.deepEqual([credit(10, 0), credit(10, -0.4), credit(10, -0.6), credit(-5, 1)], [false, false, true, true]);
+  assert.deepEqual([-0.4, 0.4, 1234.5, -0.6].map(shownDollars), [0, 0, 1235, -1]);
+});
+
+test('every part of a ruler bar that is in the key can be seen', () => {
+  const bar = (warranty, until, years, width) => rulerBar({ warranty, until }, years, width);
+  for (const width of [288, 700]) {
+    const ahead = bar(10, 9.99, 27, width);
+    assert.ok(ahead.end - 1.5 - ahead.ahead[0] >= 2 && ahead.paid + 3 === ahead.ahead[0], 'ahead, beside the post');
+    const late = bar(10, 10.01, 27, width);
+    assert.ok(late.still[1] - late.still[0] >= 4, 'still paying');
+    // An open bar has room for lines and an arrowhead even after the longest warranty.
+    const open = bar(30, null, 32, width);
+    assert.ok(open.isOpen && open.still[0] < open.still[1]);
+    assert.equal(open.still[1], width - 12);
+  }
+  assert.deepEqual(bar(10, 5, 20, 400), { end: 200, paid: 100, ahead: [103, 200], still: null, isOpen: false });
+  assert.deepEqual(bar(10, 15, 20, 400), { end: 200, paid: 200, ahead: null, still: [202, 299], isOpen: false });
+  assert.deepEqual(bar(10, 10, 20, 400), { end: 200, paid: 200, ahead: null, still: null, isOpen: false });
+});
+
+test('years are named every 5 under a bar with no end', () => {
+  const years = (count, isOpen, width) => axisYears({ years: count, isOpen }, width);
+  for (const width of [460, 600, 1150]) assert.deepEqual(years(27, true, width), [5, 10, 15, 20, 25]);
+  assert.deepEqual(years(32, true, 700), [5, 10, 15, 20, 25, 30]);
+  // On a phone, 5 would touch "0 years".
+  for (const width of [288, 328]) assert.deepEqual(years(27, true, width), [10, 15, 20, 25]);
+  assert.deepEqual(years(11, false, 700), [2, 4, 6, 8, 10]);
+  assert.deepEqual(years(11, false, 328), [5, 10]);
 });

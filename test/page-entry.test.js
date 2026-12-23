@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { checkAmount, hundredth, readAmount, shiftPoint } from '../site/js/page/amounts.js';
 import { currencyOf } from '../site/js/page/format.js';
 import { addGroup, checkPlanEntry, describeDays, describeMonths, describeRates, newPlan, newTime, summarisePlan } from '../site/js/page/plan-entry.js';
-import { addQuote, assumptions, checkQuoteEntry, newQuotes, removeQuote, summariseQuotes, undoRemove } from '../site/js/page/quote-entry.js';
+import { addQuote, assumptions, checkQuoteEntry, finishText, nameInText, newQuotes, quoteTexts, removeQuote, summariseQuotes, undoRemove } from '../site/js/page/quote-entry.js';
 import { checkPlan } from '../site/js/plan.js';
 
 const DOLLAR = currencyOf('dollar');
@@ -167,4 +167,25 @@ test('assumptions say so until they are changed', () => {
   entry.efficiency = '90%';
   assert.deepEqual(assumptions(entry), { efficiency: '90%', wear: '2.5%', efficiencyChanged: true, wearChanged: false });
   assert.deepEqual(summariseQuotes(entry, 'dollar', { named: false }).slice(-2), [['Efficiency', '90%'], ['Wear (assumed)', '2.5% a year']]);
+});
+
+test('any quote name reads well on buttons, in messages and in links to a problem', () => {
+  const names = [['Quote 1', 'Quote 1'], ['quote 12', 'quote 12'], ['Quote for 1x Battery', '“Quote for 1x Battery”'], ['Tesla', '“Tesla”'], ['the big one', '“the big one”']];
+  for (const [name, inText] of names) {
+    assert.equal(nameInText(name), inText);
+    assert.deepEqual(quoteTexts(name), {
+      remove: `Remove ${inText}`, removed: `${inText} removed.`, undo: `Undo removing ${inText}`, figures: `These figures are for ${inText}.`
+    });
+    assert.equal(finishText([name]), `Finish ${inText} to update the answer.`);
+    assert.equal(finishText([name, 'Other']), `Finish ${inText} and “Other” to update the answer.`);
+
+    const entry = quoted({ name });
+    Object.assign(addQuote(entry), { name, price: '1', power: '5', warranty: '10' });
+    const { problems } = checkQuoteEntry(entry, 'dollar');
+    assert.deepEqual(problems.map(({ text, link }) => [text, link])[0], [`Two quotes are called ${inText}. Change one.`, `Two quotes are called ${inText}`]);
+    assert.equal(problems[1].link, `Enter the usable capacity for ${inText}`);
+    // As a label it is bare.
+    entry.list.pop();
+    assert.equal(summariseQuotes(entry, 'dollar', { named: true })[0][0], name);
+  }
 });

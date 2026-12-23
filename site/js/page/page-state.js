@@ -30,7 +30,7 @@ export function newState(browserZone) {
 }
 
 // What the person is looking at in the report.
-const newView = () => ({ quoteId: null, month: null, days: null, flow: 'import', hour: null, stripMonth: null });
+const newView = () => ({ quoteId: null, monthly: 'bills', month: null, days: null, flow: 'import', hour: null, stripMonth: null });
 
 const EXAMPLE_FILE = { id: 'example', name: 'Example home', converted: null };
 

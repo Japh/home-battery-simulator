@@ -2,7 +2,7 @@
 // Every problem is { id, text, link }, where id is the field's.
 
 import { checkAmount, readAmount } from './amounts.js';
-import { currencyOf, money, warranty } from './format.js';
+import { currencyOf, list, money, warranty } from './format.js';
 
 export const MOST_QUOTES = 6;
 export const NAME_LENGTH = 40;
@@ -52,6 +52,17 @@ export function undoRemove(entry) {
 }
 
 export const quoteName = (quote, index) => quote.name.trim() || `Quote ${index + 1}`;
+export const isNamed = (name) => !/^quote \d+$/i.test(name);
+
+// A name as part of a sentence or a button. Marks show where a name such as "the big one" starts and ends.
+export const nameInText = (name) => (isNamed(name) ? `“${name}”` : name);
+
+export function quoteTexts(name) {
+  const it = nameInText(name);
+  return { remove: `Remove ${it}`, removed: `${it} removed.`, undo: `Undo removing ${it}`, figures: `These figures are for ${it}.` };
+}
+
+export const finishText = (names) => `Finish ${list(names.map(nameInText))} to update the answer.`;
 
 const FIELDS = [
   ['price', 'price', 'installed price'], ['capacity', 'capacity', 'usable capacity'],
@@ -70,14 +81,15 @@ export function checkQuoteEntry(entry, currencyId) {
   };
   const quotes = entry.list.map((quote, index) => {
     const name = quoteName(quote, index);
+    const inText = nameInText(name);
     if (several && !quote.name.trim()) {
       problems.push({ id: `quote-${quote.id}-name`, text: 'Name this quote.', link: `Name quote ${index + 1}` });
     } else if (several && entry.list.slice(0, index).some((other) => sameName(other.name, quote.name))) {
-      problems.push({ id: `quote-${quote.id}-name`, text: `Two quotes are called ${name}. Change one.`, link: `Two quotes are called ${name}` });
+      problems.push({ id: `quote-${quote.id}-name`, text: `Two quotes are called ${inText}. Change one.`, link: `Two quotes are called ${inText}` });
     }
     const [price, capacity, power, warrantyYears] = FIELDS.map(([field, kind, label]) => {
       const { problem, value, link } = checkAmount(quote[field], kind, label, currency);
-      if (problem) problems.push({ id: `quote-${quote.id}-${field}`, text: problem, link: several ? `${link} for ${name}` : link });
+      if (problem) problems.push({ id: `quote-${quote.id}-${field}`, text: problem, link: several ? `${link} for ${inText}` : link });
       return value;
     });
     return { id: String(quote.id), name, price, capacity, power, warrantyYears };

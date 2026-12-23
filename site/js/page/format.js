@@ -28,6 +28,9 @@ export function money(value, symbol = '$') {
   return digits.startsWith('−') ? `−${symbol}${digits.slice(1)}` : symbol + digits;
 }
 
+// The same whole dollars as a number, for sums that have to agree with the amounts shown.
+export const shownDollars = (value) => Number(value.toFixed(0)) + 0;
+
 export const kwh = (value, places = 1) => `${groupDigits(value, places)}${NBSP}kWh`;
 
 // A share from 0 to 1.

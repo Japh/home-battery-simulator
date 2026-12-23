@@ -251,6 +251,7 @@ tfoot > tr > * { font-weight: 600; }
 .with { fill: var(--with); }
 .without { fill: var(--without); }
 .with.estimated { fill: var(--tint); stroke: var(--with); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.without.estimated { fill: var(--tint); stroke: var(--without); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .with-area { fill: var(--with); opacity: .1; }
 .with-line { fill: none; stroke: var(--with); stroke-width: 2.5; }
 .without-line { fill: none; stroke: var(--without); stroke-width: 2; stroke-dasharray: 6 4; }
@@ -284,6 +285,7 @@ tfoot > tr > * { font-weight: 600; }
 .ruler .ahead { fill: var(--ahead); }
 .ruler .post, .ruler .marker { fill: var(--band-ink); }
 .ruler .still-paying { fill: none; stroke: var(--band-line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ruler .onward { fill: var(--band-line); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 20px; max-width: none; font-size: .9375rem; }
 .key > span { display: inline-flex; gap: 8px; align-items: center; }
 .rulers .key { margin-top: 12px; color: var(--band-muted); }
@@ -292,6 +294,8 @@ tfoot > tr > * { font-weight: 600; }
 .swatch.ahead { background: var(--ahead); }
 .swatch.still-paying { border: 1.5px dashed var(--band-line); }
 .swatch.post { width: 3px; border-radius: 0; background: var(--band-ink); }
+.swatch.with { background: var(--with); }
+.swatch.without { background: var(--without); }
 .swatch.dashes, .swatch.solid { width: 24px; height: 0; border-radius: 0; }
 .swatch.dashes { border-top: 2px dashed var(--without); }
 .swatch.solid { border-top: 3px solid var(--with); }
@@ -368,7 +372,7 @@ tfoot > tr > * { font-weight: 600; }
   .chart text.on-bar { stroke: Canvas; }
   .dot { stroke: Canvas; }
   .chart text[class^="on-rate"] { forced-color-adjust: none; }
-  .ruler .post, .ruler .marker { fill: CanvasText; }
+  .ruler .post, .ruler .marker, .ruler .onward { fill: CanvasText; }
   .ruler .still-paying, .pointer { stroke: CanvasText; }
   .swatch.post { background: CanvasText; }
   .button.main, .tag, tr.best { border: 1px solid; }
