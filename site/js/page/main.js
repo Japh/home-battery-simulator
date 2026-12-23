@@ -27,6 +27,8 @@ const ANSWER_DELAY = 400; // ms after the last change
 const TITLE = 'Home Battery Simulator';
 const HEADING = 'screen-title'; // in every screen
 
+const WITHOUT_TRIES = { hour: null, price: null }; // what a change of an entry ends in the view
+
 const byId = (id) => document.getElementById(id);
 const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const createWorker = createBackground();
@@ -210,7 +212,7 @@ app.edit = (change, touched = null) => {
   if (quotes.removed === removed) quotes.removed = null;
   if (plan.undo === undo) plan.undo = null;
   app.state.typed = true;
-  Object.assign(app.state.view, { hour: null, price: null });
+  Object.assign(app.state.view, WITHOUT_TRIES);
   if (touched) app.state.touched.add(touched);
   render();
   noticeFinished(quotes, app.derived.quotes.problems);
@@ -261,6 +263,7 @@ app.setPlace = (place, zone) => {
 function editAnswer(change) {
   change();
   app.state.typed = true;
+  Object.assign(app.state.view, WITHOUT_TRIES);
   visit(app.state, 'answer');
   show();
 }
@@ -353,4 +356,12 @@ listenForFiles();
 history.scrollRestoration = 'manual';
 trail.start(app.state);
 watchCharts(document.documentElement, window);
+
+// The words of an answer keep their height while prices are tried, but only at the width they were measured at.
+let shownWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  if (window.innerWidth === shownWidth) return;
+  shownWidth = window.innerWidth;
+  byId('said')?.style.removeProperty('min-height');
+});
 render();

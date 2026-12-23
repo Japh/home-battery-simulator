@@ -219,6 +219,7 @@ export function createSchedule(plan, zoneName) {
     strategies: mostRates === 1 ? ['any'] : mostRates === 2 ? ['any', 'highest', 'grid'] : ['any', 'highest', 'above-lowest', 'grid'],
     rateAt: (instant) => partAt(toClock(instant)).rate,
     statusAt: (instant) => STATUSES[partAt(toClock(instant)).status],
+    nameAt: (instant) => partAt(toClock(instant)).period?.name ?? null, // null where no period applies
     namesFor,
     // For each interval: its rate, its status and the lowest-rate minutes left before the next
     // highest-rate start (Infinity if it is not at the lowest rate, or that start is no dearer).

@@ -1,17 +1,17 @@
 // The whole period of an answer: the picture of every day at the meter, and the two charts of every day with a week to look at
 // closely. `context` is described in report.js.
 
-import { daysTogether, compareWeeks, EDGE, KNOWN, NO_READINGS, OUTSIDE } from '../detail.js';
+import { daysTogether, compareWeeks, EDGE, KNOWN, NO_READINGS, OUTSIDE, shareOf } from '../detail.js';
 import { createSchedule } from '../plan.js';
 import { DAY, labelParts, timeZone } from '../time.js';
-import { boughtNote, describeWeek, exactMoney, periodTitle, sentNote, spread, weekName } from './answer-words.js';
+import { boughtByHour, boughtNote, byMonth, describeWeek, exactMoney, periodTitle, sentNote, weekName } from './answer-words.js';
 import { gaps, runs, steps } from './chart-parts.js';
 import { el, fill, svg } from './dom.js';
 import { drawCharts, frame, line, px, rect, text } from './draw.js';
 import { dateRange, groupDigits, MONTHS, shortDay } from './format.js';
 import { button, disclosure, table } from './forms.js';
 import { centsText } from './plan-entry.js';
-import { peakName } from './report-data.js';
+import { nameHours } from './report-data.js';
 import { dateMarks, hasGaps, yearPicture } from './year-picture.js';
 
 const WEEK = 7;
@@ -32,33 +32,42 @@ const part = (id, ...contents) => el('section', { id, class: 'part', 'aria-label
 
 // ---- The picture
 
-// [name, without { import, export }, with] for each calendar month with at least a day of readings.
-function monthRows({ days }) {
+// [name, bought without the battery, with it, sent without it, with it] for each calendar month with at least a day of
+// readings. The name says if some of the month is not in the file.
+export function monthRows({ days }) {
   const months = new Map();
   for (let day = 0; day < days.count; day++) {
     const { year, month } = labelParts((days.first + day) * DAY);
     const key = `${MONTHS[month - 1]} ${year}`;
-    const found = months.get(key) ?? { start: day, length: 0, known: 0 };
+    const found = months.get(key) ?? { start: day, length: 0, known: 0, whole: 0, missing: 0, all: new Date(Date.UTC(year, month, 0)).getUTCDate() };
     found.length++;
+    if (days.outside[day] <= EDGE) found.whole++;
+    found.missing += days.missing[day];
     if (days.missing[day] + days.outside[day] < DAY - EDGE) found.known++;
     months.set(key, found);
   }
-  return [...months].filter(([, { known }]) => known > 0).map(([name, { start, length }]) => {
+  return [...months].filter(([, { known }]) => known > 0).map(([name, { start, length, whole, missing, all }]) => {
     const { without, with: withIt } = daysTogether(days, start, length);
-    return [name, ...[without.import, withIt.import, without.export, withIt.export].map(kWh)];
+    const mark = missing > 0 ? ' (part missing)' : whole < all ? ' (part)' : '';
+    return [name + mark, ...[without.import, withIt.import, without.export, withIt.export].map(kWh)];
   });
 }
 
-export function yearSection(context) {
-  const { app, details: { picture, days, typical }, inputs: { plan }, seasons, currency, forName } = context;
-  const { picture: side } = app.state.view;
+// What to say about all the power bought and sent, 'without' or 'with' the battery: { amounts, bought, sent }.
+export function describePeriod({ picture, days }, side, { seasons, feedIn, once = (_, work) => work() }) {
   const all = daysTogether(days, 0, days.count);
-  const amounts = all[side];
-  const known = context.once('spread', () => ({
-    bought: spread(typical, (sums, i) => sums.import[i]), left: spread(typical, (sums, i) => sums.import[i] + sums.gridCharge[i] - sums.delivered[i])
-  }));
-  const bought = boughtNote({ side, without: all.without.import, withIt: all.with.import, ...known, seasons });
-  const sent = sentNote({ side, without: all.without.export, withIt: all.with.export, feedIn: centsText(plan.exportRate, currency.id) });
+  const known = once('bought', () => ({ hours: boughtByHour(picture), left: byMonth(days.first, days.with.import) }));
+  return {
+    amounts: all[side], sendsSolar: all.without.export > 0,
+    bought: boughtNote({ side, without: all.without.import, withIt: all.with.import, ...known, seasons }),
+    sent: sentNote({ side, without: all.without.export, withIt: all.with.export, feedIn })
+  };
+}
+
+export function yearSection(context) {
+  const { app, details: { picture, days }, inputs: { plan }, seasons, currency, forName } = context;
+  const { picture: side } = app.state.view;
+  const { amounts, bought, sent, sendsSolar } = describePeriod(context.details, side, { seasons, feedIn: centsText(plan.exportRate, currency.id), once: context.once });
   const period = dateRange(picture.first * DAY, (picture.first + picture.count) * DAY);
   const isMissing = hasGaps(picture);
   const how = side === 'with' ? 'with the battery' : 'without the battery';
@@ -68,12 +77,12 @@ export function yearSection(context) {
       id: 'year', title: periodTitle(picture.first, picture.count),
       about: [forName(), el('p', null, 'Each day runs from midnight at the top to midnight at the bottom. The stronger the colour, the more power.')]
     }, choice('Show the period', [['without', 'Without battery'], ['with', 'With battery']], side, (value) => app.look({ picture: value }))),
-    el('div', { class: 'card picture' }, yearPicture({
+    el('div', { class: 'card whole' }, yearPicture({
       picture, side, label: `Power bought and sent at every time of every day from ${period}, ${how}. ${kWh(amounts.import)} bought. ${bought} ${kWh(amounts.export)} sent. ${sent} The figures by month are in the table below.`
     })),
     el('div', { class: 'legend' },
       item('bought', `${kWh(amounts.import)} bought`, bought), item('sent', `${kWh(amounts.export)} sent`, sent),
-      item('plain', 'Plain means neither', all.without.export > 0 ? `The home is running on its own solar${side === 'with' ? ' or battery' : ''}.` : 'Nothing is bought or sent.'),
+      item('plain', 'Plain means neither', sendsSolar ? `The home is running on its own solar${side === 'with' ? ' or battery' : ''}.` : 'Nothing is bought or sent.'),
       isMissing && item('striped', 'Stripes mean no readings', 'The file has nothing for these times.')),
     disclosure('year-table', 'Show as a table', table({
       label: 'Power bought and sent in each month', stacked: false, head: ['Month', 'Bought without battery', 'Bought with battery', 'Sent without battery', 'Sent with battery'], rows: monthRows({ days })
@@ -148,7 +157,7 @@ const HOURS = ['home', 'supplied', 'charged', 'sent', 'stored'];
 
 // kWh in each hour of some days: lists of what the home still buys, what the battery supplies and takes from the grid, and
 // what is still sent and stored; and whether there are no readings. The hour or two that another clock leaves out of a day
-// do not count as that.
+// do not count as that. An hour that comes twice, as clocks go back, has the average of the two.
 export function weekHours(picture, start, length) {
   const { slots, why } = picture;
   const each = slots / 24;
@@ -160,24 +169,30 @@ export function weekHours(picture, start, length) {
     for (let cell = (start * 24 + hour) * each; cell < (start * 24 + hour + 1) * each; cell++) {
       if (why[cell] === KNOWN) known = true;
       else if (isAbsent(why[cell])) found.isMissing[hour] = true;
-      found.home[hour] += Math.max(picture.import[cell] - picture.delivered[cell], 0);
-      found.supplied[hour] += picture.delivered[cell];
-      found.charged[hour] += picture.gridCharge[cell];
-      found.sent[hour] += Math.max(picture.export[cell] - picture.solarCharge[cell], 0);
-      found.stored[hour] += picture.solarCharge[cell];
+      const share = shareOf(picture, cell);
+      found.home[hour] += Math.max(picture.import[cell] - picture.delivered[cell], 0) * share;
+      found.supplied[hour] += picture.delivered[cell] * share;
+      found.charged[hour] += picture.gridCharge[cell] * share;
+      found.sent[hour] += Math.max(picture.export[cell] - picture.solarCharge[cell], 0) * share;
+      found.stored[hour] += picture.solarCharge[cell] * share;
     }
     if (known) found.isMissing[hour] = false;
   }
   return found;
 }
 
-// The quarter hours of some days, on local clocks, in which the rate is the highest, as [first, length] runs.
+// The quarter hours of some days, on local clocks, in which the rate is the highest of its month: { bands, name }, with
+// [first, length] runs in `bands` and what to call them in `name`.
 export function peakQuarters(schedule, zoneName, first, length) {
   const zone = timeZone(zoneName);
-  return runs(Array.from({ length: length * 96 }, (_, i) => {
+  const names = new Set();
+  const bands = runs(Array.from({ length: length * 96 }, (_, i) => {
     const [instant] = zone.fromLocal(first * DAY + i * 15);
-    return instant !== undefined && schedule.statusAt(instant) === 'highest';
+    const isHighest = instant !== undefined && schedule.statusAt(instant) === 'highest';
+    if (isHighest) names.add(schedule.nameAt(instant));
+    return isHighest;
   }));
+  return { bands, name: nameHours(names).hours };
 }
 
 function drawWeek(node, width, { hours, scale, peaks, first, length }) {
@@ -191,7 +206,7 @@ function drawWeek(node, width, { hours, scale, peaks, first, length }) {
   const day = width / length;
   const nameDay = ({ weekday, day: date }) => (day < 36 ? String(date) : shortDay(weekday));
   frame(node, width, top + tall + 26,
-    peaks.map(([at, size]) => rect((at / 4) * step, top, (size / 4) * step, tall, 'peak')),
+    peaks.bands.map(([at, size]) => rect((at / 4) * step, top, (size / 4) * step, tall, 'peak')),
     path(['home', 'supplied', 'charged'], false, 'is-charged'), path(['home', 'supplied'], false, 'is-supplied'), path(['home'], false, 'is-bought'),
     path(['sent', 'stored'], true, 'is-stored'), path(['sent'], true, 'is-sent'),
     gaps(runs(hours.isMissing).map(([at, size]) => [at * step, size * step]), top, tall), line(0, base, width, base, 'base'),
@@ -223,12 +238,11 @@ export function daysSection(context) {
   const { most, least } = once('weeks', () => compareWeeks(days));
   const scale = once('day scale', () => dayScale(days));
   const schedule = once('schedule', () => createSchedule(plan, zone));
-  const fileKey = app.derived.meter.exam.key;
+  const fileKey = `${app.state.file.id} ${app.derived.meter.exam.key}`; // the choices alone can be the same for two files
   const start = () => Math.min(Math.max((view.week?.key === fileKey ? view.week.start : most?.start) ?? offset, offset), last);
   const name = (from) => weekName(days.first + from, length);
   const all = daysTogether(days, 0, days.count);
   const charges = once('charges', () => total([...days.gridCharge]) > 0.01);
-  const isPeaky = schedule.strategies.length > 1;
   const said = (from) => {
     const { amount, about } = describeWeek(daysTogether(days, from, length), symbol);
     return `${name(from)}. ${amount} ${about}.`;
@@ -239,15 +253,16 @@ export function daysSection(context) {
     const week = daysTogether(days, from, length);
     const words = describeWeek(week, symbol);
     const hours = weekHours(picture, from - offset, length);
+    const peaks = peakQuarters(schedule, zone, days.first + from, length);
     const row = (label, side) => [label, groupDigits(week.without[side]), groupDigits(week.with[side])];
     return [
       el('div', { class: 'card wide' }, el('h3', { id: 'week-title' }, `${name(from)}, hour by hour`),
         el('div', {
           class: 'chart', role: 'img', 'aria-label': `${name(from)}, hour by hour. ${row('Bought', 'import')[1]} kWh bought without the battery and ${row('', 'import')[2]} with it. The figures by day are in the table below.`,
-          draw: (node, width) => drawWeek(node, width, { hours, scale: picture.hour, peaks: isPeaky ? peakQuarters(schedule, zone, days.first + from, length) : [], first: days.first + from, length })
+          draw: (node, width) => drawWeek(node, width, { hours, scale: picture.hour, peaks, first: days.first + from, length })
         }),
         el('p', { class: 'key', 'aria-hidden': 'true' }, swatch('supplied', 'Supplied by battery'), swatch('bought', 'Still bought'), charges && swatch('charged', 'Bought to fill the battery'),
-          all.without.export > 0 && [swatch('stored', 'Stored from solar'), swatch('sent', 'Still sent')], isPeaky && swatch('peak', peakName(plan).hours), week.missing > 0 && swatch('striped', 'No readings')),
+          all.without.export > 0 && [swatch('stored', 'Stored from solar'), swatch('sent', 'Still sent')], peaks.bands.length > 0 && swatch('peak', peaks.name), hours.isMissing.includes(true) && swatch('striped', 'No readings')),
         disclosure('week-table', 'Show as a table', weekTable({ days }, from, length, symbol))),
       el('div', { class: 'panel' }, el('p', null, el('span', { class: 'amount' }, words.amount), words.about),
         el('table', null,

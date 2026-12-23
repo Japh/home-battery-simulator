@@ -72,7 +72,8 @@ function whyNothingSaved({ strategies, baseline }, plan) {
   if (baseline.energy.export > 0 && plan.exportRate >= Math.max(...rates)) {
     return 'You are paid as much for spare solar as you pay for power, so storing it does not help.';
   }
-  return 'What it saves does not cover the power it loses.';
+  // True of any battery that saves nothing: savings are what it gives back less what goes into it.
+  return 'What the battery gives back is worth no more than what goes into it.';
 }
 
 function howLong({ payback: years }) {
@@ -103,7 +104,6 @@ function describeOne(quote, result, plan, symbol, tried) {
     'does-not-pay-back': () => [howLong(figures), `When ${term} ends, you ${would} be about ${left} short.`],
     'does-not-save': () => [whyNothingSaved(result, plan)]
   }[kind]();
-  if (quote.best !== 'any' && kind !== 'does-not-save') lead.push(`This is with the battery ${WAYS[quote.best].how}.`);
   return { headline, lead, featured: quote };
 }
 
@@ -183,6 +183,10 @@ export function describeAnswer(quotes, result, plan, currencyId, { tried = false
   const { symbol } = currencyOf(currencyId);
   const several = quotes.length > 1;
   const { headline, lead, featured } = several ? describeSeveral(quotes, result, plan, symbol) : describeOne(quotes[0], result, plan, symbol, tried);
+  if (result.strategies.length > 1) {
+    lead.push(featured.verdict.kind === 'does-not-save' ? `That is the same whichever way ${several ? 'they are' : 'it is'} run.`
+      : `This is with ${several ? nameInText(featured.name) : 'the battery'} ${WAYS[featured.best].how}.`);
+  }
   if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? nameInText(featured.name) : undefined));
   return {
     headline, lead: lead.join(' '), featured, care: featured.verdict.reasons.map(careText),

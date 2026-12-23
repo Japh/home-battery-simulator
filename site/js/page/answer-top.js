@@ -62,7 +62,7 @@ function savingsCard(quote, wear, symbol) {
   const { annualSavings, payback: until } = quote.strategies[quote.best];
   const chart = describeSavings(quote, wear, symbol);
   const first = annualSavings < 0 ? `${money(-annualSavings, symbol)} added to your bills in the first year` : `${money(annualSavings, symbol)} in the first year`;
-  const then = shownDollars(annualSavings) === 0 ? '.' : wear === 0 ? ', and the same in every other year.' : ', then a little less each year as the battery wears.';
+  const then = shownDollars(annualSavings) === 0 ? '.' : wear === 0 ? ', and the same in every other year.' : `, then ${wear > 0.1 ? '' : 'a little '}less each year as the battery wears.`;
   return el('section', { class: 'card', id: 'savings', 'aria-labelledby': 'savings-title' },
     el('h2', { id: 'savings-title', class: 'quiet' }, 'What the battery saves you, added up'),
     el('div', { class: 'chart savings', role: 'img', 'aria-label': savingsLabel(chart, until, symbol), draw: (node, width) => drawSavings(node, width, chart, symbol) }),
