@@ -291,11 +291,14 @@ test('a quote that is only ahead because it lasts longer is said to be', () => {
     return plain(describeAnswer(rankQuotes(result), result, { plan: planOf(0.3), wear }, 'dollar').lead);
   };
   const [short, long] = [['Short', 8000, 10, 1200], ['Long', 8800, 20, 1190]];
-  assert.match(words([short, long]), /ahead\. “Long” does better than “Short” only because its warranty is longer\. When the 10-year warranty of “Short” ends, “Short” would leave you better off\.$/);
-  assert.doesNotMatch(words([short, ['Long', 8800, 20, 1500]]), /only because/); // ahead after 10 years too
-  assert.doesNotMatch(words([short, ['Same', 8800, 10, 1190]]), /only because/);
-  assert.match(words([short, ['Other', 8100, 12, 1200], long]), /than “Other” and “Short” only because its warranty is longer\. When the warranty of each of them ends, that one would leave you better off than “Long”\.$/);
+  assert.match(words([short, long]), /ahead\. More years of savings are counted for “Long”, because its warranty is longer\. When the 10-year warranty of “Short” ends, “Short” would leave you better off than “Long”\.$/);
+  assert.doesNotMatch(words([short, ['Long', 8800, 20, 1500]]), /More years/); // ahead after 10 years too
+  assert.doesNotMatch(words([short, ['Same', 8800, 10, 1190]]), /More years/);
+  assert.match(words([short, ['Other', 8100, 12, 1200], long]), /When the warranties of “Other” and “Short” end, each would leave you better off than “Long”\.$/);
+  // A battery that saves nothing is never put forward, and one that is overtaken later is not said to lose by its warranty alone.
+  assert.doesNotMatch(words([['Useless', 59, 10, 0], ['Good', 1340, 15, 116]], 0), /better off/);
+  assert.doesNotMatch(words([['Small', 3000, 10, 450], ['Big', 12000, 20, 1300]]), /only/);
   // The same where none pays for itself, or none clearly.
-  assert.match(words([['Short', 8000, 5, 500], ['Long', 9000, 20, 400]]), /“Long” comes closest\. It would be \$\S+ short after 20 years\. “Long” does better than “Short” only because/);
-  assert.match(words([['Short', 8000, 5, 500], ['Long', 9000, 20, 575]]), /roughly break even over its 20-year warranty\. “Long” does better than “Short” only because/);
+  assert.match(words([['Short', 8000, 5, 500], ['Long', 9000, 20, 400]]), /“Long” comes closest\. It would be \$\S+ short after 20 years\. More years of savings are counted for “Long”/);
+  assert.match(words([['Short', 8000, 5, 500], ['Long', 9000, 20, 575]]), /roughly break even over its 20-year warranty\. More years of savings are counted for “Long”/);
 });

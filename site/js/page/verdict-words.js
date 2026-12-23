@@ -113,17 +113,16 @@ const leftOf = (quote) => balance(quote, quote.strategies[quote.best]);
 // The quotes that are left with as much as the first of them, to the dollar shown.
 const levelWith = (quote, quotes) => quotes.filter((one) => Math.abs(leftOf(one) - leftOf(quote)) <= 1);
 
-// What is said if quotes that rank below another one would do better than it after their own, shorter warranties, or null.
+// What is said if quotes that rank below another one would be ahead of it when their own, shorter warranties end, or null.
+// It does not say that the warranty is the only reason: a large battery starts further behind and can overtake later.
 function whyAhead(quote, quotes, wear) {
   const leftAfter = (years, { price, strategies, best }) => savedAfter(years, strategies[best].annualSavings, wear) - price;
-  const rivals = quotes.slice(quotes.indexOf(quote) + 1)
-    .filter((one) => one.warrantyYears < quote.warrantyYears && leftAfter(one.warrantyYears, one) - leftAfter(one.warrantyYears, quote) > 1);
+  const rivals = quotes.slice(quotes.indexOf(quote) + 1).filter((one) => one.strategies[one.best].annualSavings > 0
+    && one.warrantyYears < quote.warrantyYears && leftAfter(one.warrantyYears, one) - leftAfter(one.warrantyYears, quote) > 1);
   if (rivals.length === 0) return null;
   const names = list(rivals.map(({ name }) => nameInText(name)));
-  const does = levelWith(quote, rivals).length > 0 ? 'does at least as well as' : 'does better than';
-  return `${nameInText(quote.name)} ${does} ${names} only because its warranty is longer. ${rivals.length === 1
-    ? `When the ${warrantyAdjective(rivals[0].warrantyYears)} warranty of ${names} ends, ${names} would leave you better off.`
-    : `When the warranty of each of them ends, that one would leave you better off than ${nameInText(quote.name)}.`}`;
+  const [when, who] = rivals.length === 1 ? [`the ${warrantyAdjective(rivals[0].warrantyYears)} warranty of ${names} ends`, names] : [`the warranties of ${names} end`, 'each'];
+  return `More years of savings are counted for ${nameInText(quote.name)}, because its warranty is longer. When ${when}, ${who} would leave you better off than ${nameInText(quote.name)}.`;
 }
 
 // The quotes are ranked by dollars, but one that clearly pays for itself comes first: a dear battery that is too close to

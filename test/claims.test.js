@@ -476,10 +476,10 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency }, ra
   const count = ['', '', 'two', 'three', 'four', 'five', 'six'][all.length];
   const none = all.length === 2 ? 'Neither of your two quotes' : `None of your ${count} quotes`;
   const areLevel = (text, list) => { const some = namesIn(text).map((name) => facts.get(name)); return some.includes(first) && some.every((one) => list.includes(one) && nearly(one.left, first.left)) && list.every((one) => some.includes(one) || !nearly(one.left, first.left)); };
-  // The quotes that the first one only beats by lasting longer.
+  // The quotes that save and would be ahead of the first one when their own, shorter warranties end.
   const outlasted = !saves(first) ? [] : all.filter((one) => {
     const years = one.quote.warrantyYears;
-    return one.gain <= first.gain && one !== first && years < first.quote.warrantyYears && one.gain - (savedBy(first.annual, years) - first.quote.price) > 1;
+    return saves(one) && one.gain <= first.gain && one !== first && years < first.quote.warrantyYears && one.gain - (savedBy(first.annual, years) - first.quote.price) > 1;
   });
   const closest = [/((?:“\w+”(?:, | and )?)+) comes? closest\./, (names) => isMost(first, all) && areLevel(names, all)];
   const closestSaver = [/“(\w+)” is the closest that lowers your bills\./, (name) => name === featured.name && isMost(first, all.filter(saves)) && all.some((one) => !saves(one) && one.gain >= first.gain - 1.01)];
@@ -502,15 +502,15 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency }, ra
     [pattern(`${it} WOULD roughly break even over its (\\S+)-year warranty\\.`), (years) => isClose(first) && isTerm(first, years)],
     closest, closestSaver,
     [pattern('((?:“\\w+”(?:, | and )?)+) WOULD be further short in dollars, but (?:it is|they are) too close to call\\.'), (names) => namesIn(names).every((name) => isClose(facts.get(name)) && facts.get(name).left < first.left - 1)],
-    [/“(\w+)” does (better than|at least as well as) (.+) only because its warranty is longer\. (?:When the (\S+)-year warranty of “(\w+)” ends, “(\w+)” would leave you better off|When the warranty of each of them ends, that one would leave you better off than “(\w+)”)\./, (name, how, names, years, ...rest) => {
-      const listed = namesIn(names).map((one) => facts.get(one));
-      return name === featured.name && rest.filter(Boolean).every((one) => one === (listed.length === 1 ? listed[0].quote.name : name)) && (listed.length === 1 ? isTerm(listed[0], years) : years === undefined)
-        && listed.length === outlasted.length && listed.every((one) => outlasted.includes(one)) && listed.every((one) => how !== 'better than' || first.left > one.left + 1);
+    [/More years of savings are counted for “(\w+)”, because its warranty is longer\. When (?:the (\S+)-year warranty of “(\w+)” ends, “(\w+)”|the warranties of (.+) end, each) would leave you better off than “(\w+)”\./, (name, years, one, same, names, than) => {
+      const listed = namesIn(names ?? `“${one}”`).map((some) => facts.get(some));
+      return name === featured.name && than === name && one === same && (names === undefined ? isTerm(listed[0], years) : listed.length > 1)
+        && listed.length === outlasted.length && listed.every((some) => outlasted.includes(some) && some.annual > 0);
     }],
     [pattern(`${it} WOULD be (\\S+) short after ([\\d.]+) years\\.`), (amount, years) => isLeft(first, amount, 'short') && isTerm(first, years)],
     ...said(first)
   ], note);
-  assert.equal(lead.includes('only because its warranty is longer'), outlasted.length > 0, `${note}: ${headline} ${lead}`);
+  assert.equal(lead.includes('More years of savings are counted'), outlasted.length > 0, `${note}: ${headline} ${lead}`);
   // The headline, the mark on the cards and their order agree: whatever is above has another verdict that is named.
   for (const one of all) if (one.gain > first.gain + 0.01 && first.annual > 0) assert.ok(clearlyPays(first) ? isClose(one) && lead.includes(`“${one.quote.name}”`) : !saves(one), note);
   if (clearlyPays(first)) assert.ok(marked.every(({ name }) => clearlyPays(facts.get(name))), note);

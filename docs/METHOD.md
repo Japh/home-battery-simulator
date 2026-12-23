@@ -210,7 +210,7 @@ Quotes are ranked by gain or loss over their own warranties.
 
 With several quotes, the one put first is the highest ranked that pays back. If none does, it is the highest ranked that saves anything, whether or not it is too close to call: that is the one that comes closest. Quotes whose gains or losses, in whole dollars, are within 1 of the first are put first with it: only those that also pay back if the first does, and otherwise any that save. A quote that is too close to call can come out as far ahead as the one put first or further, which is then said.
 
-A longer warranty counts more years of savings, so a quote can be put first that is behind for as long as another one lasts. If a quote that ranks below the first has a shorter warranty, and would be ahead of it by more than 1 when that shorter warranty ends, the page says so.
+A longer warranty counts more years of savings, so a quote can be put first that is behind for as long as another one lasts. If a quote that ranks below the first lowers the bills, has a shorter warranty, and would be ahead of it by more than 1 when that shorter warranty ends, the page says so.
 
 Batteries of different capacity are compared in steps, from each capacity to the next one up, using the highest ranked quote of each capacity. A step gives the change in price, in the first year's savings and in the savings over the warranty, each quote over its own. It also gives any change in the power limit or the warranty. If either battery adds to the bills, the bills are compared instead of the savings.
 
