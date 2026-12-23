@@ -3,19 +3,40 @@
 /* The top */
 
 .beside { flex: 1.35 1 480px; min-width: 0; display: grid; gap: 20px; }
+.said > * + * { margin-top: 18px; }
 .care { padding-left: 16px; border-left: 4px solid var(--ink); }
 .check-times { border: 3px solid var(--ink); }
-.price { font-family: var(--display); font-size: 2.375rem; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+.price { font-family: var(--display); font-size: 1.875rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+.break-even .price { font-size: 2.375rem; line-height: 1.15; }
+.try-price { max-width: 460px; }
+.opening > .try-price { margin-top: 32px; }
+.price-now, .price-notes { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: baseline; justify-content: space-between; }
+.price-notes { font-size: .9375rem; }
+.price-notes .button { font-size: .9375rem; }
+input[type="range"] { display: block; width: 100%; height: 44px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
+#savings { padding: 24px 28px 14px; }
+#savings > * + * { margin-top: 12px; }
+.savings .in-warranty { fill: var(--plot); }
+.savings .saved-area { fill: var(--battery-faint); }
+.savings .saved-line { fill: none; stroke: var(--good); stroke-width: 5; stroke-linecap: round; }
+.savings .saved-later { fill: none; stroke: var(--good); stroke-width: 3; stroke-dasharray: 3 8; stroke-linecap: round; }
+.savings .price-line { stroke: var(--ink); stroke-width: 2.5; }
+.savings .warranty-end { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.savings .paid-dot { fill: var(--sent); stroke: var(--ink); stroke-width: 4; }
+.savings .pill-box { fill: var(--panel); }
+.chart text.on-pill { fill: var(--on-panel); font-size: 15px; font-weight: 700; }
+.chart text.dark { fill: var(--ink); }
+.chart text.over { stroke: var(--surface); stroke-width: 4px; paint-order: stroke; stroke-linejoin: round; }
 
-/* How long it takes to pay back, against the warranty */
+/* How long each of several quotes takes to pay back, against its warranty */
 
-.ruler text { font-size: 14px; }
 .ruler-row + .ruler-row { margin-top: 12px; }
 .ruler-name { display: -webkit-box; overflow: hidden; font-weight: 700; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ruler-text { color: var(--muted); font-size: .9375rem; }
 .ruler .paid, .swatch.paid { fill: var(--battery); background: var(--battery); }
 .ruler .ahead, .swatch.ahead { fill: var(--sent); background: var(--sent); }
-.ruler .post, .ruler .marker { fill: var(--ink); }
+.ruler .post { fill: var(--ink); }
 .ruler .still-paying { fill: none; stroke: var(--supply); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .ruler .onward { fill: var(--supply); }
 .rulers .key { margin-top: 12px; }
@@ -24,45 +45,148 @@
 
 /* The report */
 
-.report { gap: 32px; }
-.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 24px 32px; margin-bottom: 16px; }
+.report { gap: 88px; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.report > section.part > * + * { margin-top: 0; }
+.halves > section > * + * { margin-top: 14px; }
+.head { display: flex; flex-wrap: wrap; gap: 20px 40px; align-items: end; justify-content: space-between; }
+.head > :first-child { flex: 1 1 420px; min-width: 0; max-width: 700px; }
+.head p { margin-top: 8px; }
+.head h2, .page > .part > h2 { font-size: clamp(1.75rem, 3.2vw, 2.375rem); line-height: 1.08; }
+.halves h2 { font-size: clamp(1.625rem, 2.7vw, 2rem); line-height: 1.1; }
+.wide-gap { gap: 56px; align-items: start; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 24px 32px; }
 .figures > div { padding-top: 12px; border-top: 2px solid var(--ink); }
 .figures dd { font-family: var(--display); font-size: 2.375rem; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
 .filters { display: flex; flex-wrap: wrap; gap: 16px; }
 .filters .field { min-width: 150px; }
-.bills { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 16px; align-items: center; }
-.day-chart { touch-action: pan-y; cursor: crosshair; }
-.readout { max-width: none; min-height: 3em; padding: 8px 12px; border-radius: 10px; background: var(--plot); }
-.chart text.bill-amount { fill: var(--ink); font-size: 16px; font-weight: 700; }
-.chart text.on-bar { stroke: var(--surface); stroke-width: 4px; paint-order: stroke; }
-.with, .swatch.with { fill: var(--bought); background: var(--bought); }
-.without, .swatch.without { fill: var(--bought-light); background: var(--bought-light); }
-.with.estimated { fill: var(--plot); stroke: var(--bought); stroke-width: 1.5; stroke-dasharray: 3 2; }
-.without.estimated { fill: var(--plot); stroke: var(--bought-light); stroke-width: 1.5; stroke-dasharray: 3 2; }
-.with-area { fill: var(--bought); opacity: .1; }
-.with-line { fill: none; stroke: var(--bought); stroke-width: 2.5; }
-.without-line { fill: none; stroke: var(--supply); stroke-width: 2; stroke-dasharray: 6 4; }
-.pointer { stroke: var(--ink); }
-.dot { stroke: var(--surface); stroke-width: 1.5; }
+.pending { min-height: 60vh; }
+.choice { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 28px; background: var(--track); }
+.choice button { min-height: 48px; padding: 6px 22px; border: 0; border-radius: 24px; background: transparent; color: var(--ink); font: 600 1.0625rem/1.3 var(--body); cursor: pointer; }
+.choice button:hover { text-decoration: underline; text-underline-offset: .15em; }
+.choice button[aria-pressed="true"] { background: var(--action); color: var(--on-action); }
+.choice button:focus-visible { border-radius: 24px; }
+.ending.three { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+
+/* What the charts are drawn with. Purple is power bought, yellow is solar sent and green is the battery. */
+
+.is-bought, .swatch.bought { fill: var(--bought); background: var(--bought); }
+.is-sent, .swatch.sent { fill: var(--sent); background: var(--sent); }
+.is-supplied, .swatch.supplied { fill: var(--battery); background: var(--battery); }
+.is-stored, .swatch.stored { fill: var(--battery-light); background: var(--battery-light); }
+.is-charged, .swatch.charged { fill: var(--bought-light); background: var(--bought-light); }
+.was-bought, .swatch.was { fill: var(--bought-faint); background: var(--bought-faint); }
+.was-sent { fill: var(--sent-faint); }
+.bought-before { fill: var(--bought-light); }
+.sent-before { fill: var(--sent-light); }
+.sent-after { fill: var(--sent-strong); }
+.peak, .swatch.peak { fill: var(--peak-hours); background: var(--peak-hours); }
+.chosen-hour { fill: var(--bought-faint); }
+.is-supplied.estimated { fill: var(--plot); stroke: var(--battery); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.is-bought.estimated { fill: var(--plot); stroke: var(--bought); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.stripe { fill: none; stroke: var(--supply); stroke-width: 1.5; }
+.swatch.striped { border: 1px solid var(--supply); background: repeating-linear-gradient(135deg, var(--supply) 0 1.5px, transparent 1.5px 5px); }
+.swatch.plain { border: 1.5px solid var(--supply); background: var(--plot); }
+.swatch.peak { border: 1px solid var(--line-strong); }
+.chart text.saved-name { fill: var(--good-ink); font-size: 13px; font-weight: 700; }
 .cell { fill: var(--track); stroke: var(--supply); }
 .poor { fill: var(--supply); }
-.swatch.dashes, .swatch.solid { width: 24px; height: 0; border-radius: 0; }
-.swatch.dashes { border-top: 2px dashed var(--supply); }
-.swatch.solid { border-top: 3px solid var(--bought); }
 
-@media (max-width: 23.75em) {
-  .bills { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .bills dt:not(:first-child) { margin-top: 8px; }
+/* The whole period */
+
+.picture { padding: 24px 28px 18px 16px; }
+.year-picture { display: grid; }
+.year-picture > * { grid-area: 1 / 1; }
+.year-picture canvas { width: 100%; height: 100%; }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 24px 40px; }
+.legend > div { display: flex; gap: 14px; }
+.legend strong { display: block; font-family: var(--display); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.01em; }
+.swatch.large { width: 28px; height: 28px; margin-top: 4px; border-radius: 6px; }
+.card.spans > * + * { margin-top: 6px; }
+.card.spans > .both ~ .both, .card.spans > .key { margin-top: 18px; }
+.both { display: flex; flex-wrap: wrap; gap: 0 20px; max-width: none; justify-content: space-between; }
+.day-chart { touch-action: pan-y; cursor: pointer; }
+.week-mark { fill: none; stroke: var(--ink); stroke-width: 3; }
+
+/* A chart with a dark box beside it */
+
+.beside-panel { display: flex; flex-wrap: wrap; gap: 24px; }
+.beside-panel > .wide { flex: 999 1 560px; min-width: 0; }
+.panel { display: flex; flex: 1 1 300px; flex-direction: column; gap: 18px; min-width: 0; padding: 28px; border-radius: 20px; background: var(--panel); color: var(--on-panel); }
+.panel .amount { display: block; font-family: var(--display); font-size: 2.875rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+.panel th, .panel td { padding: 6px 0 6px 18px; border: 0; }
+.panel thead th { color: var(--panel-muted); }
+.panel tbody th { padding-left: 0; font-weight: 400; }
+.panel .after { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--panel-line); color: var(--panel-muted); font-size: 1rem; }
+.flows { display: grid; gap: 14px; }
+.flows > div { display: flex; gap: 12px; align-items: baseline; }
+.flows dt { display: flex; flex: 1; gap: 12px; align-items: baseline; }
+.flows dt .swatch { position: relative; top: 3px; }
+.flows dd { font-weight: 700; white-space: nowrap; }
+.panel .swatch.bought { box-shadow: 0 0 0 1.5px var(--panel-muted); }
+
+/* The bill and the ways to run the battery */
+
+.bill th, .bill td { padding: 12px 0; }
+.bill th:first-child { width: 62%; }
+.bill thead th { padding: 0 0 8px; }
+.bill .per { color: var(--muted); font-weight: 400; }
+.bill .chart { margin-top: 6px; }
+.bill tbody tr:last-child > * { border-bottom: 2px solid var(--ink); }
+.bill tfoot > tr > * { padding: 14px 0 0; font-size: 1.125rem; }
+.bill tfoot td:nth-child(2) { font-weight: 400; }
+.bill td, .bill thead th + th { padding-left: 12px; }
+.saved-bar { display: flex; gap: 10px; align-items: center; }
+.saved-bar .chart { flex: 1; min-width: 0; }
+#ways .card { padding-block: 10px; }
+#ways tbody > tr:last-child > * { border-bottom: 0; }
+#ways .name .plain { font-weight: 400; }
+
+@media (max-width: 40em) {
+  .report { gap: 56px; }
+  .choice button { padding-inline: 14px; font-size: 1rem; }
+  .picture { padding: 18px 16px 14px 8px; }
+  #savings { padding: 20px 16px 10px; }
+}
+
+@container tables (min-width: 43.01em) {
+  #ways th:first-child { width: 40%; }
+  #ways th:nth-child(2) { width: 32%; }
+}
+@container tables (max-width: 43em) {
+  #ways .stacked .saved-bar { flex: 1; max-width: 60%; justify-content: flex-end; }
+}
+@container tables (max-width: 24em) {
+  .saved-bar .chart { display: none; }
+}
+
+@media (max-width: 18em) {
+  .panel, .picture, #savings { padding-inline: .5rem; }
+  .panel .amount, .figures dd { font-size: 1.75rem; }
+  .panel th, .panel td { padding-left: 6px; font-size: .75rem; }
+  .flows > div { flex-wrap: wrap; }
+  .bill tr { display: grid; grid-template-columns: 1fr 1fr; }
+  .bill th:first-child { grid-column: 1 / -1; width: auto; }
+  .bill tbody th { padding-bottom: 0; border-bottom: 0; }
+  .bill td:nth-child(2), .bill thead th:nth-child(2) { padding-left: 0; text-align: left; }
 }
 
 @media (forced-colors: active) {
-  .chart text.on-bar, .dot { stroke: Canvas; }
-  .ruler .post, .ruler .marker, .ruler .onward { fill: CanvasText; }
-  .ruler .still-paying, .pointer { stroke: CanvasText; }
+  .chart text.over { stroke: Canvas; }
+  .chart text.on-pill { fill: CanvasText; }
+  .savings .pill-box { fill: Canvas; stroke: CanvasText; }
+  .savings .price-line, .savings .warranty-end, .savings .paid-dot, .week-mark, .stripe { stroke: CanvasText; }
+  .ruler .post, .ruler .onward { fill: CanvasText; }
+  .ruler .still-paying { stroke: CanvasText; }
   .swatch.post { background: CanvasText; }
+  .choice button { border: 1px solid; }
+  .choice button[aria-pressed="true"] { border: 4px double; }
+  .panel { border: 1px solid; }
 }
 
 @media print {
-  .filters { display: none; }
-  .ruler-row { break-inside: avoid; }
+  .screen-only, .top details, .filters, .choice, input[type="range"], .price-now label, .price-notes .button, .pending { display: none; }
+  .ruler-row, .halves > section, .panel { break-inside: avoid; }
+  .panel { padding-inline: 0; }
+  .beside-panel, .legend { gap: 12px 24px; }
 }

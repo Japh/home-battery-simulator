@@ -94,14 +94,14 @@ export function createSchedule(plan, zoneName) {
   const toClock = plan.clock === 'local' ? zone.toLocal : zone.toStandard;
   const edges = [...new Set([0, ...plan.periods.flatMap(({ from, to }) => [from, to % DAY])])].sort((a, b) => a - b);
 
-  // The rate at a time of day, and the month whose highest and lowest rate it is judged by.
+  // The rate at a time of day, its period, and the month whose highest and lowest rate it is judged by.
   function rateOn(weekday, month, monthOfDayBefore, minute) {
     const carried = plan.periods.find((period) => runsPastMidnight(period) && minute < period.to
       && period.days.includes((weekday + 6) % 7) && monthsOf(period).includes(monthOfDayBefore));
-    if (carried) return { rate: carried.rate, judgedBy: monthOfDayBefore };
+    if (carried) return { rate: carried.rate, period: carried, judgedBy: monthOfDayBefore };
     const own = plan.periods.find((period) => minute >= period.from && (runsPastMidnight(period) || minute < period.to)
       && period.days.includes(weekday) && monthsOf(period).includes(month));
-    return { rate: own ? own.rate : plan.baseRate, judgedBy: month };
+    return { rate: own ? own.rate : plan.baseRate, period: own ?? null, judgedBy: month };
   }
 
   // Month -> its different rates, as if the month's periods repeated every week.
@@ -117,30 +117,30 @@ export function createSchedule(plan, zoneName) {
 
   const dayTables = new Map();
 
-  // The part of a day that contains a clock label, as { to, rate, status }; `to` is a minute of the day.
+  // The part of a day that contains a clock label, as { to, rate, period, status }; `to` is a minute of the day.
   function partAt(label) {
     const { day, month, weekday, minuteOfDay } = labelParts(label);
     const monthOfDayBefore = day === 1 ? previousMonth(month) : month;
     const key = `${weekday} ${month} ${monthOfDayBefore}`;
     if (!dayTables.has(key)) {
       dayTables.set(key, edges.map((minute, i) => {
-        const { rate, judgedBy } = rateOn(weekday, month, monthOfDayBefore, minute);
-        return { to: edges[i + 1] ?? DAY, rate, status: statusOf(rate, judgedBy) };
+        const { rate, period, judgedBy } = rateOn(weekday, month, monthOfDayBefore, minute);
+        return { to: edges[i + 1] ?? DAY, rate, period, status: statusOf(rate, judgedBy) };
       }));
     }
     return dayTables.get(key).find((part) => minuteOfDay < part.to);
   }
 
-  // Stretches of one rate and status between two instants, as { at, rate, status }, in order.
-  function stretches(from, to) {
+  const isSameRate = (a, b) => a.rate === b.rate && a.status === b.status;
+
+  // Stretches of one rate and status between two instants, as { at, rate, period, status }, in order.
+  function stretches(from, to, isSame = isSameRate) {
     const list = [];
     for (let at = from; at < to;) {
       const label = toClock(at);
       const part = partAt(label);
       const last = list.at(-1);
-      if (!last || last.rate !== part.rate || last.status !== part.status) {
-        list.push({ at, rate: part.rate, status: part.status });
-      }
+      if (!last || !isSame(last, part)) list.push({ at, rate: part.rate, period: part.period, status: part.status });
       let next = at + part.to - labelParts(label).minuteOfDay;
       const offset = label - at;
       if (toClock(next) - next !== offset) { // the clocks change on the way, so stop there
@@ -194,6 +194,21 @@ export function createSchedule(plan, zoneName) {
     return { rate, status, lowestUntilHighest, splitIntervals };
   }
 
+  // The rates by name, and which one each interval starts in: { names, index }. The first name is null, for all
+  // times that no period covers. Periods with the same name count as one.
+  function namesFor({ start }) {
+    const names = [null, ...new Set(plan.periods.map(({ name }) => name))];
+    const numberOf = ({ period }) => (period ? names.indexOf(period.name, 1) : 0);
+    const index = new Uint8Array(start.length);
+    const list = start.length === 0 ? [] : stretches(start[0], start.at(-1) + 1, (a, b) => numberOf(a) === numberOf(b));
+    let k = 0;
+    for (let i = 0; i < start.length; i++) {
+      while (k + 1 < list.length && list[k + 1].at <= start[i]) k++;
+      index[i] = numberOf(list[k]);
+    }
+    return { names, index };
+  }
+
   const described = new WeakMap();
   const mostRates = Math.max(...[...monthRates.values()].map((rates) => rates.size));
 
@@ -204,6 +219,7 @@ export function createSchedule(plan, zoneName) {
     strategies: mostRates === 1 ? ['any'] : mostRates === 2 ? ['any', 'highest', 'grid'] : ['any', 'highest', 'above-lowest', 'grid'],
     rateAt: (instant) => partAt(toClock(instant)).rate,
     statusAt: (instant) => STATUSES[partAt(toClock(instant)).status],
+    namesFor,
     // For each interval: its rate, its status and the lowest-rate minutes left before the next
     // highest-rate start (Infinity if it is not at the lowest rate, or that start is no dearer).
     // Also how many intervals contain a rate change. Worked out once for each set of readings.

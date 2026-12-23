@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clockTime, date, dateRange, middleCut, money, monthRange, payback, percent, shownDollars } from '../site/js/page/format.js';
-import { axisYears, billMonths, describeHour, describePoorMonths, describeQuality, gapLength, hasCredit, hourly, isWholeMonth, leftOutTexts, lessBought, monthlySavings, ratesThroughDay, rulerBar, startingDays, ticks } from '../site/js/page/report-data.js';
+import { axisYears, billMonths, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, monthlySavings, ratesThroughDay, rulerBar, startingDays, ticks } from '../site/js/page/report-data.js';
 import { calculate } from '../site/js/results.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
+
+test('whole dollars never show as minus zero', () => {
+  assert.deepEqual([-0.4, 0.4, 1234.5, -0.6].map(shownDollars), [0, 0, 1235, -1]);
+});
 
 test('numbers read as people write them', () => {
   assert.equal(money(-1234.5), '−$1,235');
@@ -52,21 +56,11 @@ test('rates are shown only if every chosen day has the same ones', () => {
   assert.deepEqual(night.map(({ to, rate }) => [to, rate]), [[360, 0.1], [1320, 0.3], [1440, 0.1]]);
   const summer = planOf(0.3, [period(0.5, 15, 21, { months: [1] })]);
   assert.deepEqual([null, 1, 2].map((month) => ratesThroughDay(summer, month, 'all')?.length), [undefined, 3, 1]);
+  // A season is a list of months, which may not all have the same rates.
+  assert.deepEqual([[1], [6, 7, 8], [12, 1, 2]].map((months) => ratesThroughDay(summer, months, 'all')?.length), [3, 1, undefined]);
 });
 
-test('an hour reads as a sentence, with one rate only', () => {
-  const flat = new Array(24).fill(1);
-  const figures = { without: flat, withBattery: flat.map((_, hour) => (hour === 2 ? null : 0.5)), rates: [{ from: 0, to: 930, rate: 0.1 }, { from: 930, to: 1440, rate: 0.4 }] };
-  assert.equal(plain(describeHour(figures, 3, 'import', () => '10c')), '3 am to 4 am, at 10c: 1.00 kWh bought without the battery, 0.50 kWh with it.');
-  assert.doesNotMatch(describeHour(figures, 15, 'export', () => '10c'), /10c/); // the rate changes at 3:30 pm
-  assert.match(describeHour({ ...figures, without: new Array(24).fill(null) }, 3, 'import', () => ''), /no data\.$/);
-});
-
-test('power bought and poor months in words', () => {
-  const bought = (without, withIt) => lessBought({ baseline: { energy: { import: without } } }, { energy: { import: withIt } });
-  assert.match(bought(100, 43), /57% less/);
-  assert.match(bought(100, 110), /10% more/);
-  assert.match(bought(0, 0), /no power/);
+test('poor months in words', () => {
   assert.equal(describePoorMonths([1, 1, 0.5, 1, 1, 0.07, 1, 1, 1, 1, 1, 1]), 'March has 50% of its readings and June 7%.');
 });
 
@@ -168,13 +162,6 @@ test('monthly bills add up to the yearly ones, with credits and an estimated mon
   assertClose(assert, total('saved'), figures.annualSavings, 'saved');
   assert.ok(months[0].without < 0 && months[0].withBattery < months[0].without && months[6].withBattery > 0);
   assert.deepEqual(months.filter(({ estimated }) => estimated).map(({ month }) => month), [6]);
-  assert.ok(hasCredit(months));
-});
-
-test('a credit is a bill that is shown below zero', () => {
-  const credit = (without, withBattery) => hasCredit([{ without: 50, withBattery: 20 }, { without, withBattery }]);
-  assert.deepEqual([credit(10, 0), credit(10, -0.4), credit(10, -0.6), credit(-5, 1)], [false, false, true, true]);
-  assert.deepEqual([-0.4, 0.4, 1234.5, -0.6].map(shownDollars), [0, 0, 1235, -1]);
 });
 
 test('every part of a ruler bar that is in the key can be seen', () => {
