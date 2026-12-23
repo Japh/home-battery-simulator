@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSchedule } from '../site/js/plan.js';
 import { clashesOf, describePlan, OTHER, partsOfDay, rowsOf } from '../site/js/page/paint.js';
-import { newState, takeFile } from '../site/js/page/page-state.js';
+import { exampleState, newState, takeFile } from '../site/js/page/page-state.js';
 import { addGroup, checkPlanEntry, hasHours, newTime, typeOf } from '../site/js/page/plan-entry.js';
 import { bringBackText, bringBackTimes, markTyped, timesInFile, undoFileTimes, useFileTimes } from '../site/js/page/plan-times.js';
 import { brushOf, createStrokes, monthShown, noteShown } from '../site/js/page/strokes.js';
@@ -20,22 +20,24 @@ function open(plan = {}, view = {}) {
   const app = {
     state, focused: null,
     edit(change) {
-      const { undo } = state.plan;
+      const { plan: edited } = app.state;
+      const { undo } = edited;
       change();
-      if (state.plan.undo === undo) state.plan.undo = null;
+      if (edited.undo === undo) edited.undo = null;
     },
-    look: (changes) => Object.assign(state.view, changes),
+    look: (changes) => Object.assign(app.state.view, changes),
     focus: (id) => { app.focused = id; }
   };
   const strokes = createStrokes();
   const mouse = { pointerId: 1, isMouse: true, x: 0, top };
-  const drag = (from, to, pointer = mouse) => {
+  const follow = (from, stops, pointer = mouse) => {
     strokes.press(app, { ...pointer, cell: from });
-    strokes.move(app, { ...pointer, isDown: true, x: 100, cellAt: () => to });
+    for (const to of stops) strokes.move(app, { ...pointer, isDown: true, x: 100, cellAt: () => to });
     strokes.release(app, { top });
   };
+  const drag = (from, to, pointer = mouse) => follow(from, [to], pointer);
   return {
-    app, state, strokes, drag, plan: state.plan, view: state.view,
+    app, state, strokes, follow, drag, plan: state.plan, view: state.view,
     press: (cell) => drag(cell, cell),
     listen: (cell) => strokes.click(app, { cell, pointerId: -1, detail: 0 }), // a screen reader
     key: (key, cell, more = {}) => strokes.key(app, { key, cell, isShift: false, isRepeat: false, ...more }),
@@ -278,6 +280,68 @@ test('hours in standard time say so, and what that means in summer', () => {
   assert.equal(describePlan(plan, { month: 6, later: 'an hour' })[1], 'These hours are in standard time. Any that apply during daylight saving come an hour later on your clock.');
 });
 
+// The times of a person, with those of the file put in their place.
+function openWithFile(suggested = SUGGESTED) {
+  const it = open(structuredClone(PEAK));
+  it.state.file = fileWith(suggested);
+  it.app.edit(() => useFileTimes(it.state, 2025));
+  assert.ok(it.plan.undo);
+  return it;
+}
+
+test('painting after the times of the file ends the way back to those before, however many moves it takes', () => {
+  for (const stops of [[at(0, 4)], [at(0, 4), at(0, 5)], [at(0, 4), at(0, 3), at(0, 6), at(1, 6)]]) {
+    const it = openWithFile();
+    it.follow(at(0, 3), stops);
+    assert.equal(it.plan.undo, null, `${stops.length} moves`);
+  }
+  const it = openWithFile();
+  it.key(' ', at(0, 3));
+  it.key('ArrowRight', at(0, 3), { isShift: true });
+  it.key('ArrowRight', at(0, 4), { isShift: true });
+  assert.equal(it.plan.undo, null);
+});
+
+test('a stroke that ends as it began keeps that way back, and so does one that is taken back', () => {
+  const [{ times }] = SUGGESTED.rates;
+  const start = openWithFile({ ...SUGGESTED, rates: [...SUGGESTED.rates, { name: 'Shoulder', times: times.map((one) => ({ ...one, from: 420, to: 600 })) }] });
+  start.view.brush = OTHER; // clears an hour, and nothing where it began
+  const isClear = (cell) => rowsOf(start.plan, monthShown(start.state))[cell.row][cell.hour].id === OTHER;
+  const empty = Array.from({ length: 24 }, (_, hour) => at(0, hour)).find((cell) => isClear(cell) && cell.hour < 23 && !isClear(at(0, cell.hour + 1)));
+  const next = at(0, empty.hour + 1);
+  start.strokes.press(start.app, { cell: empty, pointerId: 1, isMouse: true, x: 0, top });
+  const go = (cell) => start.strokes.move(start.app, { isMouse: true, isDown: true, x: 9, top, cellAt: () => cell });
+  go(next);
+  assert.equal(start.plan.undo, null);
+  go(empty);
+  assert.ok(start.plan.undo);
+  start.strokes.cancel(start.app);
+  assert.ok(start.plan.undo);
+  start.app.edit(() => undoFileTimes(start.plan));
+  assert.deepEqual(start.words(), ['Peak is 3:30 pm to 9 pm, Monday to Friday.']);
+});
+
+test('a stroke does not go on in another plan, or in one that was changed since', () => {
+  const it = open();
+  const own = it.state;
+  const empty = structuredClone(own.plan);
+  it.app.state = exampleState(null, own);
+  const { plan: example } = it.app.state;
+  it.key(' ', at(0, 3)); // in the plan of the example
+  assert.equal(example.groups[0].rate, '44');
+  it.app.state = own;
+  it.key('ArrowRight', at(0, 3), { isShift: true });
+  assert.equal(own.plan.groups[0].rate, empty.groups[0].rate);
+  assert.deepEqual(rowsOf(own.plan, 1)[0].map(({ id }) => id !== OTHER).reduce((n, on) => n + on, 0), 2); // only what was painted here
+  assert.equal(example.groups[0].rate, '44');
+
+  const changed = open(structuredClone(PEAK));
+  changed.key(' ', at(0, 3));
+  changed.app.edit(() => { changed.plan.groups[0].rate = '55'; });
+  changed.key('ArrowRight', at(0, 3), { isShift: true });
+  assert.equal(changed.plan.groups[0].rate, '55');
+});
+
 // ---- Any order of actions
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -314,7 +378,7 @@ function readSentence(text) {
 
 test('in any order of actions no times are lost, nothing is ignored in silence, and rows, words and engine agree', () => {
   const shape = ({ groups }) => JSON.stringify(groups.map(({ id, times, months, chosenMonths }) => [id, times.map(({ id: _, ...rest }) => rest), months, chosenMonths]));
-  const counts = { strokes: 0, notes: 0, compared: 0, owed: 0 };
+  const counts = { strokes: 0, notes: 0, compared: 0, owed: 0, crossings: 0 };
   for (let seed = 1; seed <= 60; seed++) {
     let last = seed * 7919;
     const random = (below) => { last = (last * 48271) % 2147483647; return last % below; };
@@ -340,18 +404,44 @@ test('in any order of actions no times are lost, nothing is ignored in silence, 
         const wasFlat = plan.type === 'flat';
         if (wasFlat && hasHours(plan)) owed.add(before);
         const [from, to] = [at(random(2), random(24)), at(random(2), random(24))];
-        const kind = random(3);
+        const kind = random(4);
+        const hadUndo = plan.undo;
+        const wasThere = shape(plan);
         if (kind === 0) it.drag(from, to);
         else if (kind === 1) it.listen(from);
-        else it.key(' ', from);
+        else if (kind === 2) it.key(' ', from);
+        else it.follow(from, [...Array.from({ length: 1 + random(4) }, () => at(random(2), random(24))), to]);
+        if (hadUndo && shape(plan) !== wasThere) assert.equal(plan.undo, null, `seed ${seed}: the undo is about times that are gone`);
         if (wasFlat && shape(plan) === before) owed.delete(before); // painted again as it was
         counts.strokes++;
         if (it.note()) counts.notes++;
         // A drag can end up with only hours that had the rate already.
-        const isThere = kind === 0 && rowsOf(plan, monthShown(state))[from.row][from.hour].id === brushOf(state);
+        const isThere = (kind === 0 || kind === 3) && rowsOf(plan, monthShown(state))[from.row][from.hour].id === brushOf(state);
         assert.ok(wasFlat !== (plan.type === 'flat') || shape(plan) !== before || it.note() || isThere, `seed ${seed}: nothing happened`);
       }),
       typeTimes,
+      // The example and back, with a stroke begun on either side.
+      () => {
+        const ownPlan = JSON.stringify(plan);
+        const inExample = [at(random(2), random(24)), at(random(2), random(22))];
+        app.state = exampleState(null, state);
+        const examplePlan = app.state.plan;
+        it.key('ArrowRight', inExample[0], { isShift: true });
+        it.key(' ', inExample[1]);
+        const left = JSON.stringify(examplePlan);
+        assert.equal(JSON.stringify(plan), ownPlan, `seed ${seed}: the example changed the plan`);
+        app.state = state;
+        const cell = at(random(2), random(23));
+        const wanted = structuredClone(state);
+        const other = createStrokes(); // that was never in the example
+        const copy = { ...app, state: wanted, edit(change) { const { undo } = wanted.plan; change(); if (wanted.plan.undo === undo) wanted.plan.undo = null; }, look: (changes) => Object.assign(wanted.view, changes) };
+        if (plan.type === 'flat') return; // times that are put aside there are followed by the strokes above
+        other.key(copy, { key: 'ArrowRight', cell, isShift: true, isRepeat: false });
+        it.key('ArrowRight', cell, { isShift: true });
+        assert.equal(JSON.stringify(plan), JSON.stringify(wanted.plan), `seed ${seed}: the example came along`);
+        assert.equal(JSON.stringify(examplePlan), left);
+        counts.crossings++;
+      },
       () => { if (plan.type !== 'flat') app.edit(() => { plan.type = 'flat'; }); else app.edit(() => { plan.type = null; }); },
       () => {
         if (!bringBackText(plan, SUGGESTED)) return;
@@ -417,5 +507,5 @@ test('in any order of actions no times are lost, nothing is ignored in silence, 
       }
     }
   }
-  assert.ok(counts.notes > 50 && counts.owed > 50 && counts.compared > 50, JSON.stringify(counts));
+  assert.ok(counts.notes > 50 && counts.owed > 50 && counts.compared > 50 && counts.crossings > 50, JSON.stringify(counts));
 });

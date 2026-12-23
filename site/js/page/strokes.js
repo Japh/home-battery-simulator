@@ -85,11 +85,23 @@ const inOrder = (a, b) => (a < b ? [a, b] : [b, a]);
 // The plan's fields that a stroke changes, or that come back with it.
 const fieldsOf = ({ type, groups, next, timesFrom, undo, kept }) => ({ type, groups, next, timesFrom, undo, kept });
 
+// app.edit() ends an undo that is the same one as before, and this one is back on purpose.
+const restore = (plan, before) => Object.assign(plan, before, { undo: before.undo && { ...before.undo } });
+
 const MOVES = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -23], End: [0, 23] };
 
 export function createStrokes() {
-  let stroke = null; // { from, to, id, month, before, isDone, shift }, or { waiting, x } for a finger that may be about to scroll
+  // { plan, stamp, from, to, id, brush, month, before, isDone, shift }, or { plan, stamp, waiting, x } for a finger that may be
+  // about to scroll. `plan` and `stamp` are what it belongs to.
+  let stroke = null;
   let pressed = null; // the pointer that pressed last
+
+  // Drops a stroke that was left behind: another plan is there now, such as the person's own after the example, or this
+  // one was changed in some other way. Everything that goes on with a stroke comes through here.
+  function current({ state: { plan } }) {
+    if (stroke && (stroke.plan !== plan || stroke.stamp !== stampOf(plan))) stroke = null;
+    return stroke;
+  }
 
   function begin(app, from, isExtending = false) {
     const { state } = app;
@@ -103,11 +115,11 @@ export function createStrokes() {
     // Pressing an hour that has the colour already clears it.
     const isPainted = !isExtending && rowsOf(plan, month)[from.row][from.hour].id === id;
     view.cell = from;
-    return { from, to: null, id: isPainted ? OTHER : id, brush: id, month, before: fieldsOf(plan), isDone: false, shift: 0 };
+    return { plan, stamp: stampOf(plan), from, to: null, id: isPainted ? OTHER : id, brush: id, month, before: fieldsOf(plan), isDone: false, shift: 0 };
   }
 
   function extend(app, to) {
-    if (!stroke || (stroke.to?.row === to.row && stroke.to.hour === to.hour)) return;
+    if (!current(app) || (stroke.to?.row === to.row && stroke.to.hour === to.hour)) return;
     const { from, id, brush, month, before } = stroke;
     const { plan, view } = app.state;
     stroke.to = to;
@@ -130,12 +142,13 @@ export function createStrokes() {
     if (before.type === 'flat') Object.assign(looks, { brush, stripMonth: view.stripMonth === null ? null : month });
     app.edit(() => {
       Object.assign(view, looks);
-      Object.assign(plan, before);
+      restore(plan, before);
       if (!isChanged) return;
-      Object.assign(plan, changed);
+      Object.assign(plan, changed, { undo: null }); // what the undo is about is not there any more
       if (before.type === 'flat') keepTimes(plan, was);
       markTyped(plan);
     });
+    stroke.stamp = stampOf(plan);
   }
 
   // Paints with the pointer. A note that comes or goes above the hours moves them. The page scrolls to make up for it
@@ -158,11 +171,11 @@ export function createStrokes() {
       pressed = pointerId;
       // A finger may be about to scroll the page. That is known once it moves or lets go.
       if (isMouse) start(app, cell, top);
-      else stroke = { waiting: cell, x };
+      else stroke = { plan: app.state.plan, stamp: stampOf(app.state.plan), waiting: cell, x };
     },
     // `cellAt` gives the nearest hour, with the pointer moved down by some px.
     move(app, { isMouse, isDown, x, top, cellAt }) {
-      if (!stroke) return;
+      if (!current(app)) return;
       if (isMouse && !isDown) { // it was let go somewhere else
         stroke = null;
         return;
@@ -174,14 +187,14 @@ export function createStrokes() {
       if (stroke) extendAt(app, cellAt(stroke.shift), top);
     },
     release(app, { top }) {
-      if (stroke?.waiting) start(app, stroke.waiting, top);
+      if (current(app)?.waiting) start(app, stroke.waiting, top);
       stroke = null;
     },
     // Takes back what the stroke did, as when the browser turns it into scrolling.
     cancel(app) {
-      const { before, isDone } = stroke ?? {};
+      const { before, isDone } = current(app) ?? {};
       stroke = null;
-      if (isDone) app.edit(() => Object.assign(app.state.plan, before));
+      if (isDone) app.edit(() => restore(app.state.plan, before));
     },
     // A screen reader can press an hour without any pointer. The click that ends a press was dealt with already, and has
     // the same pointer. Browsers that do not say which pointer it was count the clicks, and those have none.
@@ -207,7 +220,7 @@ export function createStrokes() {
       const to = { row: limit(cell.row + move[0], ROWS.length - 1), hour: limit(cell.hour + move[1], 23) };
       if (isShift) {
         // Goes on with what Space began, or starts painting here.
-        if (!stroke || stroke.waiting) stroke = begin(app, cell, true);
+        if (!current(app) || stroke.waiting) stroke = begin(app, cell, true);
         if (stroke) extend(app, to);
         else app.look({ cell: to });
       } else {
