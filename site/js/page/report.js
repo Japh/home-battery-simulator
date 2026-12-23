@@ -12,13 +12,15 @@ import { bullets, disclosure, section, table } from './forms.js';
 import { leavesOutList } from './leaves-out.js';
 import { missingReport, whyNothingShown } from './missing.js';
 import { longestGaps, monthShares } from './meter-entry.js';
+import { fileKey } from './periods.js';
 import { answerAt, triedPrice } from './price-range.js';
 import { assumptions, quoteTexts } from './quote-entry.js';
 import { billMonths, dataNotes, describePoorMonths, describeQuality, gapLength, isWholeMonth } from './report-data.js';
 import { seasonsOf } from './seasons.js';
 import { timeZone } from '../time.js';
 import { daySection } from './typical-day.js';
-import { daysSection, yearSection } from './whole-period.js';
+import { weeksSection } from './weeks-section.js';
+import { yearSection } from './year-section.js';
 
 const CARD = { kind: 'card' };
 
@@ -78,7 +80,7 @@ function contextOf(app) {
   const { inputs } = app.derived.answer;
   const id = app.state.plan.currency;
   return {
-    app, answer, quote, details, failed, inputs, result: answer.result, figures: quote.strategies[quote.best],
+    app, answer, quote, details, failed, inputs, result: answer.result, figures: quote.strategies[quote.best], key: fileKey(app.state.file, inputs.exam),
     currency: { id, symbol: currencyOf(id).symbol }, seasons: seasonsOf(inputs.exam.zone),
     forName: () => answer.quotes.length > 1 && el('p', { class: 'muted' }, unbroken(quoteTexts(quote.name).figures)),
     once(key, work) {
@@ -110,7 +112,7 @@ function answerReport(app) {
   const several = answer.quotes.length > 1;
   return [
     several && comparison(app, answer, symbol), printedDetails(app), several && chosenQuote(context),
-    details ? [yearSection(context), daysSection(context), daySection(context)]
+    details ? [yearSection(context), weeksSection(context), daySection(context)]
       : el('section', { id: 'close-ups', class: 'pending' }, el('p', null, failed ? 'Something went wrong drawing the charts of every day. The answer above is not affected.' : 'Drawing every day in your file.')),
     details && el('div', { class: 'halves wide-gap' }, billSection(context), monthsSection(context)),
     ways(context),

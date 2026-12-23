@@ -42,6 +42,7 @@
   --on-panel: #FFFFFF;
   --panel-muted: #D5D8F0;
   --panel-line: #4B4E80;
+  --saved-on-panel: #4FD9B4;
 
   /* Messages */
   --error: #A3271F;
@@ -388,10 +389,11 @@ tfoot > tr > * { border-bottom: 0; font-weight: 700; }
 .on-paper { color-scheme: light; }
 .on-paper body { width: 718px; }
 .on-paper .card { padding-inline: 0; }
+.on-paper .print-only { display: block; } /* so that the charts in it have a width to be drawn at */
 
 @media print {
   .on-paper body { width: auto; }
-  :root { --page: #FFFFFF; --top: #FFFFFF; --panel: #FFFFFF; --on-panel: #15163A; --panel-muted: #565A7B; }
+  :root { --page: #FFFFFF; --top: #FFFFFF; --panel: #FFFFFF; --on-panel: #15163A; --panel-muted: #565A7B; --saved-on-panel: #087257; }
   body { display: block; }
   .top { min-height: 0 !important; }
   .top .wrap, .page { padding-block: 16px; }
@@ -401,5 +403,5 @@ tfoot > tr > * { border-bottom: 0; font-weight: 700; }
   .example { position: static; }
   .card { padding-inline: 0; }
   .card, tr { break-inside: avoid; }
-  .chart rect, .chart path, .swatch, tr.best, .tag { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .chart rect, .chart path, .swatch, .ramp, tr.best, .tag { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

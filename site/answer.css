@@ -125,8 +125,6 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .is-supplied, .swatch.supplied { fill: var(--battery); background: var(--battery); }
 .is-stored, .swatch.stored { fill: var(--battery-light); background: var(--battery-light); }
 .is-charged, .swatch.charged { fill: var(--bought-light); background: var(--bought-light); }
-.was-bought, .swatch.was { fill: var(--bought-faint); background: var(--bought-faint); }
-.was-sent { fill: var(--sent-faint); }
 .bought-before { fill: var(--bought-light); }
 .sent-before { fill: var(--sent-light); }
 .sent-after { fill: var(--sent-strong); }
@@ -148,15 +146,59 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .year-picture { display: grid; }
 .year-picture > * { grid-area: 1 / 1; }
 .year-picture canvas { width: 100%; height: 100%; }
-.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 24px 40px; }
-.legend > div { display: flex; gap: 14px; }
-.legend strong { display: block; font-family: var(--display); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.01em; }
-.swatch.large { width: 28px; height: 28px; margin-top: 4px; border-radius: 6px; }
-.card.spans > * + * { margin-top: 6px; }
-.card.spans > .both ~ .both, .card.spans > .key { margin-top: 18px; }
 .both { display: flex; flex-wrap: wrap; gap: 0 20px; max-width: none; justify-content: space-between; }
 .day-chart { touch-action: pan-y; cursor: pointer; }
-.week-mark { fill: none; stroke: var(--ink); stroke-width: 3; }
+
+/* The year hour by hour */
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pager { display: flex; align-items: center; max-width: 100%; padding: 4px; border-radius: 28px; background: var(--track); font-weight: 600; }
+.pager span[role] { padding: 6px 14px; }
+.pager button { flex: none; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--action); color: var(--on-action); font: 700 1.5rem/1 var(--body); cursor: pointer; }
+.pager button[aria-disabled] { background: transparent; color: var(--supply); cursor: default; }
+.pictures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: 24px; }
+.pictures.long { grid-template-columns: minmax(0, 1fr); }
+.whole h3 { padding-left: 12px; }
+.shades .ramp { width: 92px; height: 18px; border-radius: 5px; }
+.key > .shades { flex-wrap: wrap; }
+.ramp.buying { background: linear-gradient(90deg, var(--rate-1), var(--rate-2), var(--rate-3), var(--rate-4), var(--ink)); }
+.ramp.sending { background: linear-gradient(90deg, var(--sent-faint), var(--sent-light), var(--sent), var(--sent-strong)); }
+.changes, .closer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.change-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 12px; }
+.change-list button { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 14px 16px; border: 2px solid var(--line-strong); border-radius: 16px; background: var(--surface); color: var(--ink); font: 400 1rem/1.45 var(--body); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.change-list button:hover { border-color: var(--ink); }
+.change-list button[aria-pressed="true"] { border-color: var(--ink); background: var(--track); }
+.change-list strong { display: flex; gap: 10px; align-items: center; font-size: 1.0625rem; }
+.change-list .number { display: grid; flex: none; width: 1.625rem; height: 1.625rem; border-radius: 7px; background: var(--track); font-size: 1rem; place-items: center; }
+.change-list [aria-pressed="true"] .number { background: var(--ink); color: var(--surface); }
+.chart .outline { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: square; }
+.chart .outline-edge { fill: none; stroke: var(--surface); stroke-width: 6; stroke-linecap: square; }
+.chart .outline-corner { fill: var(--ink); }
+.chart text.outline-number { fill: var(--surface); font-weight: 700; }
+.month-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.month-buttons button { min-width: 58px; min-height: 44px; padding: 6px 14px; border: 2px solid var(--line-strong); border-radius: 24px; background: transparent; color: var(--ink); font: 600 1rem/1.3 var(--body); cursor: pointer; }
+.month-buttons button:hover { border-color: var(--ink); }
+.month-buttons button[aria-expanded="true"] { border-color: var(--action); background: var(--action); color: var(--on-action); }
+.month-saved { font-size: 1.1875rem; font-weight: 600; }
+.good { color: var(--good-ink); }
+
+/* What the battery takes off each week */
+
+.toggle { min-height: 56px; padding: 6px 24px; border: 2px solid var(--ink); border-radius: 28px; background: transparent; color: var(--ink); font: 600 1.0625rem/1.3 var(--body); cursor: pointer; }
+.toggle[aria-pressed="true"] { border-color: var(--action); background: var(--action); color: var(--on-action); }
+.bars input[type="range"] { width: calc(100% - 3.75rem); margin: 4px 0 0 3.75rem; }
+.is-added, .swatch.added { fill: var(--third); background: var(--third); }
+.bar { stroke: var(--surface); stroke-width: .5; }
+.panel.bar-panel { flex-flow: row wrap; gap: 16px 48px; align-items: start; padding: 22px 28px; }
+.bar-panel p { max-width: none; color: var(--panel-muted); }
+.bar-panel strong, .sums strong { display: block; color: var(--on-panel); font-family: var(--display); font-size: 1.5rem; line-height: 1.25; letter-spacing: -.01em; }
+.bar-panel .good strong { color: var(--saved-on-panel); }
+.bar-panel .button { border-color: var(--on-panel); background: transparent; color: var(--on-panel); }
+.bar-panel .part-of { flex-basis: 100%; }
+.sums { display: flex; flex-wrap: wrap; gap: 20px 56px; }
+.sums p { color: var(--muted); }
+.sums strong { color: var(--ink); font-size: 1.6875rem; }
+.sums .good strong { color: var(--good-ink); }
 
 /* What is missing, where there is no answer */
 
@@ -257,21 +299,29 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
   .chart text.on-pill, .chart text.gap-name { fill: CanvasText; }
   .chart .gap-box { fill: Canvas; stroke: CanvasText; }
   .savings .pill-box { fill: Canvas; stroke: CanvasText; }
-  .savings .price-line, .savings .warranty-end, .savings .paid-dot, .week-mark, .stripe { stroke: CanvasText; }
+  .savings .price-line, .savings .warranty-end, .savings .paid-dot, .stripe, .chart .outline { stroke: CanvasText; }
+  .chart .outline-edge { stroke: Canvas; }
+  .chart .outline-corner { fill: CanvasText; }
+  .chart text.outline-number { fill: Canvas; }
+  .ramp { forced-color-adjust: none; }
+  .pager button, .month-buttons button { border: 1px solid; }
+  .pager button[aria-disabled] { border-color: GrayText; color: GrayText; }
   .choice button { border: 1px solid; }
-  .choice button[aria-pressed="true"] { border: 4px double; }
+  .choice button[aria-pressed="true"], .toggle[aria-pressed="true"], .change-list button[aria-pressed="true"], .month-buttons button[aria-expanded="true"] { border: 4px double; }
   .panel { border: 1px solid; }
 }
 
 @media print {
-  .screen-only, .top details, .filters, .choice, input[type="range"], .price-now label, .price-notes .button, .pending { display: none; }
-  .halves > section, .panel, .quote-card, .bigger, #even { break-inside: avoid; }
+  .change-list button { border-color: var(--line-strong) !important; background: none !important; }
+  .screen-only, .top details, .filters, .choice, .controls, input[type="range"], .price-now label, .price-notes .button, .pending { display: none; }
+  .halves > section, .panel, .pictures > .card, .changes, .quote-card, .bigger, #even { break-inside: avoid; }
   .quote-card .mark { padding: 0; background: none; color: var(--ink); }
   .quote-card.first { padding: 12px; }
   .part { display: block; } /* a grid does not keep a heading with what follows it */
   .part > * + * { margin-top: 24px; }
+  .part > .print-only > * + * { margin-top: 14px; }
   .head { display: block; break-inside: avoid; }
   .head, h2, h2 + p, h2 + .key { break-after: avoid; }
   .panel { padding-inline: 0; }
-  .beside-panel, .legend { gap: 12px 24px; }
+  .beside-panel { gap: 12px 24px; }
 }

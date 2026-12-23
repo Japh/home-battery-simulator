@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runBattery } from '../site/js/battery.js';
-import { billParts, compareWeeks, daysTogether, drawnDays, examineBattery, KNOWN, NO_READINGS, OUTSIDE, SKIPPED } from '../site/js/detail.js';
+import { billParts, daysTogether, drawnDays, examineBattery, KNOWN, NO_READINGS, OUTSIDE, SKIPPED } from '../site/js/detail.js';
 import { createSchedule } from '../site/js/plan.js';
 import { averageDay, calculate, typicalDay } from '../site/js/results.js';
 import { DAY } from '../site/js/time.js';
@@ -139,8 +139,6 @@ test('a day counts as filling the battery only if charging makes it full that da
 test('a battery that costs more to run than it saves has negative weeks', () => {
   const { days } = examine(home('2025-01-01', '2025-02-01'), { plan: planOf(0.3, [], { exportRate: 0.3 }), efficiency: 0.8 });
   assert.ok(daysTogether(days, 3).saved < 0);
-  const { most, least } = compareWeeks(days);
-  assert.ok(most.saved < 0 && least.saved < most.saved);
 });
 
 test('grid charging can raise what is bought', () => {
@@ -151,27 +149,27 @@ test('grid charging can raise what is bought', () => {
   assertClose(assert, total([...picture.gridCharge]) - total([...picture.delivered]), total([...days.with.import]) - total([...days.without.import]), 'grid');
 });
 
-test('the best and the worst week are the first of all of them, by trying each', () => {
-  const readings = home('2025-01-01', '2025-04-01');
-  const { days } = examine(readings);
-  const all = Array.from({ length: days.count - 6 }, (_, start) => daysTogether(days, start).saved);
-  const { most, least } = compareWeeks(days);
-  assert.deepEqual([most, least], [{ start: all.indexOf(Math.max(...all)), saved: Math.max(...all) }, { start: all.indexOf(Math.min(...all)), saved: Math.min(...all) }]);
+test('days say what is missing', () => {
+  const { days } = examine(keep(home('2025-01-01', '2025-01-24'), (date) => !(date.getUTCDate() === 9 && date.getUTCHours() === 12)));
+  assert.deepEqual([...days.missing].map((minutes, day) => minutes && [day, minutes]).filter(Boolean), [[8, 60]]);
+  assert.equal(daysTogether(days, 5).missing, 60);
 });
 
-test('weeks with missing readings are not picked, and say what is missing', () => {
-  const full = home('2025-01-01', '2025-01-24');
-  const readings = keep(full, (date) => !(date.getUTCDate() === 9 && date.getUTCHours() === 12));
-  const { days } = examine(readings);
-  assert.deepEqual([...days.missing].map((minutes, day) => minutes && [day, minutes]).filter(Boolean), [[8, 60]]);
-  const { most, least } = compareWeeks(days);
-  for (const { start } of [most, least]) assert.ok(start + 6 < 8 || start > 8, String(start));
-  assert.equal(daysTogether(days, 5).missing, 60);
-  // With a gap every six days there is none to pick.
-  const poor = examine(keep(full, (date) => date.getUTCDate() % 6 !== 0));
-  assert.deepEqual(compareWeeks(poor.days), { most: null, least: null });
-  assert.deepEqual(compareWeeks(examine(home('2025-01-01', '2025-01-05')).days), { most: null, least: null });
-  assert.equal(compareWeeks(examine(home('2025-01-01', '2025-01-08')).days).most.start, 0);
+test('the hours of a month, and what is bought at the highest rate and with the battery empty, worked by hand', () => {
+  // 2 kWh of solar at noon, 1 kWh used at 5 pm and 3 kWh at 6 pm at the highest rate, and 1 kWh at 10 pm.
+  const readings = hourlyReadings('2025-01-10', '2025-03-01', () => ({ 17: 1, 18: 3, 22: 1 }), () => ({ 12: 2 }));
+  const { months, days } = examine(readings, { battery: { capacity: 5, power: 2 }, efficiency: 1 });
+  assert.deepEqual(months.list, [{ year: 2025, month: 1, from: 0, length: 22 }, { year: 2025, month: 2, from: 22, length: 28 }]);
+  const at = (name, month, hour) => months[name][month * 24 + hour];
+  for (const [month, count] of [[0, 22], [1, 28]]) {
+    assert.deepEqual(['import', 'delivered', 'dear', 'dearSupplied', 'dearMinutes', 'empty', 'dearEmpty', 'known'].map((name) => at(name, month, 18)), [3, 1, 3, 1, 60, 2, 2, 60].map((value) => value * count));
+    assert.deepEqual(['import', 'delivered', 'dear', 'dearEmpty', 'dearMinutes', 'empty'].map((name) => at(name, month, 22)), [count, 0, 0, 0, 0, count]);
+    assert.deepEqual([at('empty', month, 17), at('solarCharge', month, 12), at('export', month, 12)], [0, 2 * count, 2 * count]);
+  }
+  const week = daysTogether(days, 0);
+  assert.deepEqual([week.without.dear, week.with.dear], [28, 14]);
+  assertClose(assert, week.without.cost, 7 * (4 * 0.44 + 0.27 - 2 * 0.05));
+  assertClose(assert, week.with.cost, 7 * (2 * 0.44 + 0.27));
 });
 
 test('days are the days of the home, with an hour or two of a file on another clock at the edges', () => {
@@ -181,7 +179,6 @@ test('days are the days of the home, with an hour or two of a file on another cl
   assert.deepEqual([days.first, days.count], [dayOf('2025-01-01'), 366]);
   assert.deepEqual([days.outside[0], days.missing[0], days.outside[365], days.without.import[365]], [60, 0, 23 * 60, 1]);
   assert.equal(total([...days.missing]), 0);
-  assert.equal(compareWeeks(days).most.start, 0); // it lacks an hour only because the file starts there
   // The one hour of the next year has no column.
   assert.deepEqual([picture.first, picture.count, picture.why[0], picture.why[1]], [days.first, 365, OUTSIDE, KNOWN]);
   // Clocks went back on 6 April and forward on 5 October.

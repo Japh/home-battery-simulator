@@ -6,10 +6,9 @@ import { dayStory, hourStory, hourText, standardTime } from './answer-words.js';
 import { el, fill, svg } from './dom.js';
 import { frame, hourNames, line, px, rect, text, textScale, textWidth } from './draw.js';
 import { MONTHS } from './format.js';
-import { disclosure, selectField, table } from './forms.js';
+import { choice, disclosure, sectionHead, selectField, table } from './forms.js';
 import { centsText } from './plan-entry.js';
 import { highestHours, hourly, ratesThroughDay, startingDays } from './report-data.js';
-import { choice, sectionHead } from './whole-period.js';
 
 const DAY_NAMES = { all: 'day', weekdays: 'weekday', weekends: 'weekend day' };
 const byId = (id) => document.getElementById(id);
@@ -56,7 +55,8 @@ export function placeNames(bands, name, corner, width) {
   return placed;
 }
 
-function drawTypical(node, width, { hours, hour, bands, name }) {
+// `hours` is as from dayHours(). `hour` is the one to mark, if any, and `bands` those of the highest rate, in minutes, called `name`.
+export function drawTypical(node, width, { hours, hour = null, bands, name }) {
   const pitch = width / 24;
   const gap = Math.min(3, pitch * 0.2);
   const value = (list, at) => list[at] ?? 0;
@@ -68,7 +68,7 @@ function drawTypical(node, width, { hours, hour, bands, name }) {
   const room = plot / (highest + lowest || 1);
   const base = TOP + 52 + highest * room;
   const shapes = [
-    bands.map(([from, to]) => rect((from / 1440) * width, TOP, ((to - from) / 1440) * width, TALL, 'peak')), rect(hour * pitch, TOP, pitch, TALL, 'chosen-hour'),
+    bands.map(([from, to]) => rect((from / 1440) * width, TOP, ((to - from) / 1440) * width, TALL, 'peak')), hour !== null && rect(hour * pitch, TOP, pitch, TALL, 'chosen-hour'),
     every.flatMap((at) => [[['home', 'is-bought'], ['supplied', 'is-supplied'], ['charged', 'is-charged']], [['sent', 'is-sent'], ['stored', 'is-stored']]].flatMap((stack, below) => {
       let from = 0;
       const boxes = stack.map(([field, look]) => [look, value(hours[field], at) * room]).filter(([, size]) => size >= 0.3);

@@ -5,7 +5,7 @@ import { averageDay, calculate } from '../site/js/results.js';
 import { createSchedule } from '../site/js/plan.js';
 import { DAY, timeZone, toLabel } from '../site/js/time.js';
 import {
-  addsUp, billTitle, boughtByHour, boughtNote, byMonth, dayStory, describeMonths, describeWeek, exactMoney, hourStory, hourText, partName, periodTitle, sentNote, standardTime, weekName
+  addsUp, billTitle, dayStory, describeMonths, exactMoney, hourStory, hourText, partName, standardTime, weekName, weekStory
 } from '../site/js/page/answer-words.js';
 import { runs, steps } from '../site/js/page/chart-parts.js';
 import { createCloseUps, shownQuote } from '../site/js/page/close-ups.js';
@@ -18,7 +18,7 @@ import { hemisphereOf, seasonsOf } from '../site/js/page/seasons.js';
 import { busiestHour, dayHours, placeNames } from '../site/js/page/typical-day.js';
 import { describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
 import { flowsByMonth } from '../site/js/page/bill-parts.js';
-import { describePeriod, gatherDays, markAt, monthRows, peakQuarters, weekHours, weekKey } from '../site/js/page/whole-period.js';
+import { peakQuarters, weekHours } from '../site/js/page/one-week.js';
 import { dateMarks, gatherColumns, hasGaps } from '../site/js/page/year-picture.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom } from './helpers.js';
 
@@ -244,17 +244,6 @@ test('the season is named only where the zone tells the hemisphere', () => {
   assert.deepEqual(seasonsOf('Asia/Tokyo').map(({ name }) => name), ['Dec to Feb', 'Jun to Aug']);
 });
 
-test('the period is called a year only if it is one', () => {
-  const title = (from, count) => periodTitle(dayOf(...from), count);
-  assert.equal(title([2025, 1, 1], 365), 'Your whole year at the meter');
-  assert.equal(title([2024, 1, 1], 366), 'Your whole year at the meter');
-  assert.equal(title([2022, 4, 12], 1096), 'Your three years at the meter');
-  assert.equal(title([2005, 7, 1], 7305), 'Your 20 years at the meter');
-  assert.equal(title([2025, 1, 1], 300), 'Jan to Oct 2025 at the meter');
-  assert.equal(title([2024, 2, 10], 420), 'Feb 2024 to Apr 2025 at the meter');
-  assert.equal(title([2025, 3, 2], 5), 'Mar 2025 at the meter');
-});
-
 test('days in a row are named once', () => {
   const name = (from, length) => plain(weekName(dayOf(...from), length));
   assert.equal(name([2025, 4, 17], 7), '17 to 23 April 2025');
@@ -290,29 +279,6 @@ test('grouped columns are average powers, and only all-missing cells count as mi
   const one = gatherColumns(picture, 'without', 1);
   assert.deepEqual([[...one.bought], [...one.why]], [[2], [KNOWN]]); // a gap does not make the average lower
   assert.ok(hasGaps(picture) && !hasGaps({ why: new Uint8Array([KNOWN, OUTSIDE, SKIPPED]) }));
-});
-
-test('columns of days are averages of the days with readings', () => {
-  const readings = keep(hourlyReadings('2025-01-01', '2025-02-20', (date) => ({ 18: date.getUTCDate() }), () => ({ 12: 1 })), (date) => date.getUTCMonth() !== 0 || date.getUTCDate() < 11 || date.getUTCDate() > 20);
-  const { days } = look(readings);
-  const all = gatherDays(days, 'without', { from: 0, count: 50, columns: 50 });
-  assert.deepEqual([all.bought[4], all.isKnown[9], all.isKnown[10], all.bought[10], all.isKnown[20]], [5, true, false, 0, true]);
-  const tens = gatherDays(days, 'without', { from: 0, count: 50, columns: 5 });
-  assert.deepEqual([tens.bought[0], tens.isKnown], [5.5, [true, false, true, true, true]]);
-  const later = gatherDays(days, 'without', { from: 5, count: 3, columns: 3 });
-  assert.deepEqual(later.bought, [6, 7, 8]);
-});
-
-test('the marker of a week stays in the chart and can be seen', () => {
-  const span = { from: 3, count: 365 };
-  for (const width of [230, 1100]) {
-    for (const start of [3, 100, 361]) {
-      const { x, width: size } = markAt(span, { start, length: 7 }, width);
-      assert.ok(x >= 0 && x + size <= width + 1e-9 && size >= 10);
-    }
-  }
-  assert.ok(markAt({ from: 0, count: 7305 }, { start: 7298, length: 7 }, 1100).width >= 10);
-  assert.deepEqual(markAt({ from: 0, count: 5 }, { start: 0, length: 5 }, 300), { x: 0, width: 300 });
 });
 
 test('a week hour by hour has the same kWh as its days', () => {
@@ -358,50 +324,6 @@ test('steps and runs', () => {
 
 const AUSTRALIA = seasonsOf('Australia/Hobart');
 
-test('what is said about the power bought and sent is true for the figures', () => {
-  const winter = [0, 0, 0, 0, 0, 30, 30, 30, 0, 10, 0, 0];
-  const even = new Array(12).fill(10);
-  const evening = new Array(24).fill(0).map((_, hour) => (hour >= 17 && hour < 20 ? 10 : 0.1));
-  const say = (rest) => plain(boughtNote({ side: 'with', without: 200, withIt: 100, hours: evening, left: even, seasons: AUSTRALIA, ...rest }));
-  assert.equal(say({}), '50% less than without the battery.');
-  assert.equal(say({ left: winter }), '50% less than without the battery. More than half of what is left is bought in winter.');
-  assert.equal(say({ left: winter, seasons: seasonsOf('Asia/Tokyo') }), '50% less than without the battery. More than half of what is left is bought from June to August.');
-  assert.equal(say({ withIt: 214, left: winter }), '7% more than without the battery.');
-  assert.equal(say({ withIt: 200 }), 'About the same as without the battery.');
-  assert.equal(say({ withIt: 0, left: new Array(12).fill(0) }), '100% less than without the battery.');
-  assert.equal(say({ without: 0, withIt: 0 }), 'No power was bought without the battery either.');
-  assert.equal(say({ side: 'without' }), 'At least half of it was between 5 pm and 7 pm.');
-  assert.equal(say({ side: 'without', hours: new Array(24).fill(1) }), 'It was spread through the day.');
-  assert.equal(say({ side: 'without', without: 0 }), 'No power was bought from the grid.');
-  const sent = (side, without, withIt) => sentNote({ side, without, withIt, feedIn: '5c' });
-  assert.equal(sent('without', 10, 4), 'Spare solar, earning 5c a kWh.');
-  assert.equal(sent('with', 10, 4), 'The rest went into the battery.');
-  assert.equal(sent('with', 10, 10), 'About the same as without the battery.');
-  for (const side of ['without', 'with']) assert.equal(sent(side, 0, 0), 'This home sends no solar to the grid.');
-});
-
-test('the power bought is counted on the clock of the picture, whatever the clock of the plan', () => {
-  // 2 kWh at 6 pm on Sydney clocks, all year.
-  const { toLocal } = timeZone('Australia/Sydney');
-  const start = toLabel(2024, 12, 31, 14 * 60);
-  const readings = readingsFrom(start, 60, Array.from({ length: 365 * 24 }, (_, i) => (toLocal(start + i * 60) % DAY === 18 * 60 ? 2 : 0)));
-  for (const clock of ['local', 'standard']) {
-    const details = look(readings, { zone: 'Australia/Sydney', plan: { ...TWO_RATES, clock } });
-    const { bought } = describePeriod(details, 'without', { seasons: AUSTRALIA, feedIn: '5c' });
-    assert.equal(plain(bought), 'At least half of it was between 6 pm and 7 pm.', clock);
-    assertClose(assert, boughtByHour(details.picture)[18], 730);
-    assertClose(assert, total(byMonth(details.days.first, details.days.without.import)), 730);
-  }
-});
-
-test('the months in the table of the period say if something is missing', () => {
-  const readings = keep(hourlyReadings('2025-01-10', '2025-04-01', () => ({ 18: 1 })), (date) => date.getUTCMonth() !== 1 || date.getUTCDate() !== 9);
-  assert.deepEqual(monthRows(look(readings)).map(([name]) => name), ['January 2025 (part)', 'February 2025 (part missing)', 'March 2025']);
-  // The file ends an hour into the last day of March.
-  const cut = readingsFrom(toLabel(2025, 3, 1), 60, new Array(30 * 24 + 1).fill(1));
-  assert.deepEqual(monthRows(look(cut)).map(([name]) => name), ['March 2025 (part)']);
-});
-
 test('the hour that comes twice as clocks go back is drawn as an average, and does not stretch the scale', () => {
   const start = toLabel(2024, 12, 31, 14 * 60);
   const { picture, days } = look(readingsFrom(start, 60, new Array(365 * 24).fill(1)), { zone: 'Australia/Sydney', plan: planOf(0.2) });
@@ -415,24 +337,21 @@ test('the hour that comes twice as clocks go back is drawn as an average, and do
 
 test('the story of a week fits what happened', () => {
   const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, fullDays: 6, known: 7 * DAY, missing: 0, gained: 0 };
-  const say = (rest) => {
-    const { amount, about, story } = describeWeek({ ...week, ...rest }, '$');
-    return [amount, about, story];
-  };
-  assert.deepEqual(say({}), ['$20.71', 'saved in these seven days', 'The battery fills up on six of these seven days.']);
-  assert.equal(say({ fullDays: 7 })[2], 'The battery fills up every day.');
-  assert.equal(say({ fullDays: 0 })[2], 'The battery does not fill up on any of these days.');
-  assert.equal(say({ with: { import: 60, export: 5 } })[2], 'Nearly all the spare solar goes into the battery.');
-  assert.match(say({ with: { import: 5, export: 18 } })[2], /^The battery supplies nearly everything/);
-  assert.match(say({ gridCharge: 30 })[2], /^The battery took 30 kWh from the grid at the lowest rate/);
-  assert.deepEqual(say({ saved: -1.5 }), ['$1.50', 'more than without the battery in these seven days', 'What the battery gave back was worth less than what went into it.']);
-  assert.match(say({ saved: -1.5, gained: 4 })[2], / The battery ends with more stored than at the start, to use later\.$/);
-  assert.deepEqual(say({ saved: -0.001, without: { import: 78, export: 0 }, with: { import: 78, export: 0 } }), ['$0.00', 'saved in these seven days', 'There was no spare solar to store.']);
-  assert.equal(say({ with: { import: 78, export: 83 } })[2], 'The battery took in almost nothing.');
-  assert.deepEqual(say({ missing: 300 }).slice(1), ['saved in the readings there are for these seven days', 'Some readings are missing, so this is not the whole amount. The battery fills up on six of these seven days.']);
-  assert.equal(say({ known: 60, missing: 7 * DAY - 60 })[0], 'No readings'); // an hour from a file on another clock
-  assert.equal(say({ known: 120, missing: 7 * DAY - 60 })[0], '$20.71'); // two hours of a week that the clocks make an hour longer
-  assert.deepEqual(say({ length: 1, fullDays: 1 }).slice(1), ['saved in this day', 'The battery fills up.']);
+  const say = (rest) => weekStory({ ...week, ...rest });
+  assert.equal(say({}), 'The battery fills up on six of these seven days.');
+  assert.equal(say({ fullDays: 7 }), 'The battery fills up every day.');
+  assert.equal(say({ fullDays: 0 }), 'The battery does not fill up on any of these days.');
+  assert.equal(say({ with: { import: 60, export: 5 } }), 'Nearly all the spare solar goes into the battery.');
+  assert.match(say({ with: { import: 5, export: 18 } }), /^The battery supplies nearly everything/);
+  assert.match(say({ gridCharge: 30 }), /^The battery took 30 kWh from the grid at the lowest rate/);
+  assert.equal(say({ saved: -1.5 }), 'What the battery gave back was worth less than what went into it.');
+  assert.match(say({ saved: -1.5, gained: 4 }), / The battery ends with more stored than at the start, to use later\.$/);
+  assert.equal(say({ saved: -0.001, without: { import: 78, export: 0 }, with: { import: 78, export: 0 } }), 'There was no spare solar to store.');
+  assert.equal(say({ with: { import: 78, export: 83 } }), 'The battery took in almost nothing.');
+  assert.equal(say({ missing: 300 }), 'Some readings are missing, so these are not the whole amounts. The battery fills up on six of these seven days.');
+  assert.equal(say({ known: 60, missing: 7 * DAY - 60 }), null); // an hour from a file on another clock
+  assert.notEqual(say({ known: 120, missing: 7 * DAY - 60 }), null); // two hours of a week that the clocks make an hour longer
+  assert.equal(say({ length: 1, fullDays: 1 }), 'The battery fills up.');
   assert.equal(exactMoney(-1234.5, '£'), '−£1,234.50');
 });
 
@@ -528,13 +447,6 @@ test('a plan on standard time has notes with how far the clock on the wall is ah
   assert.match(said('standard', 'Australia/Lord_Howe')[0][1], /30 minutes ahead/);
   for (const [clock, zone] of [['local', 'Australia/Hobart'], ['standard', 'Australia/Brisbane']]) assert.deepEqual(said(clock, zone), [null, '', '', 'Hour', '6 pm to 7 pm', null]);
   assert.deepEqual([hourText(18, 60), hourText(23, 60), hourText(18, 30)].map(plain), ['7 pm to 8 pm', '12 am to 1 am', '6:30 pm to 7:30 pm']);
-});
-
-test('a chosen week belongs to its file and to the choices about it', () => {
-  const [exam, other] = [{ key: 'a' }, { key: 'b' }];
-  assert.equal(weekKey({ id: 1 }, exam), weekKey({ id: 1 }, exam));
-  assert.notEqual(weekKey({ id: 1 }, exam), weekKey({ id: 2 }, exam)); // two files with the same choices
-  assert.notEqual(weekKey({ id: 1 }, exam), weekKey({ id: 1 }, other));
 });
 
 // ---- The bill and the months

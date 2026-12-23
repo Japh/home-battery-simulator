@@ -5,11 +5,10 @@ import { drawMonths } from './charts.js';
 import { el } from './dom.js';
 import { frame, rect } from './draw.js';
 import { money, MONTHS } from './format.js';
-import { bullets, disclosure, table } from './forms.js';
+import { bullets, disclosure, sectionHead, table } from './forms.js';
 import { centsText } from './plan-entry.js';
 import { monthlySavings } from './report-data.js';
 import { askInstaller, balanceText, describeWay, oneWayText, paybackShort, WAYS } from './verdict-words.js';
-import { sectionHead } from './whole-period.js';
 
 const heading = (id, title) => el('h2', { id: `${id}-title`, tabindex: '-1' }, title);
 

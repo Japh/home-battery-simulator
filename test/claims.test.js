@@ -8,9 +8,11 @@ import { daysTogether, examineBattery } from '../site/js/detail.js';
 import { createSchedule } from '../site/js/plan.js';
 import { calculate } from '../site/js/results.js';
 import { DAY, labelParts, timeZone, toLabel } from '../site/js/time.js';
-import { billTitle, dayStory, describeMonths, describeWeek, hourStory } from '../site/js/page/answer-words.js';
+import { billTitle, dayStory, describeMonths, hourStory, weekStory } from '../site/js/page/answer-words.js';
 import { flowsByMonth } from '../site/js/page/bill-parts.js';
 import { MONTHS } from '../site/js/page/format.js';
+import { peakQuarters } from '../site/js/page/one-week.js';
+import { barParts, compareWeeks, costWords, monthsOf, viewsOf, weeksOf, weekViews } from '../site/js/page/periods.js';
 import { answerAt } from '../site/js/page/price-range.js';
 import { describeQuoteLines } from '../site/js/page/quotes-chart.js';
 import { highestHours, monthlySavings } from '../site/js/page/report-data.js';
@@ -18,7 +20,9 @@ import { describeSavings, savingsLabel, savingsNote } from '../site/js/page/savi
 import { seasonsOf } from '../site/js/page/seasons.js';
 import { dayHours } from '../site/js/page/typical-day.js';
 import { describeAnswer, describeBigger, describeCard, rankQuotes, WAYS } from '../site/js/page/verdict-words.js';
-import { describePeriod, monthRows, peakQuarters } from '../site/js/page/whole-period.js';
+import { describeBars } from '../site/js/page/weeks-section.js';
+import { describeChanges, gatherBlocks } from '../site/js/page/year-changes.js';
+import { monthRows } from '../site/js/page/year-section.js';
 import { fullCoverage, period, planOf, readingsFrom } from './helpers.js';
 
 const HOMES = Number(process.env.HOMES ?? 40);
@@ -106,10 +110,16 @@ function rateAt({ baseRate, periods }, label) {
     for (const start of [Math.floor(label / DAY) * DAY, Math.floor(label / DAY) * DAY - DAY]) { // today, or past midnight from yesterday
       const { weekday, month } = labelParts(start);
       const end = to < from ? to + DAY : to;
-      if (days.includes(weekday) && (months === null || months.includes(month)) && label >= start + from && label < start + end) return { rate, name };
+      if (days.includes(weekday) && (months === null || months.includes(month)) && label >= start + from && label < start + end) return { rate, name, month };
     }
   }
-  return { rate: baseRate, name: null };
+  return { rate: baseRate, name: null, month: labelParts(label).month };
+}
+
+// Whether a rate found is the highest of the month that it belongs to, in a plan with other rates in that month.
+function isHighest(plan, { rate, month }) {
+  const rates = Array.from({ length: 7 * 48 }, (_, i) => rateAt(plan, toLabel(2023, month, 8) + i * 30).rate);
+  return rate === Math.max(...rates) && rate > Math.min(...rates);
 }
 
 const clockOf = (text) => { const [, hour, half] = text.match(/^(\d+) ([ap]m)$/); return (Number(hour) % 12) + (half === 'pm' ? 12 : 0); };
@@ -160,57 +170,124 @@ function look(home) {
 
 const add = (list, field) => list.reduce((sum, one) => sum + one[field], 0);
 
-function checkPeriod({ details, each, seasons }, note) {
-  const [bought, boughtWith, sent, sentWith] = ['bought', 'boughtWith', 'sent', 'sentWith'].map((field) => add(each, field));
-  const hours = new Array(24).fill(0);
-  for (const { label, bought: value } of each) hours[labelParts(label).minuteOfDay / 60 | 0] += value;
-  const without = describePeriod(details, 'without', { seasons, feedIn: '5c' });
-  const withIt = describePeriod(details, 'with', { seasons, feedIn: '5c' });
-  const same = /About the same as without the battery\./;
-  check(without.bought, [
-    [/At least half of it was between (.+?) and (.+?)\./, (from, to) => total(hours.filter((_, hour) => inHours(from, to)(hour))) >= bought / 2 - NEAR],
-    [/It was spread through the day\./, () => hours.every((_, from) => total(hours.filter((_, hour) => (hour - from + 24) % 24 < 12)) < bought * 0.53)],
-    [/No power was bought from the grid\./, () => bought === 0]
-  ], note);
-  check(withIt.bought, [
-    [/(\d+)% (less|more) than without the battery\./, (percent, way) => about(Number(percent), (way === 'less' ? 1 : -1) * (1 - boughtWith / bought) * 100, percent === '99' ? 1 : 0.51)], // just short of all is not all
-    [/(less|more) than (\d+)% (less|more) than without the battery\./, (side, percent, way) => {
-      const change = (way === 'less' ? 1 : -1) * (1 - boughtWith / bought) * 100;
-      return change > 0 && (side === 'less' ? change < Number(percent) : change > Number(percent));
-    }],
-    [same, () => about(boughtWith, bought, bought * 0.0051)],
-    [/More than half of what is left is bought (.+?)\./, (when) => {
-      const { months } = seasons.find((season) => season.when === when);
-      return add(each.filter(({ month }) => months.includes(month)), 'boughtWith') > boughtWith / 2 - NEAR;
-    }],
-    [/No power was bought without the battery either\./, () => bought === 0]
-  ], note);
-  check(without.sent, [[/Spare solar, earning 5c a kWh\./, () => sent > 0], [/This home sends no solar to the grid\./, () => sent === 0]], note);
-  check(withIt.sent, [[/The rest went into the battery\./, () => sentWith < sent], [same, () => about(sent, sentWith, sent * 0.0051)], [/This home sends no solar to the grid\./, () => sent === 0]], note);
+// What is pointed out in the pictures of a year, for every view of it.
+function checkChanges({ details, each, plan, strategy }, note) {
+  const { picture, months: hours } = details;
+  const blocks = gatherBlocks(hours);
+  const known = new Map(); // rate and month -> whether it is the highest
+  const isDear = ({ planLabel }) => {
+    const found = rateAt(plan, planLabel);
+    const key = `${found.rate} ${found.month}`;
+    if (!known.has(key)) known.set(key, isHighest(plan, found));
+    return known.get(key);
+  };
+  const monthAt = ({ day }) => hours.list.findIndex(({ from, length }) => day - picture.first >= from && day - picture.first < from + length);
+  const all = each.map((one) => ({ ...one, at: monthAt(one), hour: Math.floor(labelParts(one.label).minuteOfDay / 60), dear: isDear(one) })).filter(({ at }) => at >= 0);
+  for (const view of viewsOf(hours.list.length)) {
+    const inside = all.filter(({ at }) => at >= view.from && at < view.from + view.length);
+    const [solar, grid, delivered, bought] = ['solar', 'grid', 'delivered', 'bought'].map((field) => add(inside, field));
+    const dear = inside.filter((one) => one.dear);
+    const isShort = ({ held, bought: wanted, delivered: given }) => held < 1e-6 && wanted - given > 0;
+    const found = describeChanges(hours, blocks, view);
+    const ids = found.map(({ id }) => id);
+    assert.deepEqual([ids.includes('solar'), ids.includes('fill'), ids.includes('supply')], [solar >= 1, grid >= 1, delivered >= 1], `${note}: ${ids}, ${solar}, ${grid}, ${delivered}`);
+    for (const { text, where, has } of found) {
+      const isIn = ({ at, hour }) => has(at - view.from, hour);
+      const power = (side, sign) => { // of one colour in the blocks outlined, on average
+        const nets = new Map();
+        for (const one of inside.filter(isIn)) {
+          const key = one.at * 24 + one.hour;
+          const net = side === 'with' ? one.boughtWith - one.sentWith : one.bought - one.sent;
+          nets.set(key, [(nets.get(key)?.[0] ?? 0) + net, (nets.get(key)?.[1] ?? 0) + 1]);
+        }
+        return total([...nets.values()].map(([sum, count]) => Math.max((sign * sum) / count, 0)));
+      };
+      const share = (list, field) => add(list.filter(isIn), field) / add(list, field);
+      check(text, [
+        [/The yellow fades\./, () => power('with', -1) <= power('without', -1) * 0.9 + NEAR],
+        [/([\d,]+) kWh of spare solar is stored, not sent\./, (kWh) => about(amountOf(kWh), solar, 0.51) && share(inside, 'solar') > 0.6],
+        [/New purple appears\./, () => power('with', 1) > power('without', 1)],
+        [/The purple gets stronger\./, () => power('with', 1) > power('without', 1)],
+        [/The battery takes ([\d,]+) kWh from the grid at the lowest rate, for when power costs more\./, (kWh) => strategy === 'grid' && about(amountOf(kWh), grid, 0.51) && share(inside, 'grid') > 0.6],
+        [/The purple fades\./, () => power('with', 1) <= power('without', 1) * 0.9 + NEAR],
+        [/The battery supplies (\d+)% of what you bought at the highest rate\./, (percent) => about(Number(percent), (add(dear, 'delivered') / add(dear, 'bought')) * 100, percent === '99' ? 1 : 0.51) && dear.filter(isIn).length > dear.length * 0.9],
+        [/The battery supplies less than 1% of what you bought at the highest rate\./, () => add(dear, 'delivered') < add(dear, 'bought') * 0.01],
+        [/The battery supplies (?:(\d+)|less than 1)% of what you bought (?:between .+? and .+?|at any time of day)\./, (percent) => {
+          const [given, wanted] = ['delivered', 'bought'].map((field) => add(inside.filter(isIn), field));
+          return (add(dear, 'delivered') < 1.001 || dear.length === 0) && (percent === undefined ? given < wanted * 0.01 : about(Number(percent), (given / wanted) * 100, percent === '99' ? 1 : 0.51));
+        }],
+        [/Some purple stays\./, () => power('with', 1) > 0],
+        [/The battery is empty while ([\d,]+) kWh is still bought( at the highest rate)?, mostly (?:between .+? and .+?|at any time of day)(?:, .+?)?\./, (kWh, isAtHighest) => {
+          const short = (isAtHighest ? dear : inside).filter(isShort).map((one) => ({ ...one, left: one.bought - one.delivered }));
+          return (isAtHighest !== undefined || add(dear, 'bought') < 1.001) && about(amountOf(kWh), add(short, 'left'), 0.6) && share(short, 'left') > 0.49 && delivered > 0.99;
+        }]
+      ], note);
+      const [hoursText, monthsText] = [where.slice(0, where.lastIndexOf(', ')), where.slice(where.lastIndexOf(', ') + 2)];
+      const columns = Array.from({ length: view.length }, (_, i) => i).filter((i) => Array.from({ length: 24 }, (_, hour) => hour).some((hour) => has(i, hour)));
+      if (view.length < 13) assert.equal(monthsText === 'in every month shown', columns.length === view.length, `${note}: ${where}`);
+      if (hoursText.startsWith('the hours of')) continue;
+      const ranges = hoursText === 'the whole day' ? [() => true] : plain(hoursText).split(/ and |, /).map((range) => inHours(...range.split(' to ')));
+      for (const i of columns) for (let hour = 0; hour < 24; hour++) assert.equal(has(i, hour), ranges.some((range) => range(hour)), `${note}: ${where}, month ${i}, hour ${hour}`);
+    }
+  }
+}
+
+// The bars of the weeks and the months: every cost and every word about them.
+function checkCosts({ details, each, plan }, note) {
+  const { picture, days } = details;
+  const months = monthsOf(details);
+  const { weeks, before, after } = weeksOf(details);
+  const costOf = ({ start, length }) => {
+    const [first, last] = [days.first + start, days.first + start + length];
+    const inside = each.filter(({ day }) => day >= first && day < last);
+    return { without: total(inside.map((one) => one.bought * one.rate - one.sent * plan.exportRate)), with: total(inside.map((one) => one.boughtWith * one.rate - one.sentWith * plan.exportRate)) };
+  };
+  for (const [bars, unit] of [[weeks, 'week'], [months, 'month']]) {
+    const costs = bars.map(costOf);
+    bars.forEach((bar, i) => {
+      const { without, with: withIt } = costs[i];
+      assert.ok(about(bar.without.cost, without, 1e-6) && about(bar.with.cost, withIt, 1e-6), `${note}: ${unit} ${i}`);
+      const said = costWords(bar, '$');
+      const value = (text) => amountOf(text) * (text.endsWith('credit') ? -1 : 1);
+      assert.ok(about(value(said.now), withIt, 0.0051) && about(value(said.was), without, 0.0051) && about(amountOf(said.saved), Math.abs(without - withIt), 0.0101), note);
+      assert.ok(about(value(said.was) - value(said.now), amountOf(said.saved) * (said.isMore ? -1 : 1), 1e-6), `${note}: the amounts add up`);
+      const parts = barParts(without, withIt);
+      assert.ok(about(total(parts.filter(({ look: one }) => one === 'saved' || one === 'added').map(({ from, to }) => from - to)), without - withIt, 1e-9), note);
+    });
+    const shown = costs.filter((_, i) => bars[i].isKnown);
+    check(describeBars(bars, unit).text, [
+      [/(Above the line, the|The) full bar is what your power cost in a (?:week|month), less any solar credit\./, (start) => (start === 'The') === shown.every(({ without, with: withIt }) => Math.min(without, withIt) >= -0.0051)],
+      [/Green is the part the battery saves you\./, () => shown.some(({ without, with: withIt }) => withIt < without)],
+      [/Orange is what the battery adds to the cost, in a (?:week|month) when it costs you more than it saves\./, () => shown.some(({ without, with: withIt }) => withIt > without)],
+      [/Below the line is credit, where your solar earned more than your power cost\./, () => shown.some(({ without, with: withIt }) => Math.min(without, withIt) < 0)]
+    ], note);
+  }
+  const inPicture = each.filter(({ day }) => day >= picture.first && day < picture.first + picture.count);
+  assert.ok(about(total(months.map(({ saved }) => saved)), total(inPicture.map((one) => (one.bought - one.boughtWith) * one.rate - (one.sent - one.sentWith) * plan.exportRate)), 1e-6), note);
+  assert.equal(before + total(weeks.map(({ length }) => length)) + (after ? 1 : 0), picture.count, note);
+  assert.equal(total(weekViews(weeks, months, viewsOf(months.length)).map(({ length }) => length)), weeks.length, note);
+  const { most, least } = compareWeeks(weeks);
+  for (const { saved, missing, length } of weeks) if (missing === 0 && length === 7) assert.ok(saved <= weeks[most].saved && saved >= weeks[least].saved, note);
 }
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
 
 function checkWeek({ details: { days }, each, coverage, strategy, plan, efficiency, zone, step }, start, note) {
   const week = daysTogether(days, start);
-  const said = describeWeek(week, '$');
+  const story = weekStory(week);
   const first = days.first + start;
   const inside = each.filter(({ day }) => day >= first && day < first + week.length);
-  if (inside.length === 0) return assert.equal(said.amount, 'No readings', note);
-  if (said.amount === 'No readings') return assert.ok(inside.length * step <= 60, note);
+  if (story === null) return assert.ok(inside.length * step <= 60, note);
   const at = each.indexOf(inside[0]);
   const gained = inside.at(-1).held - (each[at - 1]?.held ?? 0);
   const [bought, boughtWith, sent, sentWith, solar, grid, delivered] = ['bought', 'boughtWith', 'sent', 'sentWith', 'solar', 'grid', 'delivered'].map((field) => add(inside, field));
   const saved = inside.reduce((sum, one) => sum + (one.bought - one.boughtWith) * one.rate - (one.sent - one.sentWith) * plan.exportRate, 0);
-  assert.ok(about(amountOf(said.amount), Math.abs(saved), 0.0051), `${note}: ${said.amount} is not ${saved}`);
-  if (said.about.startsWith('more than')) assert.ok(saved < 0, note);
-  else assert.ok(saved > -0.0051, note);
   const wanted = (timeZone(zone).fromLocal((first + week.length) * DAY)[0] - timeZone(zone).fromLocal(first * DAY)[0]) / step;
   const isWhole = inside.length >= wanted - (coverage.start > timeZone(zone).fromLocal(first * DAY)[0] || coverage.end < timeZone(zone).fromLocal((first + week.length) * DAY)[0] ? 120 / step : 0);
-  assert.equal(said.about.includes('in the readings there are'), !isWhole, note);
   const filled = new Set(inside.filter(({ fills }) => fills).map(({ day }) => day)).size;
-  check(said.story, [
-    [/Some readings are missing, so this is not the whole amount\./, () => !isWhole],
+  assert.equal(story.startsWith('Some readings are missing'), !isWhole, note);
+  check(story, [
+    [/Some readings are missing, so these are not the whole amounts\./, () => !isWhole],
     [/There was no spare solar to store\./, () => sent < 0.05 && grid < 0.05],
     [/The battery took in almost nothing\./, () => solar + grid < 0.05 + NEAR],
     [/What the battery gave back was worth less than what went into it\./, () => saved < 0 && delivered < (solar + grid) + Math.max(-gained, 0) * efficiency + NEAR],
@@ -574,7 +651,7 @@ function checkMonthTable({ details, readings, zone, coverage, step }, note) {
   const { toLocal, fromLocal } = timeZone(zone);
   const counts = new Map();
   for (const start of readings.start) { const { year, month } = labelParts(toLocal(start)); const key = `${MONTHS[month - 1]} ${year}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
-  for (const [name] of monthRows(details)) {
+  for (const [name] of monthRows(monthsOf(details))) {
     const [, key, , mark] = name.match(/^(\w+ \d+)( \((.+)\))?$/);
     const [word, year] = key.split(' ');
     const month = MONTHS.indexOf(word) + 1;
@@ -589,7 +666,8 @@ test('what is said beside the charts is true of any home', () => {
     const home = look(inventHome(seed));
     const { details: { days }, seasons } = home;
     const note = `home ${seed}`;
-    checkPeriod(home, note);
+    checkChanges(home, note);
+    checkCosts(home, note);
     checkBill(home, note);
     if (home.result && rankQuotes(home.result)[0].verdict.kind !== 'cannot-say') for (let set = 1; set <= 5; set++) checkVerdicts(home, randomFrom(seed * 7919 + set), `${note}, quotes ${set}`);
     checkMonthTable(home, note);

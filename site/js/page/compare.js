@@ -5,12 +5,11 @@ import { otherPrices, savingsCard } from './answer-top.js';
 import { el, jumpTo, svg, unbroken } from './dom.js';
 import { px, rect } from './draw.js';
 import { money, warranty } from './format.js';
-import { button, disclosure, section, table } from './forms.js';
+import { button, choice, disclosure, section, sectionHead, table } from './forms.js';
 import { answerAt, triedPrice } from './price-range.js';
 import { nameInText } from './quote-entry.js';
 import { describeQuoteLines, drawQuotes, letterOf, quoteLinesLabel, quotesByYear } from './quotes-chart.js';
 import { balanceText, changeText, describeBigger, describeCard, KIND_NAMES, NOT_ADVICE, paybackShort } from './verdict-words.js';
-import { choice, sectionHead } from './whole-period.js';
 
 const TALL = 130; // px, the inside of the largest battery
 

@@ -166,9 +166,24 @@ Days, and the times within them, are on the home's own clock (section 1). An int
 - A battery **fills up** on a day if charging makes it full on that day. One that is full all day does not.
 - With more days than fit on the screen, neighbouring days are averaged. Missing readings are not counted in the average.
 
-What the battery **saved in some days** is the interval cost of those days without the battery minus the cost with it, from the readings, the rates and the state of the battery at the time. The supply charge is the same in both. Nothing is taken off for wear and nothing is filled in, so all the days add up to the saving over the period itself. The annual saving weighs the same amounts by month, as above, so the two can differ a little even for a file of one whole year.
+**12 calendar months are shown at a time**, the latest first. One month left over joins the earliest 12, so that a year from the middle of a month is one view of 13 calendar months.
 
-The **week it saves most** and the **week it saves least** are the seven days in a row with the highest and the lowest amount. Only days with all their readings count, except for up to two hours where the file starts or ends. If there are no seven such days in a row, no week is picked.
+- A block of the **typical days** is one hour of one calendar month. Its colour is for the average power bought minus the average power sent over the minutes with readings, purple above zero and yellow below. In **every day**, a cell has the colour of the larger of the two.
+- The strongest colour is the same for all views, and without and with the battery. It is the power that all but 1 in 200 cells are at or below, or all but 1 in 50 blocks.
+- A month is marked as part missing if any reading in it is missing, and as part if some of it is outside the file.
+
+**What the battery changes** is worked out for the months on show. Each of these is left out if it comes to less than 1 kWh.
+
+- Spare solar stored, and power taken from the grid to fill the battery, at the lowest rate. The hours outlined are the fewest in a row, past midnight if need be, with at least 80% of it, in the months with at least 5% of what the busiest month has.
+- What the battery supplies, as a share of what the home would have bought: at the highest rate of the month if the home buys and the battery supplies at least 1 kWh then, or else in the fewest hours in a row with at least 80% of what it supplies.
+- What is still bought while the battery is empty: only at the highest rate if the home buys at least 1 kWh then, and at any rate if not. It is left out if it is less than 3% of what the home would have bought at those times. The months outlined are those with at least a third of what the highest month has.
+- A colour is said to fade, appear, get stronger or stay only if it does so in the blocks outlined.
+
+**What the battery saved in some days** is the interval cost of those days without the battery minus the cost with it, from the readings, the rates and the state of the battery at the time. The cost is that of the power bought less the solar credit, and can be below zero. The supply charge is left out, as it is the same in both. Nothing is taken off for wear and nothing is filled in, so all the days add up to the saving over the period itself. The annual saving weighs the same amounts by month, as above, so the two can differ even for a file of one whole year.
+
+**Weeks** are seven days, counted back from the last day that is in the file for all but two hours or less. Days left over at the start are in no week, and only the months of the whole file have them. A week goes with the 12 months that have its last day. A file with less than seven days has one shorter week.
+
+The **week it saves most** and the **week it saves least** are the ones of these weeks with the highest and the lowest amount. Only weeks with all their readings count, except for up to two hours where the file starts or ends. If there are none, no week is picked.
 
 ### The size of a battery
 

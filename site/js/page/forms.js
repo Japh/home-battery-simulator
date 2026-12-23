@@ -73,6 +73,25 @@ export function tickField({ id, label, checked, error, change }) {
 export const button = (text, click, { kind = '', id = null, ...rest } = {}) =>
   el('button', { type: 'button', class: `button ${kind}`.trim(), id, click, ...rest }, el('span', null, unbroken(text)));
 
+// A choice between a few buttons, as [value, name]. Only one is pressed, or none.
+export const choice = (label, options, value, change) => el('div', { class: 'choice', role: 'group', 'aria-label': label },
+  options.map(([one, name]) => el('button', { type: 'button', 'aria-pressed': String(one === value), click: () => change(one) }, name)));
+
+// Goes through views in time, of which `at` counts back from the latest, 0. `name` is what is on show. At either end the arrow stays,
+// so that it keeps the focus, but does nothing. With one view there is only its name.
+export function pager({ label, name, at, count, change }) {
+  const arrow = (words, sign, to) => {
+    const isEnd = to < 0 || to >= count;
+    return el('button', { type: 'button', 'aria-label': words, 'aria-disabled': isEnd ? 'true' : null, click: () => !isEnd && change(to) }, el('span', { 'aria-hidden': 'true' }, sign));
+  };
+  return el('div', { class: 'pager', role: 'group', 'aria-label': label },
+    count > 1 && arrow('Earlier', '‹', at + 1), el('span', { role: 'status' }, name), count > 1 && arrow('Later', '›', at - 1));
+}
+
+// The top of a part of an answer: its heading, what it is about, and controls beside them.
+export const sectionHead = ({ title, id, about }, ...beside) => el('div', { class: 'head' },
+  el('div', null, el('h2', { id: `${id}-title`, tabindex: '-1' }, title), about), beside);
+
 export const disclosure = (id, summary, ...children) => el('details', { id }, el('summary', null, summary), el('div', { class: 'inside' }, children));
 
 // Label and value rows.

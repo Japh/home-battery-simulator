@@ -38,10 +38,10 @@ export function newState(browserZone) {
 
 // What the person is looking at in the answer, and on the plan the month shown, the rate to paint with, the hour with the
 // focus and what was in the way of painting.
-// `price` is one being tried, as { key, value }, and `week` the one to look at closely, as { key, start }. Each key says what
-// they belong to. `season` is 'year' or an id of seasons.js, and gives way to `month`.
+// `price` is one being tried, as { key, value }. `year` and `weeks` are what the two charts of the whole file show, described in
+// year-section.js and weeks-section.js. The key of each says what it belongs to. `season` is 'year' or an id of seasons.js, and gives way to `month`.
 const newView = () => ({
-  quoteId: null, price: null, picture: 'with', week: null, season: 'year', month: null, days: null, hour: null,
+  quoteId: null, price: null, year: null, weeks: null, season: 'year', month: null, days: null, hour: null,
   stripMonth: null, brush: null, cell: null, stuck: null
 });
 

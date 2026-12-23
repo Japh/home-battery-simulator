@@ -1,25 +1,26 @@
 // One battery over the whole period, for the charts of an answer. docs/METHOD.md, section 7.
 
 import { runBattery } from './battery.js';
-import { createSchedule, findZone } from './plan.js';
+import { createSchedule, findZone, STATUSES } from './plan.js';
 import { annualTotal, dayTable, DAYS_IN_YEAR, readCalendar } from './results.js';
-import { DAY } from './time.js';
+import { DAY, labelParts } from './time.js';
 
 const WEEK = 7;
 // A file's days may be on another clock than the home's, so its first and last day can lack an hour or two.
 export const EDGE = 120; // minutes
-const FULL = 1e-6; // kWh; a battery this close to full is full
+const FULL = 1e-6; // kWh; a battery this close to full is full, and to empty is empty
 
 // Why a cell of the picture has no value.
 export const [KNOWN, NO_READINGS, OUTSIDE, SKIPPED] = [0, 1, 2, 3];
 
-// Everything the charts of one battery need: { picture, days, typical, parts }.
+// Everything the charts of one battery need: { picture, months, days, typical, parts }.
 export function examineBattery({ readings, coverage, plan, zone, battery, strategy, efficiency }) {
   const schedule = createSchedule(plan, zone);
   const flows = runBattery(readings, schedule, battery, strategy, efficiency);
   const series = { import: readings.import, export: readings.export, ...only(flows, ['delivered', 'gridCharge', 'solarCharge']) };
+  const { dear, dearSupplied, dearMinutes, empty, dearEmpty, ...picture } = drawnDays(readings, { ...series, ...closely(readings, flows, schedule, efficiency) }, coverage, zone);
   return {
-    picture: drawnDays(readings, series, coverage, zone),
+    picture, months: monthHours(picture, { dear, dearSupplied, dearMinutes, empty, dearEmpty }),
     days: eachDay(readings, coverage, zone, { schedule, flows, capacity: battery.capacity, efficiency }),
     typical: dayTable(readings, series, zone, plan.clock),
     parts: billParts(readings, flows, schedule, zone)
@@ -27,6 +28,46 @@ export function examineBattery({ readings, coverage, plan, zone, battery, strate
 }
 
 const only = (from, names) => Object.fromEntries(names.map((name) => [name, from[name]]));
+
+// What happens at the highest rate of the month (`dear`) and while the battery is empty, for each reading: kWh the home would buy
+// at that rate, how much of it the battery supplies, and its minutes; and kWh that is still bought though the battery is empty,
+// at any rate and at the highest.
+function closely(readings, flows, schedule, efficiency) {
+  const { status } = schedule.forReadings(readings);
+  const highest = STATUSES.indexOf('highest');
+  const only = (values) => values.map((value, i) => (status[i] === highest ? value : 0));
+  let stored = 0;
+  const empty = Float64Array.from(readings.import, (bought, i) => {
+    stored = Math.max(stored + flows.solarCharge[i] + flows.gridCharge[i] - flows.delivered[i] / efficiency, 0);
+    return stored < FULL ? Math.max(bought - flows.delivered[i], 0) : 0;
+  });
+  return { dear: only(readings.import), dearSupplied: only(flows.delivered), dearMinutes: only(Float64Array.from(readings.minutes)), empty, dearEmpty: only(empty) };
+}
+
+// The hours of the day of every calendar month of the picture: { list, known, isMissing, import, ... }. `list` has { year, month,
+// from, length }, with the days of the picture that are in it. The others have a value for each hour, at (index * 24 + hour): kWh
+// in each series, the minutes with readings, and whether some of the period has none then.
+function monthHours(picture, more) {
+  const { first, count, slots, minutes, why } = picture;
+  const list = [];
+  for (let day = 0; day < count; day++) {
+    const { year, month } = labelParts((first + day) * DAY);
+    if (list.at(-1)?.month === month && list.at(-1).year === year) list.at(-1).length++;
+    else list.push({ year, month, from: day, length: 1 });
+  }
+  const series = { ...only(picture, ['import', 'export', 'delivered', 'gridCharge', 'solarCharge']), ...more };
+  const hours = () => new Float64Array(list.length * 24);
+  const found = { list, known: hours(), isMissing: new Uint8Array(list.length * 24), ...Object.fromEntries(Object.keys(series).map((name) => [name, hours()])) };
+  list.forEach(({ from, length }, index) => {
+    for (let cell = from * slots; cell < (from + length) * slots; cell++) {
+      const at = index * 24 + Math.floor(((cell % slots) * 24) / slots);
+      found.known[at] += minutes[cell];
+      if (why[cell] === NO_READINGS) found.isMissing[at] = 1;
+      for (const [name, values] of Object.entries(series)) found[name][at] += values[cell];
+    }
+  });
+  return found;
+}
 
 // The days on the home's own calendar that have any of the period in them, as day numbers since 1970-01-01.
 function daysOf({ start, end }, { toLocal }) {
@@ -122,18 +163,20 @@ function mostInAnHour(picture) {
   return { up, down };
 }
 
-// The totals of every local day: kWh bought and sent and the cost of that energy, without and with the battery; the
+// The totals of every local day: kWh bought and sent, kWh bought at the highest rate of the month (`dear`) and the cost of the
+// energy, without and with the battery; the
 // minutes `known`, those of the period `missing` from it, and those before the period starts or after it ends (`outside`);
 // whether the battery became full in it (`full`), and what it held at the end (`stored`). The cost leaves out the supply
 // charge, which a battery does not change.
 function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, efficiency }) {
   const zone = findZone(zoneName);
-  const { rate } = schedule.forReadings(readings);
+  const { rate, status } = schedule.forReadings(readings);
+  const highest = STATUSES.indexOf('highest');
   const { first, count } = daysOf(coverage, zone);
   const list = () => new Float64Array(count);
   const days = {
     first, count, known: list(), missing: list(), outside: list(), stored: list(), full: new Uint8Array(count), gridCharge: list(),
-    without: { import: list(), export: list(), cost: list() }, with: { import: list(), export: list(), cost: list() }
+    without: { import: list(), export: list(), dear: list(), cost: list() }, with: { import: list(), export: list(), dear: list(), cost: list() }
   };
   for (let day = 0; day < count; day++) {
     const [start, end] = [dayStart(zone, first + day), dayStart(zone, first + day + 1)];
@@ -165,6 +208,7 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
       for (const [totals, from] of [[days.without, readings], [days.with, flows]]) {
         totals.import[day] += from.import[i] * share;
         totals.export[day] += from.export[i] * share;
+        if (status[i] === highest) totals.dear[day] += from.import[i] * share;
         totals.cost[day] += (from.import[i] * rate[i] - from.export[i] * schedule.exportRate) * share;
       }
       at += part;
@@ -187,27 +231,13 @@ export function daysTogether(days, start, length = WEEK) {
   };
   let outside = 0;
   for (let day = start; day < last; day++) if (days.outside[day] > EDGE) outside += days.outside[day];
-  const flowsOf = (side) => ({ import: total(side.import), export: total(side.export) });
+  const flowsOf = (side) => ({ import: total(side.import), export: total(side.export), dear: total(side.dear), cost: total(side.cost) });
+  const [without, withIt] = [flowsOf(days.without), flowsOf(days.with)];
   return {
-    start, length: last - start, without: flowsOf(days.without), with: flowsOf(days.with), gridCharge: total(days.gridCharge), fullDays: total(days.full),
+    start, length: last - start, without, with: withIt, gridCharge: total(days.gridCharge), fullDays: total(days.full),
     known: total(days.known), missing: total(days.missing) + outside, gained: days.stored[last - 1] - (days.stored[start - 1] ?? 0),
-    saved: total(days.without.cost) - total(days.with.cost)
+    saved: without.cost - withIt.cost
   };
-}
-
-// The first day of the seven in a row in which the battery saves the most, and the least: { most, least }. Only days with
-// all their readings count. Either is null if there are no seven such days.
-export function compareWeeks(days, length = WEEK) {
-  let [most, least] = [null, null];
-  let run = 0; // whole days in a row
-  for (let day = 0; day < days.count; day++) {
-    run = days.missing[day] === 0 && days.outside[day] <= EDGE ? run + 1 : 0;
-    if (run < length) continue;
-    const { start, saved } = daysTogether(days, day - length + 1, length);
-    if (most === null || saved > most.saved) most = { start, saved };
-    if (least === null || saved < least.saved) least = { start, saved };
-  }
-  return { most, least };
 }
 
 // The parts of the annual bill, without and with the battery, as { kind, name, rate, without, with }. `kind` is 'rate' for

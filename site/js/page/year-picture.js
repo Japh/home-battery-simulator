@@ -6,11 +6,13 @@
 
 import { cellFlows, KNOWN, NO_READINGS, OUTSIDE } from '../detail.js';
 import { DAY, labelParts, toLabel } from '../time.js';
+import { gaps as striped } from './chart-parts.js';
 import { el, svg } from './dom.js';
 import { colours, frame, px, rect, text, textScale, textWidth } from './draw.js';
 import { clockTime, shortMonth } from './format.js';
 
 const LEFT = 52;
+const TOP = 8;
 
 // The marks along the bottom of a chart that covers `count` days from day number `first`: { at, name, strong }, with `at` in
 // px. Months, or only years if those would not fit. The first mark is for the month that the period starts in.
@@ -167,44 +169,89 @@ function drawGaps(gaps, count, box) {
   });
 }
 
-// Draws it into an element of class "chart year-picture". `side` is 'without' or 'with' the battery. With a `wipe` from 0 to 1,
-// that share of the width, from the left, is drawn with the battery and the rest without. `gaps` are to be labelled, as in placeGaps().
-export function drawYearPicture(node, width, picture, { side = 'without', wipe = null, gaps = [] } = {}) {
-  const [top, tall] = [8, width < 480 ? 300 : 400];
-  const box = { x: LEFT, y: top, width: width - LEFT, height: tall };
-  const [y, height] = [(minute) => top + (minute / DAY) * tall, top + tall + 26];
-  const labels = drawGaps(gaps, picture.count, box);
-  frame(node, width, height,
-    [0, 6, 12, 18, 24].map((hour) => text(LEFT - 8, y(hour * 60) + 5, 'end', clockTime(hour * 60))),
-    dateMarks(picture.first, picture.count, box.width).map(({ at, name, strong }) => text(LEFT + at, height - 4, 'start', name, strong ? 'strong' : null)), labels);
+const names = (tall) => [0, 6, 12, 18, 24].map((hour) => text(LEFT - 8, TOP + (hour / 24) * tall + 5, 'end', clockTime(hour * 60)));
+
+// A line around some blocks with a number in the corner. `has(column, hour)` tells which they are, and `edges` has where each column
+// starts, and the last one ends, in px.
+function outline({ has, number }, edges, tall) {
+  const [x, y] = [(column) => px(edges[column]), (hour) => px(TOP + (hour / 24) * tall)];
+  const isIn = (column, hour) => column >= 0 && column < edges.length - 1 && hour >= 0 && hour < 24 && has(column, hour);
+  let d = '';
+  let corner = null;
+  for (let column = 0; column < edges.length - 1; column++) {
+    for (let hour = 0; hour < 24; hour++) {
+      if (!isIn(column, hour)) continue;
+      corner ??= [edges[column], TOP + (hour / 24) * tall];
+      if (!isIn(column - 1, hour)) d += `M${x(column)} ${y(hour)}V${y(hour + 1)}`;
+      if (!isIn(column + 1, hour)) d += `M${x(column + 1)} ${y(hour)}V${y(hour + 1)}`;
+      if (!isIn(column, hour - 1)) d += `M${x(column)} ${y(hour)}H${x(column + 1)}`;
+      if (!isIn(column, hour + 1)) d += `M${x(column)} ${y(hour + 1)}H${x(column + 1)}`;
+    }
+  }
+  if (!corner) return null;
+  const [left, top] = corner;
+  return [svg('path', { d, class: 'outline-edge' }), svg('path', { d, class: 'outline' }), rect(left, top, 24, 24, 'outline-corner'), text(left + 12, top + 17, 'middle', String(number), 'outline-number')];
+}
+
+// Draws it into an element of class "chart year-picture". `side` is 'without' or 'with' the battery. `gaps` are to be labelled, as in
+// placeGaps(). `around` is what to outline, as { has, number, starts }, with the first day of each of its columns in `starts`.
+export function drawYearPicture(node, width, picture, { side = 'without', gaps = [], tall = width < 480 ? 300 : 400, around = null } = {}) {
+  const box = { x: LEFT, y: TOP, width: width - LEFT, height: tall };
+  const height = TOP + tall + 26;
+  const edges = around && [...around.starts, picture.count].map((day) => LEFT + (day / picture.count) * box.width);
+  frame(node, width, height, names(tall),
+    dateMarks(picture.first, picture.count, box.width).map(({ at, name, strong }) => text(LEFT + at, height - 4, 'start', name, strong ? 'strong' : null)),
+    drawGaps(gaps, picture.count, box), around && outline(around, edges, tall));
   const sharp = textScale() * Math.max(window.devicePixelRatio || 1, node.closest('.on-paper') ? 2 : 1);
   const canvas = el('canvas', { width: px(Math.round(width * sharp)), height: px(Math.round(height * sharp)), 'aria-hidden': 'true' });
   const context = canvas.getContext('2d');
   context.scale(canvas.width / width, canvas.height / height);
   context.imageSmoothingEnabled = false;
-  const show = (one) => {
-    const painted = paint(node, picture, one, box.width * sharp);
-    context.drawImage(painted.small, box.x, box.y, box.width, box.height);
-    stripe(context, node, painted, picture.slots, box);
-  };
-  if (wipe === null) show(side);
-  else {
-    show('without');
-    context.save();
-    context.beginPath();
-    context.rect(box.x, box.y, box.width * wipe, box.height);
-    context.clip();
-    context.clearRect(box.x, box.y, box.width, box.height);
-    show('with');
-    context.restore();
-  }
+  const painted = paint(node, picture, side, box.width * sharp);
+  context.drawImage(painted.small, box.x, box.y, box.width, box.height);
+  stripe(context, node, painted, picture.slots, box);
   node.prepend(canvas);
-  if (wipe !== null && wipe > 0 && wipe < 1) node.querySelector('svg').append(svg('path', { d: `M${px(box.x + box.width * wipe)} ${top}v${tall}`, class: 'base' }));
 }
 
 // The element with the picture. `label` is its text name.
 export const yearPicture = ({ picture, label, ...options }) =>
   el('div', { class: 'chart year-picture', role: 'img', 'aria-label': label, draw: (node, width) => drawYearPicture(node, width, picture, options) });
+
+// Some days of a picture, with the colours of the whole of it.
+export function daysOfPicture(picture, from, count) {
+  const { first, slots, strong } = picture;
+  const part = (values) => values.subarray(from * slots, (from + count) * slots);
+  const cells = Object.fromEntries(['why', 'minutes', 'import', 'export', 'delivered', 'gridCharge', 'solarCharge'].map((name) => [name, part(picture[name])]));
+  return { first: first + from, count, slots, strong, ...cells };
+}
+
+// A block for each hour of a typical day in each month of a view. `blocks` is from gatherBlocks() in year-changes.js, `hours` what it
+// was made from, and `around` as above without `starts`.
+export function drawTypicalYear(node, width, { hours, blocks, view: { from, length }, side, around }) {
+  const tall = 24 * 16;
+  const step = (width - LEFT) / length;
+  const gap = Math.min(2, step * 0.06);
+  const high = tall / 24;
+  const [buying, sending] = [BOUGHT, SENT].map((stops) => colours(node, ...stops).map(parseColour));
+  const [mostBought, mostSent] = blocks.strong;
+  const missing = [];
+  const cells = Array.from({ length: length * 24 }, (_, i) => {
+    const [column, hour] = [Math.floor(i / 24), i % 24];
+    const at = from * 24 + i;
+    const [x, y] = [LEFT + column * step, TOP + hour * high];
+    if (hours.known[at] === 0) {
+      if (hours.isMissing[at]) missing.push([x, y]);
+      return null;
+    }
+    const net = blocks[side][at];
+    const colour = net >= 0 ? ramp(buying, net / mostBought) : ramp(sending, -net / mostSent);
+    return rect(x + gap / 2, y + gap / 4, step - gap, high - gap / 2, null, { fill: `rgb(${colour.map(Math.round).join(',')})` });
+  });
+  const named = Math.ceil(34 / step); // every so many months have room for their name
+  frame(node, width, TOP + tall + 26, names(tall), cells, missing.map(([x, y]) => striped([[x + gap / 2, step - gap]], y, high)),
+    hours.list.slice(from, from + length).map(({ month }, i) => i % named === 0 && text(LEFT + (i + (named > 1 ? 0 : 0.5)) * step, TOP + tall + 22, named > 1 ? 'start' : 'middle', shortMonth(month))),
+    around && outline(around, Array.from({ length: length + 1 }, (_, i) => LEFT + i * step), tall));
+}
 
 // Only the colours, to be stretched over an element by its style: no names beside them, and no stripes over times without
 // readings. The start uses it for the example.
