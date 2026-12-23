@@ -101,6 +101,10 @@ function strongest(picture) {
   return powers.map((list) => list.sort((a, b) => a - b)[Math.floor(list.length * SHARE)] ?? 1);
 }
 
+// The part of the kWh in a cell to count for one hour. A cell with the readings of two hours, as clocks went back, counts
+// for their average.
+export const shareOf = ({ minutes, slotMinutes }, cell) => (minutes[cell] > slotMinutes ? slotMinutes / minutes[cell] : 1);
+
 // The most kWh in any hour from the grid, `up`, and spare, `down`, so that weeks can be drawn on one scale.
 function mostInAnHour(picture) {
   const each = picture.slots / 24;
@@ -108,8 +112,9 @@ function mostInAnHour(picture) {
   for (let first = 0; first < picture.why.length; first += each) {
     let [taken, given] = [0, 0];
     for (let cell = first; cell < first + each; cell++) {
-      taken += picture.import[cell] + (picture.gridCharge?.[cell] ?? 0);
-      given += picture.export[cell];
+      const share = shareOf(picture, cell);
+      taken += (picture.import[cell] + (picture.gridCharge?.[cell] ?? 0)) * share;
+      given += picture.export[cell] * share;
     }
     up = Math.max(up, taken);
     down = Math.max(down, given);
@@ -118,15 +123,16 @@ function mostInAnHour(picture) {
 }
 
 // The totals of every local day: kWh bought and sent and the cost of that energy, without and with the battery; the
-// minutes of the period `missing` from it, and those before the period starts or after it ends (`outside`); and whether
-// the battery was full at some time. The cost leaves out the supply charge, which a battery does not change.
+// minutes `known`, those of the period `missing` from it, and those before the period starts or after it ends (`outside`);
+// whether the battery became full in it (`full`), and what it held at the end (`stored`). The cost leaves out the supply
+// charge, which a battery does not change.
 function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, efficiency }) {
   const zone = findZone(zoneName);
   const { rate } = schedule.forReadings(readings);
   const { first, count } = daysOf(coverage, zone);
   const list = () => new Float64Array(count);
   const days = {
-    first, count, missing: list(), outside: list(), full: new Uint8Array(count), gridCharge: list(),
+    first, count, known: list(), missing: list(), outside: list(), stored: list(), full: new Uint8Array(count), gridCharge: list(),
     without: { import: list(), export: list(), cost: list() }, with: { import: list(), export: list(), cost: list() }
   };
   for (let day = 0; day < count; day++) {
@@ -136,11 +142,13 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
     days.missing[day] = inside;
   }
   let stored = 0;
+  let last = 0; // the day of the last reading so far
   for (let i = 0; i < readings.start.length; i++) {
     const length = readings.minutes[i];
     const end = readings.start[i] + length;
+    const wasFull = stored > capacity - FULL;
     stored += flows.solarCharge[i] + flows.gridCharge[i];
-    const isFull = capacity > 0 && stored > capacity - FULL;
+    const fills = !wasFull && stored > capacity - FULL;
     stored -= flows.delivered[i] / efficiency;
     // An interval that runs past midnight is shared between the two days by time.
     for (let at = readings.start[i]; at < end;) {
@@ -149,8 +157,11 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
       const part = Math.min(end - at, DAY - (label % DAY));
       const share = part / length;
       days.missing[day] -= part;
+      days.known[day] += part;
       days.gridCharge[day] += flows.gridCharge[i] * share;
-      if (isFull) days.full[day] = 1;
+      if (fills && at === readings.start[i]) days.full[day] = 1;
+      for (; last < day; last++) days.stored[last + 1] = days.stored[last];
+      days.stored[day] = stored;
       for (const [totals, from] of [[days.without, readings], [days.with, flows]]) {
         totals.import[day] += from.import[i] * share;
         totals.export[day] += from.export[i] * share;
@@ -159,12 +170,14 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
       at += part;
     }
   }
+  for (; last + 1 < count; last++) days.stored[last + 1] = days.stored[last];
   return days;
 }
 
 // The totals of some days in a row, and what the battery saved in them: the difference in the cost of energy, from the
 // readings and rates of those days. Nothing is taken off for wear, and nothing is made up for missing readings. `missing`
-// counts the minutes outside the period too, unless they are only the hour or two of another clock.
+// counts the minutes outside the period too, unless they are only the hour or two of another clock. `gained` is how much
+// more the battery holds at the end of them than at the start.
 export function daysTogether(days, start, length = WEEK) {
   const last = Math.min(start + length, days.count);
   const total = (list) => {
@@ -177,7 +190,8 @@ export function daysTogether(days, start, length = WEEK) {
   const flowsOf = (side) => ({ import: total(side.import), export: total(side.export) });
   return {
     start, length: last - start, without: flowsOf(days.without), with: flowsOf(days.with), gridCharge: total(days.gridCharge), fullDays: total(days.full),
-    missing: total(days.missing) + outside, saved: total(days.without.cost) - total(days.with.cost)
+    missing: total(days.missing) + outside, gained: days.stored[last - 1] - (days.stored[start - 1] ?? 0),
+    saved: total(days.without.cost) - total(days.with.cost)
   };
 }
 

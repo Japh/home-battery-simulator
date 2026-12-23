@@ -20,20 +20,22 @@ export function hourly({ slotMinutes, ...lists }) {
   return Object.fromEntries(Object.entries(lists).map(([name, slots]) => [name, join(slots)]));
 }
 
+// The start of each kind of day in the chosen months, on the plan's own clock.
+const midnightsOf = (months, days) => (months === null ? MONTHS.map((_, m) => m + 1) : [months].flat()).flatMap((month) => DAY_CHOICES[days].map((weekday) => {
+  const eighth = toLabel(2023, month, 8); // a whole week with no part carried over from the month before
+  return eighth + ((weekday - new Date(eighth * 60000).getUTCDay() + 7) % 7) * 1440;
+}));
+
 // The rates of the chosen months and days as { from, to, rate, step }, or null if they are not all alike.
 // `months` is one from 1 to 12, a list of them, or null for the whole year.
 export function ratesThroughDay(plan, months, days) {
   const schedule = createSchedule(plan, 'UTC'); // so that instants are the plan's own clock times
   const edges = [...new Set([0, ...plan.periods.flatMap(({ from, to }) => [from, to % 1440])])].sort((a, b) => a - b);
   let same = null;
-  for (const one of months === null ? MONTHS.map((_, m) => m + 1) : [months].flat()) {
-    for (const weekday of DAY_CHOICES[days]) {
-      const eighth = toLabel(2023, one, 8); // a whole week with no part carried over from the month before
-      const midnight = eighth + ((weekday - new Date(eighth * 60000).getUTCDay() + 7) % 7) * 1440;
-      const rates = edges.map((minute) => schedule.rateAt(midnight + minute));
-      if (same && rates.some((rate, i) => rate !== same[i])) return null;
-      same = rates;
-    }
+  for (const midnight of midnightsOf(months, days)) {
+    const rates = edges.map((minute) => schedule.rateAt(midnight + minute));
+    if (same && rates.some((rate, i) => rate !== same[i])) return null;
+    same = rates;
   }
   const prices = [...new Set([plan.baseRate, ...plan.periods.map(({ rate }) => rate)])].sort((a, b) => a - b);
   const parts = [];
@@ -53,12 +55,25 @@ export function startingDays(plan) {
   return ratesThroughDay(plan, null, 'all') === null && ratesThroughDay(plan, null, 'weekdays') !== null ? 'weekdays' : 'all';
 }
 
-// What to call the highest rate, and the hours it applies in: { rate, hours }.
-export function peakName({ baseRate, periods }) {
-  const highest = Math.max(baseRate, ...periods.map(({ rate }) => rate));
-  const names = [...new Set(periods.filter(({ rate }) => rate === highest).map(({ name }) => name))];
-  const isKnown = baseRate < highest && names.length === 1;
-  return { rate: isKnown ? names[0] : 'Highest rate', hours: isKnown && /peak/i.test(names[0]) && !/off|non/i.test(names[0]) ? 'Peak hours' : 'Highest rate' };
+// What to call hours at the highest rate, from the names of the rates that apply in them: { rate, hours }. Hours with
+// several names, or with none (null), have no name of their own.
+export function nameHours(names) {
+  const [name] = names;
+  if (names.size !== 1 || name === null) return { rate: 'Highest rate', hours: 'Highest rate' };
+  return { rate: name, hours: /\bpeak\b/i.test(name) && !/\b(off|non)\b/i.test(name) ? 'Peak hours' : 'Highest rate' };
+}
+
+// The hours of a typical day at the highest of its rates: { bands, rate, name }, with [from, to] minutes in `bands`. There
+// are none if the days are not alike, or all have one rate.
+export function highestHours(plan, months, days) {
+  const rates = ratesThroughDay(plan, months, days) ?? [];
+  const rate = Math.max(0, ...rates.map((part) => part.rate));
+  const parts = rates.some((part) => part.rate !== rate) ? rates.filter((part) => part.rate === rate) : [];
+  const schedule = createSchedule(plan, 'UTC');
+  const starts = plan.periods.flatMap(({ from, to }) => [from, to % 1440]);
+  const names = new Set(midnightsOf(months, days).flatMap((midnight) => parts.flatMap(({ from, to }) =>
+    [from, ...starts.filter((minute) => minute > from && minute < to)].map((minute) => schedule.nameAt(midnight + minute)))));
+  return { bands: parts.map(({ from, to }) => [from, to]), rate, name: nameHours(names).rate };
 }
 
 // { month, without, withBattery, saved, estimated } for each calendar month.

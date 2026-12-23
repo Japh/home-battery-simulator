@@ -56,10 +56,11 @@ function comparison(app, { quotes, words }, symbol, chosen) {
       el('h3', null, 'What a bigger battery adds'), el('p', null, 'From the smallest usable capacity to the largest. Savings are for the first year.'),
       bullets(bigger.steps), bigger.leftOut.map((text) => el('p', { class: 'small muted' }, unbroken(text)))
     ],
-    selectField({
+    el('div', { class: 'screen-only' }, selectField({
       id: 'details-for', label: 'Show details for', value: chosen.id, options: quotes.map(({ id, name }) => [id, name]),
       change: (quoteId) => app.look({ quoteId })
-    }));
+    })),
+    el('p', { class: 'print-only' }, 'The details that follow are for ', el('strong', null, chosen.name), '.'));
 }
 
 function coverage(exam) {

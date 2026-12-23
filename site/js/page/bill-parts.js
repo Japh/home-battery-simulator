@@ -1,6 +1,6 @@
 // The yearly bill by part, the savings of each month and the ways to run the battery. `context` is described in report.js.
 
-import { spread, addsUp, billTitle, describeMonths, partName } from './answer-words.js';
+import { addsUp, billTitle, byMonth, describeMonths, partName } from './answer-words.js';
 import { drawMonths } from './charts.js';
 import { el } from './dom.js';
 import { frame, rect } from './draw.js';
@@ -43,14 +43,22 @@ export function billSection({ app, details: { parts }, result, figures, inputs: 
 
 // ---- Month by month
 
-export function monthsSection({ details: { typical }, result, figures, seasons, currency: { symbol }, forName }) {
+const FEW_DAYS = 7; // a month with less data says nothing
+
+// kWh on an average day of each calendar month, null for one with too little data: { spare, stored, gives }.
+export function flowsByMonth({ first, known, without, with: withIt, gridCharge }) {
+  const days = byMonth(first, known).map((minutes) => minutes / 1440);
+  const average = (list) => byMonth(first, list).map((value, m) => (days[m] < FEW_DAYS ? null : value / days[m]));
+  return {
+    spare: average(without.export), stored: average(without.export.map((value, day) => value - withIt.export[day])),
+    gives: average(without.import.map((value, day) => value + gridCharge[day] - withIt.import[day]))
+  };
+}
+
+export function monthsSection({ details: { days }, result, figures, seasons, currency: { symbol }, forName }) {
   const list = monthlySavings(result, figures);
   if (list[0].without === null) return null;
-  const spare = spread(typical, (sums, i) => sums.export[i]).months;
-  const stored = spread(typical, (sums, i) => sums.solarCharge[i]).months;
-  const known = spread({ ...typical, sums: { import: typical.minutes } }, (sums, i) => sums.import[i]).months;
-  const aDay = (months) => months.map((value, m) => (known[m] === 0 ? 0 : (value * 1440) / known[m]));
-  const { title, reason } = describeMonths(list, seasons, { spare: aDay(spare), stored: aDay(stored) });
+  const { title, reason } = describeMonths(list, seasons, flowsByMonth(days), symbol);
   // Bills below zero, or higher with the battery, cannot be stacked.
   const isStacked = list.every(({ withBattery, saved }) => withBattery >= 0 && saved >= 0);
   const [low, high] = [Math.min, Math.max].map((pick) => list.find(({ saved }) => saved === pick(...list.map((month) => month.saved))));
@@ -88,14 +96,14 @@ export function waysSection({ result, inputs: { plan }, currency: { symbol }, fo
     about: [forName(), el('p', null, `Many batteries let you choose. ${most > 0 ? 'The answer above uses the way that saves the most.' : 'None of these ways would lower your bill.'}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
   }),
     el('div', { class: 'card' }, table({
-      label: 'Ways to run the battery', head: ['Way to run it', 'Saved in the first year', 'Paid back', 'At end of warranty'], textual: [1],
+      label: 'Ways to run the battery', head: ['Way to run it', 'Saved in the first year', 'Yearly bill', 'Paid back', 'At end of warranty'], textual: [1],
       rows: order.map((way) => {
         const figures = quote.strategies[way];
         const best = way === quote.best && figures.annualSavings > 0;
         return {
           best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && el('span', { class: 'plain' }, ' (saves most)')), el('span', { class: 'about' }, describeWay(way, result.baseline))],
             el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, most, best ? 'is-supplied' : 'is-stored') }), el('strong', null, money(figures.annualSavings, symbol))),
-            paybackShort(figures), balanceText(quote, figures, symbol)]
+            money(figures.annualBill, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
         };
       })
     })),

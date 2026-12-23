@@ -313,6 +313,8 @@ tfoot > tr > * { border-bottom: 0; font-weight: 700; }
 
 /* What every chart is made of. Sizes are in px because draw.js scales the whole drawing with the text. */
 
+/* A drawing is as wide as its box was, so without this it would keep a table or a grid from getting narrower. */
+.chart { contain: inline-size; }
 .chart svg { display: block; overflow: visible; }
 .chart text { fill: var(--muted); font: 14px var(--body); font-variant-numeric: tabular-nums; }
 .chart text.strong { fill: var(--ink); font-weight: 700; }
