@@ -11,6 +11,7 @@ const SOME = 1; // kWh, or it is not worth a sentence
 const MOST = 0.8; // of the kWh are in the hours that are outlined
 const VISIBLE = 0.1; // of the strongest colour
 const FAINTER = 0.9; // a colour that fades has no more left than this
+const SEEN = 0.03; // of the strongest colour, and loses at least this much
 const STRONG = 0.98; // of the blocks are no stronger than the strongest colour
 
 const kWh = (value) => `${groupDigits(value)} kWh`;
@@ -72,7 +73,7 @@ export function describeChanges(hours, blocks, view) {
   };
   const fades = (sign, has) => {
     const [before, after] = ['without', 'with'].map((side) => look(side, sign, has));
-    return before.most >= VISIBLE && after.mean <= before.mean * FAINTER;
+    return before.most >= VISIBLE && after.mean <= before.mean * FAINTER && before.mean - after.mean >= SEEN;
   };
   const found = [];
   const add = (id, title, columns, isIn, say) => {

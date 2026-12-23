@@ -1,7 +1,7 @@
 // The sentences beside the charts of an answer. Each is only said when the figures it is about make it true.
 
 import { DAY, labelParts } from '../time.js';
-import { clockTime, dateRange, duration, groupDigits, MONTHS, money, numberWord, percent, shortMonth, shownDollars } from './format.js';
+import { clockTime, dateRange, duration, groupDigits, MONTHS, money, numberWord, shownDollars } from './format.js';
 import { busiestHours, hoursText } from './meter-entry.js';
 import { daylightSaving } from './places.js';
 import { centsText } from './plan-entry.js';

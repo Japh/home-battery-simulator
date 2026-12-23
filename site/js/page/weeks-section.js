@@ -9,8 +9,8 @@ import { DAY } from '../time.js';
 import { weekName, weekStory } from './answer-words.js';
 import { gaps } from './chart-parts.js';
 import { el, fill } from './dom.js';
-import { drawCharts, frame, line, px, rect, text, textScale } from './draw.js';
-import { dateRange, groupDigits, MONTHS, plural } from './format.js';
+import { drawCharts, frame, line, px, rect, text, textScale, textWidth } from './draw.js';
+import { dateRange, groupDigits, MONTHS, plural, shortMonth } from './format.js';
 import { button, disclosure, pager, sectionHead, table } from './forms.js';
 import { drawWeek, peakQuarters, weekHours, weekTable } from './one-week.js';
 import { barParts, compareWeeks, costWords, lastLook, moneyMarks, monthsName, monthsOf, viewsOf, weeksOf, weekViews } from './periods.js';
@@ -32,7 +32,27 @@ export function costRange(bars) {
   return { low: Math.min(0, ...costs), high: Math.max(0, ...costs) };
 }
 
-function drawBars(node, width, { bars, days, range: { low, high }, symbol, chosen }) {
+// The names under bars that are a month each, however much of it is in the file: { at, name, strong } like dateMarks().
+export function monthMarks(bars, width) {
+  const pitch = width / bars.length;
+  const manyYears = bars[0].year !== bars.at(-1).year;
+  const step = [1, 2, 3, 6, 12, 24, 60, 120].find((one) => one * pitch >= 44) ?? 240;
+  const marks = [];
+  let taken = -8;
+  bars.forEach(({ month, year }, i) => {
+    if (i > 0 && (step < 12 ? (month - 1) % step !== 0 : month !== 1 || (year * 12) % step !== 0)) return;
+    const strong = manyYears && (i === 0 || month === 1);
+    const name = !strong ? shortMonth(month) : i === 0 && month !== 1 ? `${shortMonth(month)} ${year}` : String(year);
+    const at = i * pitch;
+    const size = textWidth(name) * (strong ? 1.15 : 1);
+    if (at < taken + 8 || at + size > width + 4) return;
+    taken = at + size;
+    marks.push({ at, name, strong });
+  });
+  return marks;
+}
+
+function drawBars(node, width, { bars, days, isMonths, range: { low, high }, symbol, chosen }) {
   const pitch = (width - LEFT) / bars.length;
   const gap = Math.min(6, pitch * 0.22);
   const y = (cost) => TOP + ((high - cost) / (high - low || 1)) * TALL;
@@ -49,7 +69,7 @@ function drawBars(node, width, { bars, days, range: { low, high }, symbol, chose
     bars.map(({ isKnown, without, with: withIt }, i) => isKnown && barParts(without.cost, withIt.cost).map(({ from, to, look }) =>
       rect(x(i) + gap / 2, y(Math.max(from, to)), pitch - gap, y(Math.min(from, to)) - y(Math.max(from, to)), `${pitch - gap > 4 ? 'bar ' : ''}${LOOKS[look]}`))),
     line(LEFT, y(0), width, y(0), 'base'),
-    dateMarks(first, count, width - LEFT).map(({ at, name, strong }) => text(LEFT + at, TOP + TALL + 28, 'start', name, strong ? 'strong' : null)));
+    (isMonths ? monthMarks(bars, width - LEFT) : dateMarks(first, count, width - LEFT)).map(({ at, name, strong }) => text(LEFT + at, TOP + TALL + 28, 'start', name, strong ? 'strong' : null)));
 }
 
 const swatch = (name, words) => el('span', null, el('i', { class: `swatch ${name}` }), words);
@@ -59,11 +79,13 @@ export function describeBars(bars, unit) {
   const known = bars.filter(({ isKnown }) => isKnown);
   const looks = new Set(known.flatMap(({ without, with: withIt }) => barParts(...[without.cost, withIt.cost].map((cost) => Math.round(cost * 100))).map(({ look }) => look)));
   const isBelow = costRange(known).low < -0.005;
+  const start = `${isBelow ? 'Above the line, ' : ''}${looks.has('saved') && looks.has('added') ? 'a' : 'the'}`.replace(/^[at]/, (first) => first.toUpperCase());
   return {
     looks,
     text: [
-      `${isBelow ? 'Above the line, the' : 'The'} full bar is what your power cost in a ${unit}, less any solar credit.`, looks.has('saved') && 'Green is the part the battery saves you.',
-      looks.has('added') && `Orange is what the battery adds to the cost, in a ${unit} when it costs you more than it saves.`, isBelow && 'Below the line is credit, where your solar earned more than your power cost.'
+      looks.has('saved') && `${start} full bar${looks.has('added') ? ' with green in it' : ''} is what your power cost in a ${unit}, less any solar credit. Green is the part the battery saves you.`,
+      looks.has('added') && `${looks.has('saved') ? 'A' : start} full bar${looks.has('saved') ? ' with orange in it' : ''} is what it would cost with the battery${looks.has('saved') ? '' : `, in a ${unit}, less any solar credit`}. Orange is the part the battery adds.`,
+      !looks.has('saved') && !looks.has('added') && `${start} full bar is what your power cost in a ${unit}, less any solar credit.`, isBelow && 'Below the line is credit, where your solar earned more than your power cost.'
     ].filter(Boolean).join(' ')
   };
 }
@@ -190,13 +212,13 @@ export function weeksSection(context) {
     show(Math.floor(((event.clientX - box.left - left) / (box.width - left)) * bars.length));
   };
 
-  const chart = (some, one, props) => {
+  const chart = (some, one, props, isMonths = false) => {
     const { looks } = describeBars(some, unit);
     return [
-      el('p', { class: 'key', 'aria-hidden': 'true' }, KEYS.filter(([look]) => looks.has(look)).map(([, name, words]) => swatch(name, words)), some.some(isPart) && swatch('striped', 'Only some readings')),
+      el('p', { class: 'key', 'aria-hidden': 'true' }, KEYS.filter(([look]) => looks.has(look)).map(([look, name, words]) => swatch(name, look === 'paid' && looks.has('added') ? 'The rest of the cost' : words)), some.some(isPart) && swatch('striped', 'Only some readings')),
       el('div', {
         class: 'chart day-chart', role: 'img', 'aria-label': `The cost of power in each ${unit}, without the battery and with it. The figures are in the table below.`, ...props,
-        draw: (node, width) => drawBars(node, width, { bars: some, days, range, symbol, chosen: one() })
+        draw: (node, width) => drawBars(node, width, { bars: some, days, isMonths, range, symbol, chosen: one() })
       })
     ];
   };
@@ -204,7 +226,7 @@ export function weeksSection(context) {
   const isLatest = !isWhole && back === 0;
   const saves = sum(months, ({ saved }) => saved) > 0;
   const hasDear = bars.some(({ without }) => without.dear >= 0.5);
-  const canCompare = most !== null && Math.round(weeks[most].saved * 100) !== Math.round(weeks[least].saved * 100);
+  const canCompare = most !== null && Math.round(weeks[most].saved * 100) > 0 && Math.round(weeks[most].saved * 100) !== Math.round(weeks[least].saved * 100);
   const leftOver = [before > 0 && back === inViews.length - 1 && `the first ${before === 1 ? 'day' : plural(before, 'day')} of your file`, after && back === 0 && 'its last day, which is not whole'].filter(Boolean);
   const isMissing = weeks.some(({ missing }) => missing > 0);
   const print = weeks.slice(latest.from, latest.from + latest.length);
@@ -214,7 +236,7 @@ export function weeksSection(context) {
     sectionHead({ id: 'weeks', title: `What the battery ${saves ? 'takes off' : 'changes'} each ${unit}`, about: [forName(), el('p', { class: isLatest ? null : 'screen-only' }, describeBars(bars, unit).text)] },
       el('div', { class: 'controls' }, el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(isWhole), click: () => look({ isWhole: !isWhole, month: isWhole ? now.month : null }) }, 'Whole file'),
         pager({ label: 'Months to show', name, at: back, count: isWhole ? 1 : views.length, change: (to) => look({ week: inViews[to].from + Math.min(chosen(), inViews[to].length - 1), month: null }) }))),
-    el('div', { class: `card bars${isLatest ? '' : ' screen-only'}` }, chart(bars, chosen, { id: 'weeks-chart', pointerdown: point, pointermove: point }),
+    el('div', { class: `card bars${isLatest ? '' : ' screen-only'}` }, chart(bars, chosen, { id: 'weeks-chart', pointerdown: point, pointermove: point }, isWhole),
       bars.length > 1 && el('input', {
         id: 'week-at', type: 'range', 'aria-label': `${isWhole ? 'Month' : 'Week'} to look at`, 'aria-valuetext': said(bars[chosen()]), min: '0', max: String(bars.length - 1), step: '1', value: String(chosen()),
         input: (event) => show(Number(event.target.value))

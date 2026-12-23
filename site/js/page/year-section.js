@@ -5,7 +5,7 @@
 // the latest, the id of what is pointed out (null for nothing, undefined to start with the first) and the month to look at closely.
 
 import { createSchedule } from '../plan.js';
-import { groupDigits, MONTHS, plural, shortMonth } from './format.js';
+import { groupDigits, list, MONTHS, plural, shortMonth } from './format.js';
 import { hourText } from './answer-words.js';
 import { el, fill } from './dom.js';
 import { drawCharts } from './draw.js';
@@ -59,9 +59,10 @@ const swatch = (name, words) => el('span', null, el('i', { class: `swatch ${name
 const shade = (name, words) => el('span', { class: 'shades' }, words, el('span', { class: 'muted' }, 'less'), el('i', { class: `ramp ${name}` }), el('span', { class: 'muted' }, 'more'));
 
 // What to say of a month that is not all in the file, or null.
-function partText({ mark, length }) {
+function partText({ mark, length, year, month }) {
   if (mark === 'part missing') return 'Some readings of this month are missing. This is what the others come to.';
-  return mark === 'part' ? `Your file has ${plural(length, 'day')} of this month.` : null;
+  if (mark !== 'part') return null;
+  return length < new Date(Date.UTC(year, month, 0)).getUTCDate() ? `Your file has ${plural(length, 'day')} of this month.` : 'Your file does not have all of this month.';
 }
 
 function monthCard({ details, inputs: { plan, exam: { zone } }, currency: { symbol }, once }, month, index, isLatest) {
@@ -128,7 +129,8 @@ export function yearSection(context) {
   const { view, changes, chosen, months } = shown;
   const isLatest = now.back === 0;
   const sends = all.some(({ without }) => without.export > 0);
-  const isMissing = once(`gaps ${now.back}`, () => hasGaps(daysOfPicture(picture, months[0].from, months.at(-1).from + months.at(-1).length - months[0].from)));
+  const isStriped = now.isEvery ? once(`gaps ${now.back}`, () => hasGaps(daysOfPicture(picture, months[0].from, months.at(-1).from + months.at(-1).length - months[0].from))) : hours.known.some((minutes, at) => minutes === 0 && hours.isMissing[at] && at >= view.from * 24 && at < (view.from + view.length) * 24);
+  const thin = now.isEvery ? [] : months.filter(({ isKnown, mark }) => isKnown && mark === 'part missing');
   const open = now.month !== null && all[now.month]?.isKnown ? now.month : null;
   const isTwice = (month) => months.filter((one) => one.month === month).length > 1;
   const about = now.isEvery ? 'Read down a column to follow one day, from midnight to midnight. Read across to see the year.'
@@ -138,7 +140,8 @@ export function yearSection(context) {
     sectionHead({ id: 'year', title: 'Your year, hour by hour', about: [forName(), el('p', null, about), el('p', { class: 'print-only' }, `${monthsName(all.slice(views[0].from))}.`)] },
       el('div', { class: 'controls' }, choice('Days to show', [[false, 'Typical days'], [true, 'Every day']], now.isEvery, (isEvery) => look({ isEvery })),
         pager({ label: 'Months to show', name: monthsName(months), at: now.back, count: views.length, change: (back) => look({ back, month: null }) }))),
-    el('p', { class: 'key', 'aria-hidden': 'true' }, shade('buying', 'Buying from the grid'), sends && shade('sending', 'Sending spare solar'), swatch('plain', 'Little or nothing'), isMissing && swatch('striped', 'No readings')),
+    el('p', { class: 'key', 'aria-hidden': 'true' }, shade('buying', 'Buying from the grid'), sends && shade('sending', 'Sending spare solar'), swatch('plain', 'Little or nothing'), isStriped && swatch('striped', 'No readings')),
+    thin.length > 0 && el('p', { class: 'small muted' }, `Some readings are missing in ${list(thin.map(nameOf))}, so ${thin.length === 1 ? 'that month shows' : 'those months show'} the average of the others.`),
     changes.length > 0 && el('div', { class: `changes${isLatest ? '' : ' screen-only'}` }, el('h3', null, 'What the battery changes'),
       el('div', { class: 'change-list' }, changes.map((change, i) => el('button', {
         type: 'button', id: `change-${change.id}`, 'aria-pressed': String(change === chosen), click: () => look({ change: change === chosen ? null : change.id })

@@ -222,7 +222,8 @@ function checkChanges({ details, each, plan, strategy }, note) {
           return (isAtHighest !== undefined || add(dear, 'bought') < 1.001) && about(amountOf(kWh), add(short, 'left'), 0.6) && share(short, 'left') > 0.49 && delivered > 0.99;
         }]
       ], note);
-      const [hoursText, monthsText] = [where.slice(0, where.lastIndexOf(', ')), where.slice(where.lastIndexOf(', ') + 2)];
+      const split = where.search(/, (?:in every month shown|[A-Z])/);
+      const [hoursText, monthsText] = [where.slice(0, split), where.slice(split + 2)];
       const columns = Array.from({ length: view.length }, (_, i) => i).filter((i) => Array.from({ length: 24 }, (_, hour) => hour).some((hour) => has(i, hour)));
       if (view.length < 13) assert.equal(monthsText === 'in every month shown', columns.length === view.length, `${note}: ${where}`);
       if (hoursText.startsWith('the hours of')) continue;
@@ -256,9 +257,10 @@ function checkCosts({ details, each, plan }, note) {
     });
     const shown = costs.filter((_, i) => bars[i].isKnown);
     check(describeBars(bars, unit).text, [
-      [/(Above the line, the|The) full bar is what your power cost in a (?:week|month), less any solar credit\./, (start) => (start === 'The') === shown.every(({ without, with: withIt }) => Math.min(without, withIt) >= -0.0051)],
+      [/(Above the line, (?:the|a)|The|A) full bar(?: with green in it)? is what your power cost in a (?:week|month), less any solar credit\./, (start) => !start.startsWith('Above') === shown.every(({ without, with: withIt }) => Math.min(without, withIt) >= -0.0051)],
       [/Green is the part the battery saves you\./, () => shown.some(({ without, with: withIt }) => withIt < without)],
-      [/Orange is what the battery adds to the cost, in a (?:week|month) when it costs you more than it saves\./, () => shown.some(({ without, with: withIt }) => withIt > without)],
+      [/(?:Above the line, the|The|A) full bar(?: with orange in it)? is what it would cost with the battery(?:, in a (?:week|month), less any solar credit)?\./, () => shown.some(({ without, with: withIt }) => withIt > without)],
+      [/Orange is the part the battery adds\./, () => shown.some(({ without, with: withIt }) => withIt > without)],
       [/Below the line is credit, where your solar earned more than your power cost\./, () => shown.some(({ without, with: withIt }) => Math.min(without, withIt) < 0)]
     ], note);
   }

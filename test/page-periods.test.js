@@ -4,7 +4,8 @@ import { examineBattery } from '../site/js/detail.js';
 import { createSchedule } from '../site/js/plan.js';
 import { DAY, toLabel } from '../site/js/time.js';
 import { barParts, compareWeeks, costWords, fileKey, lastLook, moneyMarks, monthsName, monthsOf, viewsOf, weeksOf, weekViews } from '../site/js/page/periods.js';
-import { describeBars } from '../site/js/page/weeks-section.js';
+import { describeBars, monthMarks } from '../site/js/page/weeks-section.js';
+import { MONTHS } from '../site/js/page/format.js';
 import { describeChanges, gatherBlocks, namesOf } from '../site/js/page/year-changes.js';
 import { daysOfPicture, gatherColumns } from '../site/js/page/year-picture.js';
 import { highestIn, monthDay, monthRows } from '../site/js/page/year-section.js';
@@ -169,10 +170,18 @@ test('how to read the bars names only the colours in them', () => {
   const bar = (before, after) => ({ isKnown: true, without: { cost: before }, with: { cost: after } });
   const say = (...bars) => describeBars(bars, 'week').text;
   assert.equal(say(bar(10, 6)), 'The full bar is what your power cost in a week, less any solar credit. Green is the part the battery saves you.');
-  assert.match(say(bar(10, 6), bar(4, 5)), / Orange is what the battery adds to the cost, in a week when it costs you more than it saves\.$/);
+  assert.equal(say(bar(10, 6), bar(4, 5)), 'A full bar with green in it is what your power cost in a week, less any solar credit. Green is the part the battery saves you. A full bar with orange in it is what it would cost with the battery. Orange is the part the battery adds.');
+  assert.equal(say(bar(4, 5)), 'The full bar is what it would cost with the battery, in a week, less any solar credit. Orange is the part the battery adds.');
   assert.match(say(bar(10, -6)), /^Above the line, the full bar.* Below the line is credit, where your solar earned more than your power cost\.$/);
   assert.doesNotMatch(say(bar(10, 10.001)), /Orange|Green/);
   assert.doesNotMatch(say({ ...bar(4, 5), isKnown: false }), /Orange/);
+});
+
+test('month names start at the bars of their months, however short the first one is', () => {
+  const bars = Array.from({ length: 24 }, (_, i) => ({ month: ((6 + i) % 12) + 1, year: 2023 + Math.floor((6 + i) / 12), length: i === 0 ? 2 : 30 }));
+  const marks = monthMarks(bars, 1200); // 50 px each
+  assert.deepEqual([marks[0], marks.find(({ name }) => name === '2024'), marks.at(-1)], [{ at: 0, name: 'Jul 2023', strong: true }, { at: 300, name: '2024', strong: true }, { at: 1150, name: 'Jun', strong: false }]);
+  for (const { at, name } of monthMarks(bars, 600).slice(1)) assert.ok(name === String(bars[at / 25].year) || name.startsWith(MONTHS[bars[at / 25].month - 1].slice(0, 3)), name);
 });
 
 test('what was last looked at belongs to its file and to the choices about it', () => {
