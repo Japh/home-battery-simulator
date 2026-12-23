@@ -71,13 +71,20 @@ function periodOf(data, { start, end }) {
   }
 }
 
+// kWh in each hour of an average day.
+function usualDay(measured) {
+  if (!measured) return null;
+  const total = measured.hourly.reduce((sum, value) => sum + value, 0);
+  return measured.hourly.map((value) => (total > 0 ? (value / total) * measured.perDay : 0));
+}
+
 // `data` is the converted file as the NEM12 reader sees it, and `summary` comes from convert().
 export function describeConversion(data, { summary, preview }, zoneName) {
   const measure = (direction) => {
     const channel = data.channels.find((one) => one.direction === direction);
     return channel ? measureChannel(channel, data.offsetMinutes, zoneName) : null;
   };
-  const sent = measure('export');
+  const [bought, sent] = ['import', 'export'].map(measure);
   const views = [{ kind: 'start', instant: summary.start, rows: preview.slice(0, ROWS) }];
   for (const { instant, forward } of clockChanges(zoneName, summary.start, summary.end)) {
     const length = preview[0]?.minutes ?? 30;
@@ -86,23 +93,25 @@ export function describeConversion(data, { summary, preview }, zoneName) {
   const { start, end, leftOut } = periodOf(data, summary);
   return {
     period: { start, end, leftOut },
-    perDay: { import: measure('import')?.perDay ?? null, export: sent?.perDay ?? null },
+    perDay: { import: bought?.perDay ?? null, export: sent?.perDay ?? null },
+    usualDay: { import: usualDay(bought), export: usualDay(sent) },
     sentHours: sent && busiestHours(sent.hourly), views, ...countGaps(data, summary.start, summary.end)
   };
 }
 
 export const perDayText = (value) => (value === null ? 'None in this file' : `${kwh(value)} a day`);
 
-// { text, isOdd } about when power is sent, or null without any. Solar peaks near the middle of the day.
-export function describeSentHours(hours) {
-  if (!hours) return null;
+const TO_CHECK = { columns: 'what each column holds', typed: 'what each name means', signed: 'what a minus sign means' };
+
+// { text, isOdd } about when power is sent, for the hours from busiestHours() or null without any. Solar peaks near the
+// middle of the day. `kind` is how the file writes bought and sent.
+export function describeSentHours(hours, kind) {
+  const check = Object.hasOwn(TO_CHECK, kind) ? TO_CHECK[kind] : 'how power sent is written';
+  if (!hours) return { isOdd: true, text: `No power is sent to the grid. If this home has solar, check ${check}.` };
   const middle = (hours.from + hours.length / 2) % 24;
   const isOdd = middle < 9 || middle > 16;
   const when = `Most power is sent between ${hoursText(hours)}.`;
-  return {
-    isOdd, text: isOdd ? `${when} Solar should peak near the middle of the day, so check the clock and whether times mark the start or end.`
-      : `${when} With solar, this should be the middle of the day.`
-  };
+  return { isOdd, text: isOdd ? `${when} Solar should peak near the middle of the day, so check ${check}, and the clock.` : `${when} With solar, this should be the middle of the day.` };
 }
 
 export const periodText = ({ period, data }, zone) => dateRange(...periodLabels({ coverage: period, offsetMinutes: data.offsetMinutes, zone }), { short: true });

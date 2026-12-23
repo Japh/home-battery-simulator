@@ -185,4 +185,12 @@ export function drawYearPicture(node, width, picture, { side = 'without', wipe =
 export const yearPicture = ({ picture, label, ...options }) =>
   el('div', { class: 'chart year-picture', role: 'img', 'aria-label': label, draw: (node, width) => drawYearPicture(node, width, picture, options) });
 
+// Only the colours, to be stretched over an element by its style: no names beside them, and no stripes over times without
+// readings. The start uses it for the example.
+export function drawPlainYear(node, picture, side) {
+  const { small } = paint(node, picture, side, node.clientWidth * (window.devicePixelRatio || 1));
+  small.setAttribute('aria-hidden', 'true');
+  node.replaceChildren(small);
+}
+
 export const hasGaps = ({ why }) => why.includes(NO_READINGS);

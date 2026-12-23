@@ -13,7 +13,7 @@ export const heading = (text) => el('h1', { id: 'screen-title', tabindex: '-1' }
 
 export const screenTitle = (title, ...intro) => el('div', { class: 'title' }, heading(title), intro.map((text) => el('p', { class: 'intro' }, text)));
 
-function fixBox(app, { title, problems }) {
+export function fixBox(app, { title, problems }) {
   const linkTo = ({ id, link }) => el('a', { href: `#${id}`, click: (event) => { event.preventDefault(); app.focus(id); } }, unbroken(link));
   return el('section', { class: `fixes${problems.length === 0 ? ' ready' : ''}`, 'aria-labelledby': 'screen-title' }, heading(title),
     problems.length > 0 && el('ul', { class: 'links' }, problems.map((problem) => el('li', null, linkTo(problem)))));

@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import { isAurora } from '../site/js/aurora.js';
 import { CONVERTER_CODES } from '../site/js/codes.js';
 import { convert } from '../site/js/convert.js';
+import { cellFlows } from '../site/js/detail.js';
 import { parseNem12 } from '../site/js/nem12.js';
 import { clockChanges, describeClockFit, describeConversion, describeSentHours, downloadName, periodText } from '../site/js/page/conversion.js';
 import {
-  changeTimeColumn, changeZone, checkAnswers, columnUses, commaQuestion, energyCheck, energyKey, fieldOfError, fileDoubt, isAuroraMapping, mappingOf, midnightSample,
+  changeTimeColumn, changeZone, checkAnswers, columnsOf, commaQuestion, energyCheck, energyKey, fieldOfError, fileDoubt, isAuroraMapping, mappingOf, midnightSample,
   numberColumns, startAnswers, startAuroraAnswers, timeHint, typesOf, usesPlace
 } from '../site/js/page/convert-entry.js';
+import { previewColumns, setUse, tryOut, useOf, usesFor } from '../site/js/page/convert-columns.js';
+import { keepOpen, questionsOf, workedOut } from '../site/js/page/convert-questions.js';
+import { createExampleYear } from '../site/js/page/example-year.js';
+import { STALE } from '../site/js/page/lane.js';
 import { deriveConverter } from '../site/js/page/converter.js';
 import { describeReadings } from '../site/js/page/meter-entry.js';
 import { JOBS } from '../site/js/page/jobs.js';
@@ -30,7 +35,7 @@ test('the finished answers convert to the same readings as NEM12', () => {
   assert.deepEqual(ids(long, answers), []);
   const { nem12 } = convert(long, mappingOf(long, answers, HOBART));
   assert.deepEqual(readingsOf(nem12), readingsOf(direct(READINGS)));
-  assert.deepEqual([...columnUses(long, answers).values()].sort(), ['Date', 'Power bought', 'Power sent', 'Time']);
+  assert.deepEqual([0, 1, 2, 3].map((index) => useOf(answers, index)), ['date', 'time-start', 'import', 'export']);
 });
 
 test('what the file does not say is asked, and a tick lasts only while the columns stay the same', () => {
@@ -117,8 +122,10 @@ test('the preview shows both clock changes', () => {
 });
 
 test('solar at night is pointed out', () => {
-  assert.equal(describeSentHours({ from: 9, to: 15, length: 6 }).isOdd, false);
-  assert.equal(describeSentHours({ from: 21, to: 3, length: 6 }).isOdd, true);
+  assert.equal(describeSentHours({ from: 9, to: 15, length: 6 }, 'columns').isOdd, false);
+  assert.equal(describeSentHours({ from: 21, to: 3, length: 6 }, 'columns').isOdd, true);
+  assert.match(describeSentHours({ from: 21, to: 3, length: 6 }, 'typed').text, /what each name means, and the clock\.$/);
+  assert.match(describeSentHours(null, 'signed').text, /^No power is sent to the grid\. If this home has solar, check what a minus sign means\.$/);
   assert.equal(downloadName('my.home.csv'), 'my.home-nem12.csv');
   assert.equal(downloadName('.csv'), 'meter-data-nem12.csv');
 });
@@ -221,7 +228,7 @@ test('daily totals are refused at once, and other files without times are not ta
   const twice = table('Date,Flow,kWh', ...DAYS.flatMap((day) => [`${day},Peak,3`, `${day},Offpeak,4`]));
   const answers = startAnswers(twice, SYDNEY);
   assert.equal(answers.dateIn, null);
-  assert.ok(ids(twice, answers).includes('convert-date-in'));
+  assert.ok(ids(twice, answers).includes('convert-time'));
   assert.equal(fileDoubt(twice, answers), 'no-times');
 });
 
@@ -287,4 +294,126 @@ test('the converter and step 1 name the same period', () => {
   const built = buildReadings(data, { nmi: null, roles: suggestRoles(data.channels), noExport: 'none' });
   assert.equal(describeReadings({ ...built, offsetMinutes: data.offsetMinutes, zone }).split(', every')[0], periodText(value, zone));
   assert.equal(periodText(value, zone), '22 Jun to 26 Jun 2025');
+});
+
+// ---- The choosers above the columns
+
+const BRISBANE = 'Australia/Brisbane';
+const EMPTY = { dateColumn: null, dateIn: 'two', timeColumn: null, kind: 'columns', import: [], export: [], signedColumn: null, typeColumn: null, valueColumn: null };
+const cells = DAYS.flatMap((day) => HALF_HOURS.map((at, i) => [day, timeText(at), timeText((at + 30) % 1440), `0.${i % 7}`, `0.${i % 5}`, i % 3 ? '0.4' : '-0.2', i % 2 ? 'Solar' : 'Use', 'A']));
+const many = table('Date,From,To,Used,Fed,Net,Kind,Quality', ...cells.map((row) => row.join()));
+
+test('the choosers alone can express every kind of file, and give the mapping that the answers give', () => {
+  const settled = { ...startAnswers(many, BRISBANE), clock: 'local', timeMarks: 'start', unit: 'kWh', qualityColumn: null, noExport: false, positive: 'import' };
+  const cases = [
+    [[[0, 'date'], [1, 'time-start'], [3, 'import'], [4, 'export']], { timeColumn: 1, import: [3], export: [4] }],
+    [[[0, 'date'], [2, 'time-end'], [4, 'import'], [3, 'import'], [5, 'export']], { timeColumn: 2, timeMarks: 'end', import: [3, 4], export: [5] }],
+    [[[0, 'joined-end'], [5, 'signed']], { dateIn: 'one', timeMarks: 'end', kind: 'signed', signedColumn: 5 }],
+    [[[0, 'date'], [1, 'time-start'], [6, 'type'], [3, 'value-Wh'], [7, 'quality']], { timeColumn: 1, kind: 'typed', typeColumn: 6, valueColumn: 3, unit: 'Wh', qualityColumn: 7 }]
+  ];
+  for (const [uses, expected] of cases) {
+    const chosen = { ...settled, ...structuredClone(EMPTY) };
+    for (const [index, use] of uses) {
+      setUse(chosen, index, use);
+      assert.equal(useOf(chosen, index), use);
+      assert.ok(usesFor(chosen, use).flatMap(([, list]) => list).some(([one]) => one === use), use);
+    }
+    chosen.clock = 'local'; // asked again when the times are in another column
+    assert.deepEqual(mappingOf(many, chosen, BRISBANE), mappingOf(many, { ...settled, ...EMPTY, dateColumn: 0, ...expected }, BRISBANE));
+    // Nothing is in use that no chooser shows.
+    assert.deepEqual(columnsOf(many, chosen).map(({ index }) => index).filter((index) => useOf(chosen, index) !== 'none'), uses.map(([index]) => index).sort());
+  }
+});
+
+test('a column has one use, and moving a use leaves nothing behind', () => {
+  const answers = { ...startAnswers(many, BRISBANE), ...structuredClone(EMPTY), unit: 'kWh', clock: 'local' };
+  for (const [index, use] of [[0, 'joined-start'], [3, 'import'], [4, 'import'], [4, 'export']]) setUse(answers, index, use);
+  assert.deepEqual([answers.import, answers.export], [[3], [4]]);
+  setUse(answers, 1, 'time-end'); // the date stays where it is
+  assert.deepEqual([useOf(answers, 0), useOf(answers, 1), answers.clock], ['date', 'time-end', null]); // another clock, perhaps
+  answers.clock = 'standard';
+  setUse(answers, 1, 'time-start'); // the same column, so the same clock
+  assert.deepEqual([answers.clock, answers.timeMarks], ['standard', 'start']);
+  setUse(answers, 3, 'none');
+  assert.ok(ids(many, answers).includes('convert-import'));
+  setUse(answers, 3, 'import');
+  setUse(answers, 4, 'none');
+  setUse(answers, 6, 'type'); // the only column of power holds the readings
+  assert.deepEqual([answers.kind, answers.valueColumn, useOf(answers, 3)], ['typed', 3, 'value-kWh']);
+  setUse(answers, 0, 'none');
+  assert.ok(ids(many, answers).includes('convert-date'));
+});
+
+test('going through the choices of a list with the keys takes nothing away from other columns', () => {
+  const answers = { ...startAnswers(many, BRISBANE), ...structuredClone(EMPTY), unit: 'kWh', clock: 'local', timeMarks: 'start', qualityColumn: null };
+  for (const [index, use] of [[0, 'date'], [1, 'time-start'], [6, 'type'], [3, 'value-kWh']]) setUse(answers, index, use);
+  answers.clock = 'standard';
+  const converter = { answers, trial: null };
+  const start = structuredClone(answers);
+  for (const [use] of usesFor(answers, 'type').flatMap(([, list]) => list)) tryOut(converter, 'convert-column-6', () => setUse(answers, 6, use));
+  assert.notDeepEqual(answers, start);
+  tryOut(converter, 'convert-column-6', () => setUse(answers, 6, 'type'));
+  assert.deepEqual(answers, start);
+  // Something else was changed in between, and that stays.
+  tryOut(converter, 'convert-column-6', () => setUse(answers, 6, 'none'));
+  answers.unit = 'Wh';
+  tryOut(converter, 'convert-column-6', () => setUse(answers, 6, 'type'));
+  assert.equal(answers.unit, 'Wh');
+});
+
+test('the readings of a whole day are one column, and columns without a use are put away', () => {
+  const source = table(['NMI', 'Date', ...HALF_HOURS.map(timeText), 'Note'].join(), ...DAYS.slice(0, 5).map((day) => ['X1', day, ...HALF_HOURS.map(() => '0.5'), 'ok'].join()));
+  const answers = startAnswers(source, SYDNEY);
+  const names = (list) => list.map(({ name }) => name);
+  assert.deepEqual(names(previewColumns(columnsOf(source, answers), answers).shown), ['NMI', 'Date', '00:00 to 23:30', 'Note']);
+  setUse(answers, 0, 'type');
+  assert.deepEqual([answers.kind, answers.typeColumn], ['typed', 0]);
+  const more = table(['Date', 'Time', ...Array.from({ length: 30 }, (_, i) => `N${i}`), 'Used kWh', 'Sent kWh'].join(), ...cells.map(([day, time]) => [day, time, ...Array(30).fill('x'), '1', '2'].join()));
+  const found = { ...startAnswers(more, SYDNEY), kind: 'columns', import: [32], export: [33] };
+  const { shown, hidden } = previewColumns(columnsOf(more, found), found);
+  assert.deepEqual([names(shown), hidden.length], [['Date', 'Time', 'Used kWh', 'Sent kWh'], 30]);
+  assert.equal(previewColumns(columnsOf(more, found), found, { kept: new Set([5]) }).shown.length, 5);
+  assert.equal(previewColumns(columnsOf(more, found), found, { all: true }).hidden.length, 0);
+});
+
+test('only what is open is asked, it stays once asked, and the rest is summed up', () => {
+  const answers = startAnswers(long, HOBART);
+  const converter = { table: long, answers, aurora: false, opened: new Set(), midnight: null };
+  const asked = () => {
+    keepOpen(converter.opened, checkAnswers(long, answers), converter);
+    return questionsOf(converter, { aurora: false });
+  };
+  const first = asked();
+  assert.ok(first.includes('clock'));
+  Object.assign(answers, { clock: 'local', timeMarks: 'start' });
+  answers.checked = energyKey(long, answers);
+  assert.deepEqual(ids(long, answers), []);
+  assert.deepEqual(asked(), first);
+  setUse(answers, 2, 'none');
+  assert.ok(asked().includes('energy'));
+  assert.match(workedOut(converter, asked()).join(', '), /^one reading in each row, names in row 1/);
+  const aurora = { table: long, answers, aurora: true, opened: new Set() };
+  keepOpen(aurora.opened, [], aurora);
+  assert.deepEqual(questionsOf(aurora, { aurora: true }), []);
+});
+
+test('the example year has a picture, and the battery takes away most of the evening', () => {
+  const picture = JOBS.get('exampleYear')();
+  assert.deepEqual([picture.count, picture.slots], [365, 48]);
+  const evening = (side) => picture.why.reduce((sum, _, cell) => sum + (cell % 48 >= 34 && cell % 48 < 44 ? cellFlows(picture, side, cell)[0] : 0), 0);
+  assert.ok(evening('with') < evening('without') / 2);
+});
+
+test('the example year is asked for once, after the start is there, and a failure leaves no picture to wait for', async () => {
+  for (const [outcome, picture, failed, told] of [[{ result: 'picture' }, 'picture', false, 1], [{ error: new Error() }, null, true, 1], [STALE, null, false, 0]]) {
+    const waiting = [];
+    let runs = 0;
+    let calls = 0;
+    const lane = { run: async () => { runs += 1; return outcome; }, stop() {} };
+    const year = createExampleYear(lane, () => { calls += 1; }, (work) => waiting.push(work));
+    year();
+    assert.deepEqual([runs, waiting.length, year().picture, year().failed], [0, 1, null, false]);
+    await waiting[0]();
+    assert.deepEqual([year().picture, year().failed, runs, calls, waiting.length], [picture, failed, 1, told, 1]);
+  }
 });

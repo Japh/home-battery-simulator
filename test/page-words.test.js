@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CONVERTER_CODES, DATA_CODES } from '../site/js/codes.js';
 import { KIND_NAMES, WAYS } from '../site/js/page/verdict-words.js';
-import { cannotSayText, converterErrorText, dataErrorText, dataIssueText, refusedText, WORDS } from '../site/js/page/words.js';
+import { cannotSayText, converterErrorText, dataErrorText, dataIssueText, refusedText, severalFiles, WORDS } from '../site/js/page/words.js';
 
 const read = (name) => readFileSync(new URL(`../site/js/${name}.js`, import.meta.url), 'utf8');
 const found = (text, pattern) => [...new Set([...text.matchAll(pattern)].map(([, code]) => code))];
@@ -64,4 +64,15 @@ test('zip files are told apart from spreadsheets by their names', () => {
 test('a share just over the limit is not shown as the limit', () => {
   assert.match(cannotSayText({ code: 'missing-data', share: 0.103 }, 'June'), /^Just over 10% of the readings from June/);
   assert.match(cannotSayText({ code: 'missing-data', share: 0.19 }, 'June'), /^19%/);
+});
+
+test('a file that cannot be used has its own words and a next step, and an unknown error a true one', () => {
+  const refused = (code, name = 'usage.csv') => refusedText({ code, details: DETAILS }, name);
+  assert.ok(refused('spreadsheet', 'usage.xlsx').isSpreadsheet);
+  assert.ok(refused('not-text', 'usage.xls').isSpreadsheet);
+  for (const words of [refused('spreadsheet', 'usage.zip'), refused('empty-file'), refused('not-interval-data'), refused('never-heard-of'), severalFiles()]) {
+    assert.ok(!words.isSpreadsheet);
+    assert.match(words.title, /\.$/);
+    assert.match(words.text, /(Choose|Ask|Try|ask) /);
+  }
 });

@@ -89,12 +89,12 @@ const DATA_ISSUES = {
 // Problems that stop a file being opened or converted. A string, or { title, text } for a file that is refused.
 const CONVERTER_ERRORS = {
   spreadsheet: () => ({
-    title: 'This is a spreadsheet, not a CSV file.', text: 'Open it, choose “Save as” or “Export”, pick CSV, then choose that file.'
+    title: 'This is a spreadsheet, not a CSV file.', text: 'Open it, choose “Save as” or “Export”, pick CSV, then choose that file.', isSpreadsheet: true
   }),
   'not-text': () => ({
     title: 'This file cannot be read here.', text: 'Choose a CSV or NEM12 file. If it is a zip file, open it and choose the file inside.'
   }),
-  'empty-file': () => ({ title: 'This file is empty.', text: 'Choose another file.' }),
+  'empty-file': () => ({ title: 'This file is empty.', text: NEW_COPY }),
   'open-quote': ({ line }) => ({
     title: 'Part of this file is damaged.', text: `A quotation mark on line ${groupDigits(line)} is never closed. ${NEW_COPY}`
   }),
@@ -134,7 +134,7 @@ const CONVERTER_REASONS = {
   date: (d) => `${plural(d.count, 'date or time', 'dates or times')} could not be read. The first is ${quoted(d.value)} on line ${groupDigits(d.line)}.`,
   time: (d) => `${plural(d.count, 'date or time', 'dates or times')} could not be read. The first is ${quoted(d.value)} on line ${groupDigits(d.line)}.`,
   value: (d) => `${plural(d.count, 'reading')} ${d.count === 1 ? 'is not a number' : 'are not numbers'}. The first is ${quoted(d.value)} on line ${groupDigits(d.line)}.`,
-  'negative-value': (d) => `A column of power bought or sent has negative values. The first is on line ${groupDigits(d.line)}. Choose “One column, with minus signs”, or check the column.`,
+  'negative-value': (d) => `A column of power bought or sent has negative values. The first is on line ${groupDigits(d.line)}. If it holds both, choose the option “with minus signs”. If not, check the column.`,
   'too-large': (d) => `${plural(d.count, 'reading')} ${isAre(d.count)} far too large for a home. The first is on line ${groupDigits(d.line)}. Check the column and the unit.`
 };
 
@@ -230,7 +230,7 @@ export const WORDS = {
 
 export const dataErrorText = ({ code, details }) => wordsFor(DATA_ERRORS, code, details, UNEXPECTED);
 
-// Why a file was refused, as { title, text }. `name` is the file's. Many kinds of file are zip files inside.
+// Why a file was refused, as { title, text, isSpreadsheet }. `name` is the file's. Many kinds of file are zip files inside.
 export function refusedText({ code, details = {} }, name) {
   if (code === 'spreadsheet' && !/\.(xls[xmb]?|ods|numbers)$/i.test(name)) return CONVERTER_ERRORS['not-text']();
   if (code === 'not-text' && /\.(xls[xmb]?|ods|numbers)$/i.test(name)) return CONVERTER_ERRORS.spreadsheet();
@@ -238,6 +238,10 @@ export function refusedText({ code, details = {} }, name) {
   const words = wordsFor(CONVERTER_ERRORS, code, details, UNEXPECTED);
   return typeof words === 'string' ? { title: 'This file cannot be used.', text: words } : words;
 }
+
+export const severalFiles = () => ({
+  title: 'Choose one file at a time.', text: 'If your readings are split across files, ask for one file covering the last 12 months.'
+});
 
 export function converterErrorText({ code, details = {} }) {
   const words = wordsFor(CONVERTER_ERRORS, code, details, 'Something went wrong converting this file. It may be too large. Try a shorter period.');

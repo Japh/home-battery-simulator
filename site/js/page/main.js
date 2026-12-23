@@ -10,6 +10,7 @@ import { createCloseUps, shownQuote } from './close-ups.js';
 import { deriveConverter } from './converter.js';
 import { fill, focusOn } from './dom.js';
 import { drawCharts, watchCharts } from './draw.js';
+import { createExampleYear } from './example-year.js';
 import { addFileActions } from './files.js';
 import { fixList, goOn, visit } from './flow.js';
 import { barContents } from './header.js';
@@ -75,9 +76,11 @@ function render() {
     fill(contents);
     shownReport = [];
   }
-  const { top: topContents = null, contents: contentsOf } = SCREENS[shown];
+  const { top: topContents = null, band, contents: contentsOf } = SCREENS[shown];
   top.hidden = !topContents;
   fill(byId('top-contents'), topContents?.(app));
+  fill(byId('band'), band?.(app));
+  drawCharts(byId('band'));
   // While a new answer is on its way the top keeps its size, so that the page does not jump.
   if (shown !== 'working') top.style.minHeight = '';
   else if (shownKind === 'answer' && !isMoved) top.style.minHeight = `${height}px`;
@@ -192,6 +195,8 @@ app.answer = () => {
   }
   return worded;
 };
+
+app.exampleYear = createExampleYear(createLane(createWorker), () => render());
 
 const closeUps = createCloseUps(createLane(createWorker), () => render());
 

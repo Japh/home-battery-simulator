@@ -1,6 +1,6 @@
 // Choosing, reading and converting a file: the actions of `app` for them. `app` is described in main.js.
 
-import { downloadName } from './conversion.js';
+import { describeSentHours, downloadName } from './conversion.js';
 import { fileDoubt, startAnswers, startAuroraAnswers } from './convert-entry.js';
 import { placeChanged } from './converter.js';
 import { el } from './dom.js';
@@ -10,7 +10,7 @@ import { STALE } from './lane.js';
 import { describeReadings } from './meter-entry.js';
 import { derive, keepPrevious, setAside, startReading, takeFile } from './page-state.js';
 import { fillInTimes } from './plan-times.js';
-import { refusedText } from './words.js';
+import { refusedText, severalFiles } from './words.js';
 
 const CONVERT_DELAY = 300; // ms after the last change
 
@@ -79,7 +79,7 @@ export function addFileActions(app, { lane, announce }) {
     else if (list.length > 1) {
       startOwn('');
       app.stopReading();
-      refuse({ title: 'Choose one file at a time.', text: '', name: null });
+      refuse({ ...severalFiles(), name: `${plural(list.length, 'file')} were dropped here` });
     }
   };
 
@@ -113,7 +113,8 @@ export function addFileActions(app, { lane, announce }) {
     state.reading = null;
     const started = aurora ? startAuroraAnswers(table) : startAnswers(table, state.meter.zone, suggestion);
     state.converter = {
-      id, name, table, aurora, answers: started, doubt: aurora ? null : fileDoubt(table, started), dates: null, datesUnsure: false, datesMatter: false, datesSample: null, midnight: null, asked: false, touched: new Set(), view: 0, result: null, downloaded: false, next: null
+      id, name, table, aurora, answers: started, doubt: aurora ? null : fileDoubt(table, started), dates: null, datesUnsure: false, datesMatter: false, datesSample: null, midnight: null, asked: false, touched: new Set(),
+      opened: new Set(), kept: new Set(), all: false, trial: null, view: 0, result: null, downloaded: false, next: null
     };
     showNews(aurora ? 'Check your file to continue.' : 'Convert your file to continue.');
     convertSoon(0);
@@ -130,9 +131,12 @@ export function addFileActions(app, { lane, announce }) {
   };
 
   app.convertEdit = (change) => {
+    const { id } = document.activeElement;
     app.state.converter.next = null;
     change();
     app.render();
+    // A setting that turns into a question moves, and the focus goes with it.
+    if (id && document.activeElement.id !== id) app.focus(id);
     convertSoon();
   };
 
@@ -164,7 +168,8 @@ export function addFileActions(app, { lane, announce }) {
       }
     }
     app.render();
-    converter.next?.();
+    if (converter.next) converter.next();
+    else announce(outcome.result ? `Preview: ${describeSentHours(outcome.result.sentHours, converter.answers.kind).text}` : app.converting.problems.at(-1)?.text ?? '');
   }
 
   // Goes on with a finished conversion, or shows what is in the way. If it is still running, goes on after it.
@@ -175,7 +180,7 @@ export function addFileActions(app, { lane, announce }) {
     app.render();
     const { problems, value } = app.converting;
     if (problems.length > 0) {
-      app.focus('convert-problems');
+      app.show(); // from the top, where they are listed
     } else if (value) {
       action(converter, value);
     } else {

@@ -251,7 +251,7 @@ export function checkAnswers(table, answers, { aurora = false, dates = null, dat
   if (wide && header === null) add('convert-header', 'Enter the row with the times of the readings.');
 
   if (answers.dateColumn === null) add('convert-date', `Choose a ${!wide && answers.dateIn === 'one' ? 'date and time' : 'date'} column.`);
-  if (!wide && answers.dateIn === null) add('convert-date-in', 'Say where the times are.');
+  if (!wide && answers.dateIn === null) add('convert-time', 'Say where the times are.');
   if (!wide && answers.dateIn === 'two') {
     if (answers.timeColumn === null) add('convert-time', 'Choose a time column.');
     else if (answers.timeColumn === answers.dateColumn) add('convert-time', 'The same column is used twice.');
@@ -359,43 +359,17 @@ export function changeZone(table, answers, zone) {
 
 // The choices for the clock: [value, name, hint].
 export function clockOptions(zone, year) {
-  const fixed = ['fixed', 'Use another fixed time', ''];
-  if (!hasDaylightSaving(zone, year)) return [['local', 'Follow the clock on the wall', ''], fixed];
+  const fixed = ['fixed', 'Another fixed time', 'Choose how many hours ahead of UTC.'];
+  if (!hasDaylightSaving(zone, year)) return [['local', 'The clock on the wall', ''], fixed];
   return [
-    ['local', 'Follow the clock on the wall', 'They move with daylight saving.'],
-    ['standard', 'Stay on standard time all year', 'Common in files from network companies.'],
+    ['local', 'The clock on the wall', 'The times move with daylight saving.'],
+    ['standard', 'Standard time all year', 'Common in files from network companies.'],
     fixed
   ];
 }
 
-// What each column is used for: Map from index to a name.
-export function columnUses(table, answers) {
-  const uses = new Map();
-  const use = (column, name) => { if (column !== null) uses.set(column, name); };
-  const wide = answers.layout === 'wide';
-  if (typeof answers.qualityColumn === 'number') use(answers.qualityColumn, 'Estimated or not');
-  if (wide) {
-    if (intervalCount(answers) > 1) for (let c = answers.firstColumn; c <= answers.lastColumn; c++) use(c, 'Reading');
-    use(answers.firstColumn, 'First reading');
-    use(answers.lastColumn, 'Last reading');
-  } else if (answers.kind === 'columns') {
-    for (const column of answers.import) use(column, 'Power bought');
-    for (const column of answers.export) use(column, 'Power sent');
-  } else {
-    use(answers.kind === 'signed' ? answers.signedColumn : answers.valueColumn, answers.kind === 'signed' ? 'Bought or sent' : 'Value');
-  }
-  if (answers.kind === 'typed') use(answers.typeColumn, 'Which is which');
-  if (wide || answers.dateIn === 'two') {
-    use(answers.dateColumn, 'Date');
-    if (!wide) use(answers.timeColumn, answers.timeMarks === 'end' ? 'End time' : 'Time');
-  } else {
-    use(answers.dateColumn, 'Date and time');
-  }
-  return uses;
-}
-
 // The first rows of readings, for showing the start of the file.
-export function firstRows(table, answers, count = 5) {
+export function firstRows(table, answers, count = 4) {
   const first = firstRowOf(table, answers);
   return table.rows.slice(first, first + count);
 }

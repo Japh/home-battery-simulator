@@ -4,12 +4,14 @@ import { convertAurora, isAurora } from '../aurora.js';
 import { convert, suggestMapping } from '../convert.js';
 import { examineBattery } from '../detail.js';
 import { InputError } from '../errors.js';
+import { exampleNem12 } from '../example.js';
 import { looksLikeNem12, parseNem12 } from '../nem12.js';
 import { calculate } from '../results.js';
 import { readTable } from '../table.js';
 import { describeConversion } from './conversion.js';
 import { hasDailyTotals } from './convert-entry.js';
 import { hasEnergy } from './meter-entry.js';
+import { derive, exampleState } from './page-state.js';
 
 let held = { id: null, table: null }; // the last table, so that it need not be sent for every conversion
 let turns = 0; // counts the files read and the tables sent
@@ -48,7 +50,15 @@ function convertTable({ id, table, mapping, aurora, dates }) {
   return { ...result, data, ...describeConversion(data, result, mapping.clock.zone) };
 }
 
-export const JOBS = new Map([['read', read], ['convert', convertTable], ['calculate', calculate], ['examine', examineBattery]]);
+// The picture of the example home's year, with the same battery and plan as the example answer.
+function exampleYear() {
+  const { inputs: { exam: { readings, coverage, zone }, quotes, ...rest } } = derive(exampleState(parseNem12(exampleNem12()), null));
+  const { quotes: [{ best }] } = calculate({ readings, coverage, zone, quotes, ...rest });
+  const [{ capacity, power }] = quotes;
+  return examineBattery({ readings, coverage, zone, plan: rest.plan, efficiency: rest.efficiency, battery: { capacity, power }, strategy: best }).picture;
+}
+
+export const JOBS = new Map([['read', read], ['convert', convertTable], ['calculate', calculate], ['examine', examineBattery], ['exampleYear', exampleYear]]);
 
 // Does one job and replies with its number and { result }, or { error } as plain data, since the details of an
 // error are lost if it is sent as it is.
