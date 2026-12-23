@@ -73,8 +73,8 @@ test('solar on a wrong clock is pointed out, and a battery that sends in the eve
 
 test('the words say what to check, and no more than the hours show', () => {
   const night = hours((h) => (h >= 21 || h < 3 ? 1 : 0));
-  assert.match(describeSentHours(night, 'typed').text, /^Most power is sent between .* Solar should peak near the middle of the day, so check what each name means, and the clock\.$/);
-  assert.match(describeSentHours(hours(() => 1), 'columns').text, /^Most power is sent between .* Some is sent between 12 am and 5 am, which solar cannot do, so check what each column holds, and the clock\.$/);
+  assert.match(describeSentHours(night, 'typed').text, /^Most power is sent between .* Solar should peak near the middle of the day, so check what each name means, the place and the clock\.$/);
+  assert.match(describeSentHours(hours(() => 1), 'columns').text, /^Most power is sent between .* Some is sent between 12 am and 5 am, which solar cannot do, so check what each column holds, the place and the clock\.$/);
   assert.match(describeSentHours(night, 'signed').text, /check what a minus sign means/);
   for (const none of [null, hours(() => 0)]) {
     assert.deepEqual(describeSentHours(none, 'signed'), { fit: 'unsure', text: 'No power is sent to the grid. If this home has solar, check what a minus sign means.' });

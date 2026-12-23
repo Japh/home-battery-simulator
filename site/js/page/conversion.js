@@ -121,11 +121,11 @@ export function describeSentHours(hourly, kind) {
   const share = (some) => some.reduce((sum, hour) => sum + hourly[hour], 0) / total;
   const when = `Most power is sent between ${hoursText(hours)}.`;
   const middle = (hours.from + hours.length / 2) % 24;
-  if (middle < 8 || middle > 20) return { fit: 'odd', text: `${when} Solar should peak near the middle of the day, so check ${check}, and the clock.` };
-  if (share(DEEP_NIGHT) >= SOME) return { fit: 'odd', text: `${when} Some is sent between 12 am and 5 am, which solar cannot do, so check ${check}, and the clock.` };
+  if (middle < 8 || middle > 20) return { fit: 'odd', text: `${when} Solar should peak near the middle of the day, so check ${check}, the place and the clock.` };
+  if (share(DEEP_NIGHT) >= SOME) return { fit: 'odd', text: `${when} Some is sent between 12 am and 5 am, which solar cannot do, so check ${check}, the place and the clock.` };
   const isSolar = share(NIGHT) <= HARDLY && hours.length <= LONGEST && middle >= MIDDAY[0] && middle <= MIDDAY[1];
   if (isSolar) return { fit: 'solar', text: `${when} That looks like solar.` };
-  return { fit: 'unsure', text: `${when} Solar alone usually sends most in the middle of the day. If this does not fit your home, check ${check}, and the clock.` };
+  return { fit: 'unsure', text: `${when} Solar alone usually sends most in the middle of the day. If this does not fit your home, check ${check}, the place and the clock.` };
 }
 
 export const periodText = ({ period, data }, zone) => dateRange(...periodLabels({ coverage: period, offsetMinutes: data.offsetMinutes, zone }), { short: true });

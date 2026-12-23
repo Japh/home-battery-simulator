@@ -327,7 +327,7 @@ function columnTable(fields) {
       el('tbody', null, firstRows(rows, answers).map((row) => el('tr', null, shown.map((item) => el('td', null, cellOf(row, item)))))))),
     (hidden.length > 0 || (converter.all && canHide)) && el('div', { class: 'unused', id: 'convert-hidden' },
       hidden.length > 0 && el('p', null, `Not used: ${list(hidden.length > names.length ? [...names, `${hidden.length - names.length} more`] : names)}.`),
-      canHide && button(converter.all ? 'Show only the columns in use' : `Show ${most < shown.length + hidden.length ? `${most} of ${shown.length + hidden.length}` : `all ${most}`} columns`, () => {
+      canHide && button(converter.all ? 'Show fewer columns' : `Show ${most < shown.length + hidden.length ? `${most} of ${shown.length + hidden.length}` : `all ${most}`} columns`, () => {
         converter.all = !converter.all;
         app.render();
         app.focus(converter.all ? `convert-column-${hidden[0].index}` : 'convert-all');
