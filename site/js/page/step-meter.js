@@ -6,7 +6,7 @@ import { el } from './dom.js';
 import { middleCut } from './format.js';
 import { button, disclosure, facts, radioField, section, selectField } from './forms.js';
 import { chooseNmi, chooseRole, describeReadings, missingText, ROLE_NAMES } from './meter-entry.js';
-import { allZones, ELSEWHERE, ownClock, placeOf, PLACES } from './places.js';
+import { allZones, ELSEWHERE, ownClock, placeName, placeOf, PLACES } from './places.js';
 import { implausibleTexts } from './report-data.js';
 import { stepPage } from './step-frame.js';
 
@@ -26,8 +26,6 @@ export function placeFields(app, prefix) {
   }
   return fields;
 }
-
-const placeName = ({ place, zone }) => placeOf(place)?.name ?? zone.replaceAll('_', ' ');
 
 const hasChannelQuestion = ({ channels, askChannels }) => askChannels || channels.some(({ role }) => !role);
 

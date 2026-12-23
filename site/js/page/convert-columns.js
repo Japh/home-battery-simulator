@@ -97,12 +97,14 @@ export function setUse(answers, index, use) {
 
 // Keys and arrows go through the choices of a list one by one, and each is a change. So every further change from the same
 // list, with nothing else changed since, starts again from the answers as they were before the first. What was only passed by
-// takes nothing away from other columns. `converter.trial` is { id, before, after }.
+// takes nothing away from other columns and leaves no questions behind. `converter.trial` is { id, before, after }.
 export function tryOut(converter, id, change) {
   const { answers, trial } = converter;
-  const stamp = () => JSON.stringify({ ...answers, roles: [...answers.roles] });
-  const before = trial?.id === id && trial.after === stamp() ? trial.before : { ...answers };
-  Object.assign(answers, before);
+  const stamp = () => JSON.stringify([{ ...answers, roles: [...answers.roles] }, converter.dates]);
+  const copy = (some) => ({ ...some, roles: new Map(some.roles) });
+  const before = trial?.id === id && trial.after === stamp() ? trial.before : { answers: copy(answers), opened: new Set(converter.opened) };
+  Object.assign(answers, copy(before.answers));
+  converter.opened = new Set(before.opened);
   change();
   converter.trial = { id, before, after: stamp() };
 }
@@ -113,15 +115,21 @@ export const valueUse = ({ unit }) => marked('value', unit);
 export const readingUses = (unit) => (unit === null ? [['', UNSETTLED['value-unclear']], ...READINGS] : READINGS);
 
 // What to show of the file, from left to right: { index, name } for a column, or { first, last, name } for the readings of a
-// whole day. With many columns those without a use are in `hidden`, unless `all` is asked for or they are in `kept`.
+// whole day. With many columns those without a use are in `hidden`, unless `all` is asked for or they are in `kept`. `most` is
+// how many `all` would show, and `canHide` whether it makes a difference.
 export function previewColumns(columns, answers, { all = false, kept = new Set() } = {}) {
   const { layout, firstColumn: first, lastColumn: last } = answers;
-  const isDay = layout === 'wide' && first !== null && last !== null && last > first && last < columns.length;
+  const isRange = layout === 'wide' && first !== null && last !== null && last > first && last < columns.length;
+  // A column among them that also has another use needs its own chooser, to be put right.
+  const isDay = isRange && [answers.dateColumn, answers.qualityColumn, answers.kind === 'typed' ? answers.typeColumn : null].every((index) => !(index !== null && index >= first && index <= last));
   const items = isDay ? [
     ...columns.slice(0, first), { first, last, name: `${columns[first].name} to ${columns[last].name}` }, ...columns.slice(last + 1)
   ] : columns;
   const isUsed = ({ index }) => index === undefined || kept.has(index) || useOf(answers, index) !== 'none';
-  const used = items.filter(isUsed);
-  if (all || items.length <= FEW || used.length < 2) return { shown: items.slice(0, MOST), hidden: items.slice(MOST) };
-  return { shown: used, hidden: items.filter((item) => !isUsed(item)) };
+  const used = items.filter(isUsed).length;
+  const canHide = items.length > FEW && used >= 2;
+  let room = all || !canHide ? Math.max(MOST - used, 0) : 0; // for columns without a use
+  const [shown, hidden] = [[], []];
+  for (const item of items) (isUsed(item) || room-- > 0 ? shown : hidden).push(item);
+  return { shown, hidden, most: Math.max(Math.min(items.length, MOST), used), canHide };
 }

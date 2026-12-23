@@ -95,7 +95,7 @@ export function describeConversion(data, { summary, preview }, zoneName) {
     period: { start, end, leftOut },
     perDay: { import: bought?.perDay ?? null, export: sent?.perDay ?? null },
     usualDay: { import: usualDay(bought), export: usualDay(sent) },
-    sentHours: sent && busiestHours(sent.hourly), views, ...countGaps(data, summary.start, summary.end)
+    views, ...countGaps(data, summary.start, summary.end)
   };
 }
 
@@ -103,15 +103,29 @@ export const perDayText = (value) => (value === null ? 'None in this file' : `${
 
 const TO_CHECK = { columns: 'what each column holds', typed: 'what each name means', signed: 'what a minus sign means' };
 
-// { text, isOdd } about when power is sent, for the hours from busiestHours() or null without any. Solar peaks near the
-// middle of the day. `kind` is how the file writes bought and sent.
-export function describeSentHours(hours, kind) {
+const NIGHT = [21, 22, 23, 0, 1, 2, 3, 4]; // next to no sun anywhere in Australia, by the clock on the wall
+const DEEP_NIGHT = [0, 1, 2, 3, 4]; // nor does a battery that sends the solar of the day in the evening last until here
+const SOME = 0.05; // of the power sent
+const HARDLY = 0.03; // a home with a battery sends a little all the time
+const LONGEST = 8; // hours that hold most of what solar sends, on the longest days
+const MIDDAY = [10, 15]; // where the middle of those hours can be, for panels facing east to west and with daylight saving
+
+// { fit, text } about when power is sent. `hourly` has the kWh of each hour of a usual day, or is null if the file has none,
+// and `kind` is how the file writes bought and sent. `fit` is 'solar' only if it can hardly be anything else, 'odd' if solar
+// alone cannot be the reason, and 'unsure' for the rest, such as a battery that sends in the evening.
+export function describeSentHours(hourly, kind) {
   const check = Object.hasOwn(TO_CHECK, kind) ? TO_CHECK[kind] : 'how power sent is written';
-  if (!hours) return { isOdd: true, text: `No power is sent to the grid. If this home has solar, check ${check}.` };
-  const middle = (hours.from + hours.length / 2) % 24;
-  const isOdd = middle < 9 || middle > 16;
+  const hours = hourly && busiestHours(hourly);
+  if (!hours) return { fit: 'unsure', text: `No power is sent to the grid. If this home has solar, check ${check}.` };
+  const total = hourly.reduce((sum, value) => sum + value, 0);
+  const share = (some) => some.reduce((sum, hour) => sum + hourly[hour], 0) / total;
   const when = `Most power is sent between ${hoursText(hours)}.`;
-  return { isOdd, text: isOdd ? `${when} Solar should peak near the middle of the day, so check ${check}, and the clock.` : `${when} With solar, this should be the middle of the day.` };
+  const middle = (hours.from + hours.length / 2) % 24;
+  if (middle < 8 || middle > 20) return { fit: 'odd', text: `${when} Solar should peak near the middle of the day, so check ${check}, and the clock.` };
+  if (share(DEEP_NIGHT) >= SOME) return { fit: 'odd', text: `${when} Some is sent between 12 am and 5 am, which solar cannot do, so check ${check}, and the clock.` };
+  const isSolar = share(NIGHT) <= HARDLY && hours.length <= LONGEST && middle >= MIDDAY[0] && middle <= MIDDAY[1];
+  if (isSolar) return { fit: 'solar', text: `${when} That looks like solar.` };
+  return { fit: 'unsure', text: `${when} Solar alone usually sends most in the middle of the day. If this does not fit your home, check ${check}, and the clock.` };
 }
 
 export const periodText = ({ period, data }, zone) => dateRange(...periodLabels({ coverage: period, offsetMinutes: data.offsetMinutes, zone }), { short: true });

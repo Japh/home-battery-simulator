@@ -247,7 +247,8 @@ legend.heading + * { clear: both; padding-top: 14px; margin-top: 0; }
 .chart rect.bought { fill: var(--bought); }
 .midday { stroke: var(--supply); stroke-width: 2; stroke-dasharray: 6 5; }
 .shape { display: flex; gap: 10px; max-width: none; padding: 14px 16px; border-radius: 12px; }
-.shape.fine { background: var(--good-bg); }
+.shape.unsure { background: var(--page); }
+.shape.solar { background: var(--good-bg); }
 .shape.odd { background: var(--note-bg); }
 .to-come { display: flex; flex-direction: column; gap: 10px; justify-content: center; min-height: 300px; padding: 28px; border: 2px dashed var(--supply); border-radius: 14px; }
 .to-come > .strong { font-size: 1.1875rem; }

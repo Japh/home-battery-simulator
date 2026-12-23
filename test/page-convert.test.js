@@ -5,7 +5,7 @@ import { CONVERTER_CODES } from '../site/js/codes.js';
 import { convert } from '../site/js/convert.js';
 import { cellFlows } from '../site/js/detail.js';
 import { parseNem12 } from '../site/js/nem12.js';
-import { clockChanges, describeClockFit, describeConversion, describeSentHours, downloadName, periodText } from '../site/js/page/conversion.js';
+import { clockChanges, describeClockFit, describeConversion, downloadName, periodText } from '../site/js/page/conversion.js';
 import {
   changeTimeColumn, changeZone, checkAnswers, columnsOf, commaQuestion, energyCheck, energyKey, fieldOfError, fileDoubt, isAuroraMapping, mappingOf, midnightSample,
   numberColumns, startAnswers, startAuroraAnswers, timeHint, typesOf, usesPlace
@@ -21,6 +21,7 @@ import { dateText, direct, HOBART, readingsOf, table, timeText, usage } from './
 import { buildReadings, suggestRoles } from '../site/js/readings.js';
 import { timeZone } from '../site/js/time.js';
 
+const TASMANIA = { place: 'tas', zone: HOBART };
 const SYDNEY = 'Australia/Sydney';
 const { toLocal } = timeZone(HOBART);
 const READINGS = usage('2025-06-20', '2025-06-27', 30);
@@ -121,11 +122,7 @@ test('the preview shows both clock changes', () => {
   for (const row of views[1].rows) assert.equal(row.import, known.get(row.start));
 });
 
-test('solar at night is pointed out', () => {
-  assert.equal(describeSentHours({ from: 9, to: 15, length: 6 }, 'columns').isOdd, false);
-  assert.equal(describeSentHours({ from: 21, to: 3, length: 6 }, 'columns').isOdd, true);
-  assert.match(describeSentHours({ from: 21, to: 3, length: 6 }, 'typed').text, /what each name means, and the clock\.$/);
-  assert.match(describeSentHours(null, 'signed').text, /^No power is sent to the grid\. If this home has solar, check what a minus sign means\.$/);
+test('a download is named after its file', () => {
   assert.equal(downloadName('my.home.csv'), 'my.home-nem12.csv');
   assert.equal(downloadName('.csv'), 'meter-data-nem12.csv');
 });
@@ -348,12 +345,16 @@ test('going through the choices of a list with the keys takes nothing away from 
   const answers = { ...startAnswers(many, BRISBANE), ...structuredClone(EMPTY), unit: 'kWh', clock: 'local', timeMarks: 'start', qualityColumn: null };
   for (const [index, use] of [[0, 'date'], [1, 'time-start'], [6, 'type'], [3, 'value-kWh']]) setUse(answers, index, use);
   answers.clock = 'standard';
-  const converter = { answers, trial: null };
+  const converter = { answers, trial: null, dates: null, opened: new Set(['convert-clock']) };
   const start = structuredClone(answers);
   for (const [use] of usesFor(answers, 'type').flatMap(([, list]) => list)) tryOut(converter, 'convert-column-6', () => setUse(answers, 6, use));
   assert.notDeepEqual(answers, start);
   tryOut(converter, 'convert-column-6', () => setUse(answers, 6, 'type'));
   assert.deepEqual(answers, start);
+  // A question that came up on the way is gone as well.
+  converter.opened.add('convert-value');
+  tryOut(converter, 'convert-column-6', () => setUse(answers, 6, 'type'));
+  assert.deepEqual([...converter.opened], ['convert-clock']);
   // Something else was changed in between, and that stays.
   tryOut(converter, 'convert-column-6', () => setUse(answers, 6, 'none'));
   answers.unit = 'Wh';
@@ -374,13 +375,23 @@ test('the readings of a whole day are one column, and columns without a use are 
   assert.deepEqual([names(shown), hidden.length], [['Date', 'Time', 'Used kWh', 'Sent kWh'], 30]);
   assert.equal(previewColumns(columnsOf(more, found), found, { kept: new Set([5]) }).shown.length, 5);
   assert.equal(previewColumns(columnsOf(more, found), found, { all: true }).hidden.length, 0);
+  // Of a very wide file not all is shown, but always what is in use.
+  const names400 = columnsOf(table(Array.from({ length: 400 }, (_, i) => `C${i}`).join(), Array(400).fill('1').join()), { headerLine: '1' });
+  const far = { ...found, dateColumn: 0, timeColumn: 1, import: [398], export: [399] };
+  for (const all of [false, true]) {
+    const { shown: some, hidden: rest, most } = previewColumns(names400, far, { all });
+    assert.ok([0, 1, 398, 399].every((index) => some.some((one) => one.index === index)));
+    assert.deepEqual([some.length, rest.length, most], all ? [300, 100, 300] : [4, 396, 300]);
+  }
+  // A column among the readings with another use can be seen and changed.
+  assert.ok(previewColumns(columnsOf(source, answers), { ...answers, qualityColumn: 9 }).shown.some(({ index }) => index === 9));
 });
 
 test('only what is open is asked, it stays once asked, and the rest is summed up', () => {
   const answers = startAnswers(long, HOBART);
   const converter = { table: long, answers, aurora: false, opened: new Set(), midnight: null };
   const asked = () => {
-    keepOpen(converter.opened, checkAnswers(long, answers), converter);
+    keepOpen(converter, checkAnswers(long, answers));
     return questionsOf(converter, { aurora: false });
   };
   const first = asked();
@@ -391,9 +402,9 @@ test('only what is open is asked, it stays once asked, and the rest is summed up
   assert.deepEqual(asked(), first);
   setUse(answers, 2, 'none');
   assert.ok(asked().includes('energy'));
-  assert.match(workedOut(converter, asked()).join(', '), /^one reading in each row, names in row 1/);
+  assert.match(workedOut(converter, asked(), TASMANIA).join(', '), /^one reading in each row, names in row 1/);
   const aurora = { table: long, answers, aurora: true, opened: new Set() };
-  keepOpen(aurora.opened, [], aurora);
+  keepOpen(aurora, []);
   assert.deepEqual(questionsOf(aurora, { aurora: true }), []);
 });
 

@@ -15,6 +15,7 @@ export const PLACES = [
 export const ELSEWHERE = 'other';
 
 export const placeOf = (id) => PLACES.find((place) => place.id === id) ?? null;
+export const placeName = ({ place, zone }) => placeOf(place)?.name ?? zone.replaceAll('_', ' ');
 
 // Zones where a NEM12 file may not use UTC+10, with a name for their own time.
 const OWN_CLOCKS = {

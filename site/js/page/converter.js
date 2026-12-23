@@ -7,11 +7,11 @@
 import { previewColumns, readingUses, setUse, tryOut, useOf, usesFor, valueUse } from './convert-columns.js';
 import {
   ASK_QUALITY, changeZone, checkAnswers, clockOptions, columnsOf, commaQuestion, dateQuestion, energyCheck, energyKey, fieldOfError,
-  firstRows, hasOwnClock, isAuroraMapping, isChecked, mappingKey, mappingOf, numberColumns, timeHint, typesOf, wideText
+  firstRows, hasOwnClock, isAuroraMapping, isChecked, mappingKey, mappingOf, numberColumns, timeHint, typesOf, usesPlace, wideText
 } from './convert-entry.js';
 import { previewCard } from './convert-preview.js';
 import { inPageOrder, keepOpen, midnightQuestion, questionsOf, workedOut } from './convert-questions.js';
-import { describeClockFit } from './conversion.js';
+import { describeClockFit, describeSentHours } from './conversion.js';
 import { DAY } from '../time.js';
 import { el } from './dom.js';
 import { capitalise, date, list, middleCut, numberWord } from './format.js';
@@ -62,7 +62,9 @@ function createFields(app, derived) {
       if (chosen !== null) setUse(answers, Number(chosen), use);
     })
   });
-  return { choose, app, converter, answers, rows, derived, meter, problem, set, columns, optionsOf, column, opened, wide: answers.layout === 'wide' };
+  // While the row of names is wrong nothing else is a problem, but a list without a choice is still needed.
+  const isShown = (id, answer) => opened.has(id) || answers[answer] === null;
+  return { choose, isShown, app, converter, answers, rows, derived, meter, problem, set, columns, optionsOf, column, opened, wide: answers.layout === 'wide' };
 }
 
 // ---- The questions, by their names in convert-questions.js: { title, contents }
@@ -70,7 +72,7 @@ function createFields(app, derived) {
 const SAME = 'same';
 
 function whenQuestion(fields) {
-  const { choose, answers, column, opened, wide, problem, optionsOf, columns } = fields;
+  const { choose, answers, column, isShown, opened, wide, problem, optionsOf, columns } = fields;
   const joined = !wide && answers.dateIn === 'one';
   const timeAt = joined ? SAME : answers.dateIn === 'two' ? answers.timeColumn : null;
   const changeTime = (chosen) => choose('convert-time', () => {
@@ -81,7 +83,7 @@ function whenQuestion(fields) {
   return {
     title: wide ? 'Which column has the dates?' : 'Where are the dates and times?',
     contents: [
-      opened.has('convert-date') && column('convert-date', 'Date', 'dateColumn', joined ? 'joined-unclear' : 'date'),
+      isShown('convert-date', 'dateColumn') && column('convert-date', 'Date', 'dateColumn', joined ? 'joined-unclear' : 'date'),
       !wide && opened.has('convert-time') && selectField({
         id: 'convert-time', label: 'Time', value: timeAt, choose: timeAt === null ? 'Choose' : null, error: problem('convert-time'),
         options: [[SAME, 'In the same column as the date'], ...optionsOf(columns.filter(({ index }) => index !== answers.dateColumn))], change: changeTime
@@ -111,10 +113,10 @@ function marksQuestion({ answers, rows, set, problem }) {
   };
 }
 
-function readingsQuestion({ answers, rows, columns, optionsOf, set, problem }) {
+function readingsQuestion({ choose, answers, rows, columns, optionsOf, problem }) {
   const one = (id, label, field) => selectField({
     id, label, value: answers[field], choose: answers[field] === null ? 'Choose' : null, error: problem(id), options: optionsOf(columns),
-    change: (value) => set({ [field]: value === null ? null : Number(value) })
+    change: (value) => choose(id, () => { answers[field] = value === null ? null : Number(value); })
   });
   return {
     title: 'Which columns have the readings?',
@@ -154,32 +156,32 @@ function flowField(fields, flow) {
 const KINDS = [['all', 'Every reading is power bought'], ['signed', 'One row for each day, with minus signs'], ['typed', 'Separate rows, with a column saying which is which']];
 const rolesOffered = ['import', 'export', 'separate', 'ignore'].map((role) => [role, ROLE_NAMES.get(role)]);
 
-function typeFields({ app, answers, rows, problem, column, opened, wide }) {
+function typeFields({ choose, answers, rows, problem, column, isShown, wide }) {
   const types = typesOf(rows, answers).slice(0, 20);
   return [
-    !wide && opened.has('convert-value') && column('convert-value', 'Column with the readings', 'valueColumn', valueUse(answers)),
-    (wide || opened.has('convert-type')) && column('convert-type', 'Column that says which is which', 'typeColumn', 'type'),
+    !wide && isShown('convert-value', 'valueColumn') && column('convert-value', 'Column with the readings', 'valueColumn', valueUse(answers)),
+    (wide || types.length === 0 || isShown('convert-type', 'typeColumn')) && column('convert-type', 'Column that says which is which', 'typeColumn', 'type'),
     types.map((type, index) => {
       const role = answers.roles.get(type) ?? null;
       return selectField({
         id: `convert-role-${index}`, label: `${type ? `“${middleCut(type)}”` : 'An empty cell'} means`, value: role, choose: role ? null : 'Choose',
-        options: rolesOffered, error: problem(`convert-role-${index}`), change: (value) => app.convertEdit(() => answers.roles.set(type, value))
+        options: rolesOffered, error: problem(`convert-role-${index}`), change: (value) => choose(`convert-role-${index}`, () => answers.roles.set(type, value))
       });
     })
   ];
 }
 
 function energyQuestion(fields) {
-  const { app, answers, rows, set, problem, column, opened, wide } = fields;
+  const { app, choose, answers, rows, set, problem, column, isShown, wide } = fields;
   const { kind } = answers;
   const check = energyCheck(rows, answers);
   return {
     title: 'What was measured?',
     contents: [
-      wide && radioField({ id: 'convert-kind', legend: 'Power bought and sent are in', value: kind, error: problem('convert-kind'), options: KINDS, change: (value) => set({ kind: value }) }),
+      wide && radioField({ id: 'convert-kind', legend: 'Power bought and sent are in', value: kind, error: problem('convert-kind'), options: KINDS, change: (value) => choose('convert-kind', () => { answers.kind = value; }) }),
       kind === 'columns' && !wide && [flowField(fields, 'import'), flowField(fields, 'export')],
       kind === 'signed' && [
-        !wide && opened.has('convert-signed') && column('convert-signed', 'Column with the readings', 'signedColumn', 'signed'),
+        !wide && isShown('convert-signed', 'signedColumn') && column('convert-signed', 'Column with the readings', 'signedColumn', 'signed'),
         radioField({
           id: 'convert-positive', legend: 'A minus sign means', value: answers.positive === null ? null : answers.positive === 'import' ? 'export' : 'import', error: problem('convert-positive'),
           options: [['export', FLOWS.export], ['import', FLOWS.import]], change: (minus) => set({ positive: minus === 'export' ? 'import' : 'export' })
@@ -214,9 +216,9 @@ function clockQuestion(fields) {
   const fit = derived.value && !own ? describeClockFit({ ...derived.value, clock: answers.clock }, meter.zone) : null;
   const title = 'Which clock do the times use?';
   return {
-    title,
+    title: own ? 'Is this where the home is?' : title,
     contents: [placeFields(app, 'convert'),
-      own ? el('p', null, 'The times in this file say which clock they use, so there is nothing to choose.') : [
+      own ? el('p', null, 'The times in this file name their own clock, so only the place is needed. It sets the hours in the picture.') : [
         radioField({
           id: 'convert-clock', legend: title, value: answers.clock, error: problem('convert-clock'),
           options: clockOptions(meter.zone, new Date().getFullYear()), change: (clock) => set({ clock })
@@ -258,8 +260,18 @@ function datesQuestion({ app, converter, problem }) {
   };
 }
 
+const headerQuestion = ({ app, converter, answers, set, problem }) => ({
+  title: 'Which row has the column names?',
+  contents: textField({
+    id: 'convert-header', label: 'Row with the column names', hint: 'Enter 0 if there is none.', value: answers.headerLine, error: problem('convert-header'), most: 7,
+    input: (headerLine) => set({ headerLine }),
+    // Not `change`: a wrong number moves the field among the questions, and the browser does not see that the new one was typed in.
+    blur: () => app.whenReleased(() => { converter.touched.add('convert-header'); app.render(); })
+  })
+});
+
 const QUESTIONS = {
-  dates: datesQuestion, when: whenQuestion, order: orderQuestion, marks: marksQuestion, readings: readingsQuestion, energy: energyQuestion,
+  header: headerQuestion, dates: datesQuestion, when: whenQuestion, order: orderQuestion, marks: marksQuestion, readings: readingsQuestion, energy: energyQuestion,
   comma: commaField, unit: unitQuestion, clock: clockQuestion, quality: qualityQuestion
 };
 
@@ -272,8 +284,10 @@ function questions(fields, asked) {
     return el('section', { id: `convert-ask-${name}`, class: 'asked', 'aria-labelledby': `convert-ask-${name}-title` },
       el('h3', { id: `convert-ask-${name}-title` }, asked.length > 1 ? `${i + 1}. ${title}` : title), contents);
   };
-  return section('convert-questions', asked.length > 0 ? `${things(asked.length)} only you can answer` : 'Everything was worked out from your file', {},
-    asked.length === 0 && el('p', null, 'Check the result, then use this data.'),
+  // A problem of the whole file belongs to no question.
+  const isStuck = derived.problems.length > 0;
+  return section('convert-questions', asked.length > 0 ? `${things(asked.length)} only you can answer` : isStuck ? 'There is nothing to answer here' : 'Everything was worked out from your file', {},
+    asked.length === 0 && el('p', null, isStuck ? 'But the file cannot be converted yet. The reason is with the preview.' : 'Check the result, then use this data.'),
     !derived.aurora && converter.aurora && converter.datesMatter && el('p', { class: 'note', id: 'convert-dates-off' },
       'Early-morning dates are now used as they are written. They can only be corrected with Tasmanian time and the columns this file came with.'),
     asked.map(part));
@@ -303,7 +317,7 @@ const dayChooser = ({ answers, set }, { name }) => el('select', {
 
 function columnTable(fields) {
   const { app, converter, answers, rows, columns } = fields;
-  const { shown, hidden } = previewColumns(columns, answers, converter);
+  const { shown, hidden, most, canHide } = previewColumns(columns, answers, converter);
   const isDay = ({ first }) => first !== undefined;
   const cellOf = (row, item) => (isDay(item) ? `${row.slice(item.first, item.first + 3).join(' · ')} …` : middleCut(row[item.index] ?? ''));
   const names = hidden.slice(0, 6).map(({ name }) => `“${middleCut(name, 24)}”`);
@@ -311,28 +325,25 @@ function columnTable(fields) {
     el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'The start of your file' }, el('table', { class: 'columns' },
       el('thead', null, el('tr', null, shown.map((item) => el('th', { scope: 'col' }, el('span', null, middleCut(item.name)), isDay(item) ? dayChooser(fields, item) : chooser(fields, item))))),
       el('tbody', null, firstRows(rows, answers).map((row) => el('tr', null, shown.map((item) => el('td', null, cellOf(row, item)))))))),
-    hidden.length > 0 && el('div', { class: 'unused', id: 'convert-hidden' },
-      el('p', null, `Not used: ${list(hidden.length > names.length ? [...names, `${hidden.length - names.length} more`] : names)}.`),
-      !converter.all && button(`Show all ${shown.length + hidden.length} columns`, () => {
-        converter.all = true;
+    (hidden.length > 0 || (converter.all && canHide)) && el('div', { class: 'unused', id: 'convert-hidden' },
+      hidden.length > 0 && el('p', null, `Not used: ${list(hidden.length > names.length ? [...names, `${hidden.length - names.length} more`] : names)}.`),
+      canHide && button(converter.all ? 'Show only the columns in use' : `Show ${most < shown.length + hidden.length ? `${most} of ${shown.length + hidden.length}` : `all ${most}`} columns`, () => {
+        converter.all = !converter.all;
         app.render();
-        app.focus(`convert-column-${hidden[0].index}`);
+        app.focus(converter.all ? `convert-column-${hidden[0].index}` : 'convert-all');
       }, { kind: 'link', id: 'convert-all' }))
   ];
 }
 
-function layoutFields({ app, converter, answers, set, problem }) {
-  return [
-    radioField({
-      id: 'convert-layout', legend: 'Each row of the file holds', value: answers.layout, options: [['long', 'One reading'], ['wide', 'One day of readings']],
-      change: (layout) => set({ layout, kind: layout === 'wide' && answers.kind === 'columns' ? null : layout === 'long' && answers.kind !== 'signed' && answers.kind !== 'typed' ? 'columns' : answers.kind })
-    }),
-    textField({
-      id: 'convert-header', label: 'Row with the column names', hint: 'Enter 0 if there is none.', value: answers.headerLine, error: problem('convert-header'), most: 7,
-      input: (headerLine) => set({ headerLine }), change: () => app.whenReleased(() => { converter.touched.add('convert-header'); app.render(); })
-    })
-  ];
+function changeLayout(answers, layout) {
+  const { kind } = answers;
+  Object.assign(answers, { layout, kind: layout === 'wide' && kind === 'columns' ? null : layout === 'long' && kind !== 'signed' && kind !== 'typed' ? 'columns' : kind });
 }
+
+const layoutField = ({ choose, answers }) => radioField({
+  id: 'convert-layout', legend: 'Each row of the file holds', value: answers.layout, options: [['long', 'One reading'], ['wide', 'One day of readings']],
+  change: (layout) => choose('convert-layout', () => changeLayout(answers, layout))
+});
 
 function midnightField({ converter, answers, set }) {
   const midnight = midnightQuestion(converter);
@@ -344,14 +355,14 @@ function midnightField({ converter, answers, set }) {
 
 // Everything that no chooser has and that is not among the questions stays here, to be changed.
 function columnsCard(fields, asked) {
-  const { converter, answers, wide } = fields;
+  const { converter, answers, meter, wide } = fields;
   const inside = [['readings', wide], ['marks', wide], ['energy', wide || answers.kind !== 'columns'], ['unit', true], ['clock', true]]
     .filter(([name, isThere]) => isThere && !asked.includes(name)).map(([name]) => name);
   return section('convert-columns', 'What each column holds', { kind: 'card' },
     el('p', null, 'Worked out from your file. Change any that are wrong.'),
     columnTable(fields),
-    disclosure('convert-more', `Also worked out: ${workedOut(converter, asked).join(', ')}`,
-      el('div', { class: 'fields' }, layoutFields(fields), midnightField(fields)),
+    disclosure('convert-more', `Also worked out: ${workedOut(converter, asked, meter).join(', ')}`,
+      el('div', { class: 'fields' }, layoutField(fields), !asked.includes('header') && headerQuestion(fields).contents, midnightField(fields)),
       inside.map((name) => el('div', { id: `convert-set-${name}`, class: 'stack' }, QUESTIONS[name](fields).contents))));
 }
 
@@ -361,7 +372,8 @@ export function converterContents(app) {
   const { state: { converter }, converting } = app;
   const derived = { ...converting, problems: inPageOrder(converting.problems) };
   const { aurora, answers } = converter;
-  keepOpen(converter.opened, derived.problems, converter);
+  const isDoubtful = !usesPlace(converter.table, answers) && derived.value?.perDay.export > 0 && describeSentHours(derived.value.usualDay.export, answers.kind).fit !== 'solar';
+  keepOpen(converter, derived.problems, isDoubtful);
   const fields = createFields(app, derived);
   // Columns of numbers that were not recognised may well be power, so they are not put away with the others.
   if (converter.kept.size === 0) numberColumns(converter.table, answers).slice(0, 8).forEach(({ index }) => converter.kept.add(index));

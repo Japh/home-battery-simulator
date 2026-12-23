@@ -80,3 +80,8 @@ test('errors keep their code and details', async () => {
   await answerJob({ number: 7, job: 'read', input: { id: 1, file: { text: async () => '' }, zone: 'UTC' } }, (reply) => replies.push(reply));
   assert.deepEqual(replies, [{ number: 7, error: { name: 'InputError', code: 'empty-file', details: {} } }]);
 });
+
+test('work that can be left out gives an error when no worker can start, and never runs on the page', async () => {
+  const create = createBackground({ open: () => { throw new Error('blocked'); }, answer: () => assert.fail('it ran on the page') });
+  for (let i = 0; i < 2; i++) assert.ok((await createLane(() => create({ orPage: false })).run('exampleYear', {})).error);
+});

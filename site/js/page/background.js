@@ -28,7 +28,8 @@ function openWorker() {
 export function createBackground({ open = openWorker, answer = answerJob, patience = PATIENCE } = {}) {
   let isPageOnly = false;
 
-  return function createWorker() {
+  // With `orPage` false nothing runs on the page: without a worker there is an error instead. That is for what can be left out.
+  return function createWorker({ orPage = true } = {}) {
     const listeners = { message: [], error: [], messageerror: [] };
     const tell = (type, event) => { if (!isStopped) for (const listener of listeners[type]) listener(event); };
     let isStopped = false;
@@ -47,7 +48,11 @@ export function createBackground({ open = openWorker, answer = answerJob, patien
     }
 
     // The pause lets the page show what it is doing before a long job.
-    const runOnPage = (message) => setTimeout(() => { if (!isStopped) answer(message, (data) => tell('message', { data })); });
+    const runOnPage = (message) => setTimeout(() => {
+      if (isStopped) return;
+      if (orPage) answer(message, (data) => tell('message', { data }));
+      else tell('error', {});
+    });
 
     function giveUp() {
       if (!waiting || isStopped) return;

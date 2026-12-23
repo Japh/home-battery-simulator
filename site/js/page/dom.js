@@ -55,8 +55,10 @@ function patch(old, fresh) {
   old.handlers = fresh.handlers ?? {};
   listen(old);
   if (old.handlers.draw) return; // its contents are drawn afterwards
+  // Read first: a list loses its value when the options that are new move out of it.
+  const wanted = PROPERTIES.filter((name) => name in fresh && old.nodeName !== 'OPTION' && old.nodeName !== 'LI').map((name) => [name, fresh[name]]);
   patchChildren(old, [...fresh.childNodes]);
-  for (const name of PROPERTIES) if (name in fresh && old.nodeName !== 'OPTION' && old.nodeName !== 'LI' && old[name] !== fresh[name]) old[name] = fresh[name];
+  for (const [name, value] of wanted) if (old[name] !== value) old[name] = value;
 }
 
 function patchChildren(parent, fresh) {

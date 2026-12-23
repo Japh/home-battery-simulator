@@ -51,10 +51,11 @@ function figures({ converter, meter }, { value }, app) {
 }
 
 function shape({ answers }, { value }) {
-  const { text: about, isOdd } = describeSentHours(value.sentHours, answers.kind);
+  const { text: about, fit } = describeSentHours(value.usualDay.export, answers.kind);
+  const sign = { solar: '✓', odd: '!' }[fit];
   return [
     el('div', { class: 'chart', id: 'convert-chart', role: 'img', 'aria-label': `Power bought and sent in each hour of an average day. ${about}`, draw: (node, width) => drawShape(node, width, value.usualDay) }),
-    el('p', { class: `shape ${isOdd ? 'odd' : 'fine'}` }, el('strong', { 'aria-hidden': 'true' }, isOdd ? '!' : '✓'), el('span', null, about))
+    el('p', { class: `shape ${fit}` }, sign && el('strong', { 'aria-hidden': 'true' }, sign), el('span', null, about))
   ];
 }
 

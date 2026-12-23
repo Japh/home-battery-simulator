@@ -1,6 +1,7 @@
 // Choosing, reading and converting a file: the actions of `app` for them. `app` is described in main.js.
 
 import { describeSentHours, downloadName } from './conversion.js';
+import { tryOut } from './convert-columns.js';
 import { fileDoubt, startAnswers, startAuroraAnswers } from './convert-entry.js';
 import { placeChanged } from './converter.js';
 import { el } from './dom.js';
@@ -141,7 +142,7 @@ export function addFileActions(app, { lane, announce }) {
   };
 
   // Another place can change which clock the file uses.
-  app.convertAt = (isMoved) => app.convertEdit(() => { if (isMoved) placeChanged(app.state); });
+  app.convertAt = (isMoved) => app.convertEdit(() => { if (isMoved) tryOut(app.state.converter, 'convert-place', () => placeChanged(app.state)); });
 
   // Work that was stopped for the example goes on.
   app.resumeConverter = () => { if (app.state.converter) convertSoon(0); };
@@ -169,7 +170,7 @@ export function addFileActions(app, { lane, announce }) {
     }
     app.render();
     if (converter.next) converter.next();
-    else announce(outcome.result ? `Preview: ${describeSentHours(outcome.result.sentHours, converter.answers.kind).text}` : app.converting.problems.at(-1)?.text ?? '');
+    else announce(outcome.result ? `Preview: ${describeSentHours(outcome.result.usualDay.export, converter.answers.kind).text}` : app.converting.problems.at(-1)?.text ?? '');
   }
 
   // Goes on with a finished conversion, or shows what is in the way. If it is still running, goes on after it.

@@ -7,7 +7,7 @@ const describedBy = (...ids) => ids.filter(Boolean).join(' ') || null;
 const errorText = (id, error) => error && el('p', { class: 'error', id: `${id}-error` }, el('span', null, unbroken(error)));
 const hintText = (id, hint) => hint && el('span', { class: 'hint', id: `${id}-hint` }, hint);
 
-export function textField({ id, label, hint, value, unit, before, error, note, big = false, wide = false, most = 20, input, change, type = 'text', numeric = true }) {
+export function textField({ id, label, hint, value, unit, before, error, note, big = false, wide = false, most = 20, input, change, blur = null, type = 'text', numeric = true }) {
   return el('div', { class: `field${big ? ' big' : ''}${error ? ' wrong' : note ? ' unsure' : ''}` },
     el('label', { for: id }, label), hintText(id, hint),
     el('div', { class: 'control' },
@@ -16,7 +16,7 @@ export function textField({ id, label, hint, value, unit, before, error, note, b
         id, type, value, class: wide ? 'wide' : null, maxlength: type === 'text' ? most : null, autocomplete: 'off',
         inputmode: type === 'text' && numeric ? 'decimal' : null, 'aria-invalid': error ? 'true' : null,
         'aria-describedby': describedBy(before && `${id}-before`, unit && `${id}-unit`, hint && `${id}-hint`, note && `${id}-note`, error && `${id}-error`),
-        input: (event) => input(event.target.value), change
+        input: (event) => input(event.target.value), change, blur
       }),
       unit && el('span', { id: `${id}-unit` }, unit)),
     note && el('p', { class: 'field-note', id: `${id}-note` }, note), errorText(id, error));

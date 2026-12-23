@@ -196,7 +196,7 @@ app.answer = () => {
   return worded;
 };
 
-app.exampleYear = createExampleYear(createLane(createWorker), () => render());
+app.exampleYear = createExampleYear(createLane(() => createWorker({ orPage: false })), () => render());
 
 const closeUps = createCloseUps(createLane(createWorker), () => render());
 
