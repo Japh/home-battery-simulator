@@ -6,7 +6,7 @@ import { currencyOf, MONTHS, shortDay, shortMonth, WEEKDAYS } from './format.js'
 import { bullets, button, checkboxField, disclosure, radioField, selectField, table, textField } from './forms.js';
 import { OTHER } from './paint.js';
 import { paintClass, painter } from './painter.js';
-import { groupName, NAME_LENGTH, newTime, typeOf } from './plan-entry.js';
+import { completeTimes, groupName, NAME_LENGTH, newTime, typeOf } from './plan-entry.js';
 import { markTyped } from './plan-times.js';
 import { stepPage } from './step-frame.js';
 
@@ -32,16 +32,21 @@ const editTimes = (app, change, touched) => app.edit(() => {
 
 function timeFields(app, group, name, time) {
   const id = `time-${time.id}`;
-  const set = (field) => (text) => editTimes(app, () => { time[field] = text; });
+  const change = (changes, touched) => editTimes(app, () => {
+    Object.assign(time, changes);
+    // These are times given on purpose, so any that were put aside are done with.
+    if (completeTimes({ times: [time] }).length > 0) app.state.plan.kept = [];
+  }, touched);
+  const set = (field) => (text) => change({ [field]: text });
   const part = (field, label) => textField({
     id: `${id}-${field}`, label, type: 'time', value: time[field], error: app.problem(`${id}-${field}`), input: set(field), change: () => app.touch(`${id}-${field}`)
   });
   return el('div', { class: 'stack time', id },
-    selectField({ id: `${id}-days`, label: 'Days', value: time.days, options: DAY_OPTIONS, change: (value) => editTimes(app, () => { time.days = value; }) }),
+    selectField({ id: `${id}-days`, label: 'Days', value: time.days, options: DAY_OPTIONS, change: (value) => change({ days: value }) }),
     time.days === 'choose' && checkboxField({
       id: `${id}-days-list`, legend: 'Which days?', small: true, error: app.problem(`${id}-days-list`),
       options: WEEK.map((day) => ({ value: day, name: shortDay(day), fullName: WEEKDAYS[day], checked: time.chosen.includes(day) })),
-      change: (day, on) => editTimes(app, () => { time.chosen = toggle(time.chosen, day, on); }, `${id}-days-list`)
+      change: (day, on) => change({ chosen: toggle(time.chosen, day, on) }, `${id}-days-list`)
     }),
     el('div', { class: 'pair' }, part('from', 'From'), part('to', 'To')),
     group.times.length > 1 && button('Remove this time', () => app.remove(`rate-${group.id}-add`, 'Time', () => {
@@ -54,6 +59,10 @@ function groupFields(app, group, index) {
   const { plan } = app.state;
   const id = `rate-${group.id}`;
   const name = groupName(group, index);
+  const editMonths = (changes, touched) => editTimes(app, () => {
+    Object.assign(group, changes);
+    Object.assign(app.state.view, { brush: group.id, stripMonth: null }); // the rows go to a month of this rate
+  }, touched);
   return el('fieldset', { class: `stack exact ${paintClass(plan, group.id)}`, id }, el('legend', { class: 'heading' }, name),
     textField({
       id: `${id}-name`, label: 'Name', value: group.name, wide: true, most: NAME_LENGTH, numeric: false, error: app.problem(`${id}-name`),
@@ -67,13 +76,13 @@ function groupFields(app, group, index) {
     }, { kind: 'link', id: `${id}-add` }),
     selectField({
       id: `${id}-months`, label: 'Months', value: group.months, options: [['all', 'All year'], ['some', 'Some months']],
-      change: (value) => editTimes(app, () => { group.months = value; })
+      change: (value) => editMonths({ months: value })
     }),
     group.months === 'some' && checkboxField({
       id: `${id}-months-list`, legend: 'Which months?', small: true, error: app.problem(`${id}-months-list`),
       hint: 'Add a rate for each season, with the months it applies. Times not covered use the rate for all other times.',
       options: MONTHS.map((_, m) => ({ value: m + 1, name: shortMonth(m + 1), checked: group.chosenMonths.includes(m + 1) })),
-      change: (month, on) => editTimes(app, () => { group.chosenMonths = toggle(group.chosenMonths, month, on); }, `${id}-months-list`)
+      change: (month, on) => editMonths({ chosenMonths: toggle(group.chosenMonths, month, on) }, `${id}-months-list`)
     }),
     plan.groups.length > 1 && button(`Remove ${name}`, () => app.remove('plan-add-rate', name, () => {
       plan.groups = plan.groups.filter((one) => one !== group);

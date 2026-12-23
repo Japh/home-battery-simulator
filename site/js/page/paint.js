@@ -2,6 +2,7 @@
 // The times in the plan are the only record of when each rate applies. The rows are worked out from them, and
 // painting writes them again, so the two always agree. Nothing here touches the page itself.
 
+import { checkPlan } from '../plan.js';
 import { DAY } from '../time.js';
 import { capitalise, clockTime, list, MONTHS } from './format.js';
 import { completeTimes, daysOf, describeDays, describeMonths, groupName, hasHours, newTime, timeFrom, typeOf } from './plan-entry.js';
@@ -14,10 +15,15 @@ export const OTHER = 'other'; // stands for all other times where a rate's id is
 export const OTHER_NAME = 'All other times';
 
 const EVERY_MONTH = MONTHS.map((_, m) => m + 1);
-const monthsOf = (group) => (group.months === 'all' ? EVERY_MONTH : group.chosenMonths);
+export const monthsOf = (group) => (group.months === 'all' ? EVERY_MONTH : group.chosenMonths);
 const isAllYear = (group) => monthsOf(group).length === 12;
 export const isSeasonal = ({ groups }) => groups.some((group) => !isAllYear(group));
 export const appliesIn = (group, month) => monthsOf(group).includes(month);
+
+// The rates that painting starts from. From one rate all day they are without hours, and one that was left without any
+// month is for all of them, as the months are not on the page then.
+export const startOf = (plan) => (plan.type === 'flat'
+  ? plan.groups.map((group) => ({ ...group, times: [], ...(monthsOf(group).length === 0 ? { months: 'all' } : {}) })) : plan.groups);
 
 // ---- Spans: { day, from, to }, where `to` can be past midnight, up to 2880. Its day and month are those it starts on.
 
@@ -134,12 +140,21 @@ export function describeCell({ id, days }, nameOf) {
   return `not the same on each day: ${names([...new Set(days.flatMap((parts) => parts.flatMap(({ ids }) => (ids.length ? ids : [OTHER]))))])}`;
 }
 
+// Pairs of rates that cover the same hours at some time of the year, as { key, groups }. That can also be early on the
+// first of a month, after an evening of the month before, which the rows do not show.
+export function clashesOf(groups) {
+  const periods = groups.flatMap((group) => (monthsOf(group).length === 0 ? [] : completeTimes(group).map((time) => ({ group, period: { ...time, name: '', rate: group.id, months: isAllYear(group) ? null : monthsOf(group) } }))));
+  const problems = checkPlan({ clock: 'local', baseRate: 0, exportRate: 0, supplyPerDay: 0, periods: periods.map(({ period }) => period) });
+  const pairs = problems.filter(({ code }) => code === 'periods-overlap').map(({ periodIndex, otherIndex }) => [periods[otherIndex].group, periods[periodIndex].group]);
+  return [...new Map(pairs.map((pair) => [pair.map(({ id }) => id).join(), { key: pair.map(({ id }) => id).join(), groups: pair }])).values()];
+}
+
 // ---- Painting
 
 const isBlank = ({ from, to }) => !from && !to;
 
-// The plan's times with some whole hours changed, as { type, groups, next, blocked, nights }. `rows` are indexes of ROWS, `hours`
-// is [first, last], `id` the rate to paint, or OTHER to clear, and `month` the month being looked at.
+// The plan's times with some whole hours changed, as { type, groups, next, blocked, refused }. `rows` are indexes of
+// ROWS, `hours` is [first, last], `id` the rate to paint, or OTHER to clear, and `month` the month being looked at.
 //
 // - Only those hours change, on the days of those rows. Part hours, single days and rates that have nothing to do with
 //   it keep their times.
@@ -148,11 +163,15 @@ const isBlank = ({ from, to }) => !from && !to;
 //   hours also applies in months that the painted one does not, taking its place would change those too. Such hours
 //   are left alone, and `blocked` has the rates in the way.
 // - In a rate for some months, the hours after midnight belong to the month of the evening before. Without that evening
-//   they would move by a day where the months begin and end, so nothing is painted then, and `nights` has the rate.
+//   they would move by a day where the months begin and end, so nothing is painted then, and `refused` is
+//   { why: 'night', groups } with the rate.
+// - Nor is anything painted if two rates would then clash early on the first of a month. `refused` is
+//   { why: 'clash', groups } with the two.
 // - From one rate all day it starts with no hours.
 export function paint(plan, { rows, hours: [first, last], id, month }) {
   let { next } = plan;
-  const before = plan.type === 'flat' ? plan.groups.map((group) => ({ ...group, times: [newTime(next++)] })) : plan.groups;
+  const before = plan.type === 'flat' ? startOf(plan).map((group) => ({ ...group, times: [newTime(next++)] })) : plan.groups;
+  const refuse = (why, some) => ({ type: plan.type, groups: plan.groups, next: plan.next, blocked: [], refused: { why, groups: some } });
   const target = before.find((group) => group.id === id) ?? null;
   const shareMonths = (a, b) => monthsOf(a).some((one) => monthsOf(b).includes(one));
   const isWithin = (inner, outer) => monthsOf(inner).every((one) => monthsOf(outer).includes(one));
@@ -186,7 +205,7 @@ export function paint(plan, { rows, hours: [first, last], id, month }) {
   }
 
   const nights = before.filter((group) => !isAllYear(group) && spans.get(group).some(({ cutOff }) => cutOff));
-  if (nights.length > 0) return { type: plan.type, groups: plan.groups, next: plan.next, blocked: [], nights };
+  if (nights.length > 0) return refuse('night', nights);
 
   const groups = before.map((group) => {
     if (!changed.has(group)) return group;
@@ -200,7 +219,10 @@ export function paint(plan, { rows, hours: [first, last], id, month }) {
     const all = [...times, ...unfinished];
     return { ...group, times: all.length > 0 ? all : [newTime(next++)] };
   });
-  return { type: hasHours({ groups }) ? 'times' : null, groups, next, blocked: [...blocked], nights };
+  const known = isSeasonal({ groups }) ? new Set(clashesOf(before).map(({ key }) => key)) : null;
+  const clash = known && clashesOf(groups).find(({ key }) => !known.has(key));
+  if (clash) return refuse('clash', clash.groups);
+  return { type: hasHours({ groups }) ? 'times' : null, groups, next, blocked: [...blocked], refused: null };
 }
 
 // ---- Words
@@ -217,16 +239,23 @@ export function describeHours(group) {
   return texts.join('; ') + months;
 }
 
-// The whole result, one sentence for each rate.
-export function describePlan(plan) {
+// The whole result, one sentence for each rate. `month` is the one the rows show, and `later` how much later the hours
+// come in daylight saving, such as "an hour", or null if they stay the same on the clock.
+export function describePlan(plan, { month = null, later = null } = {}) {
   if (plan.type === 'flat') return ['One rate all day, every day.'];
   if (typeOf(plan) === null) return ['No hours are painted yet.'];
-  return plan.groups.map((group, index) => {
+  const names = plan.groups.map(groupName);
+  const texts = plan.groups.map((group, i) => {
     const hours = describeHours(group);
-    const name = groupName(group, index);
-    if (hours) return `${capitalise(name)} is ${hours}.`;
-    return `${capitalise(name)} has no hours yet.`;
+    if (!hours) return `${capitalise(names[i])} has no hours yet.`;
+    return `${capitalise(names[i])} is ${hours}${monthsOf(group).length === 0 ? ', once you choose its months' : ''}.`;
   });
+  if (later) texts.push(`These hours are in standard time. ${isSeasonal(plan) ? 'Any that apply during daylight saving come' : 'During daylight saving they come'} ${later} later on your clock.`);
+  if (month !== null && isSeasonal(plan)) {
+    const away = names.filter((_, i) => !appliesIn(plan.groups[i], month));
+    texts.push(`The rows show ${MONTHS[month - 1]}${away.length > 0 ? `, when ${list(away)} ${away.length === 1 ? 'does' : 'do'} not apply` : ''}.`);
+  }
+  return texts;
 }
 
 // A mark for each rate, to tell the colours apart where there are several: its first letter, or its number if two

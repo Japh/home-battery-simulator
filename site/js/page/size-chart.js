@@ -12,7 +12,10 @@ import { describeSize, hoursText, seasonNames } from './size-words.js';
 
 const HEIGHT = 340;
 const ABOVE = 30; // room for the figure over the highest bar
+const DAY_LINE = 21; // and of a line of a season's name
 const LABEL = 28; // the height of the name on a line
+
+const dayWidth = (words) => textWidth(words) * 1.25; // it is larger than other text
 
 const known = new WeakMap(); // readings -> { zone, needs }
 
@@ -36,34 +39,50 @@ function placeNames(lines, taken, width) {
   });
 }
 
-// `seasons` are { day, needs } with the two seasons that have figures, and `batteries` { capacity, name }.
+// A name in as many lines as it needs, of words.
+function wrap(words, width) {
+  const lines = [];
+  for (const word of words.split(' ')) {
+    const longer = `${lines.at(-1)} ${word}`;
+    if (lines.length > 0 && dayWidth(longer) <= width) lines[lines.length - 1] = longer;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// `seasons` are { day, short, needs } with the two seasons that have figures, and `batteries` { capacity, name }.
 export function drawSize(node, width, { seasons, batteries }) {
   const most = Math.max(...seasons.flatMap(({ needs }) => [needs.solar.typical, needs.bought.typical]), ...batteries.map(({ capacity }) => capacity)) || 1;
   const base = ABOVE + HEIGHT;
   const y = (value) => base - (value / most) * HEIGHT;
-  const gap = width < 420 ? 28 : 48;
+  const gap = width < 180 ? 10 : width < 420 ? 28 : 48;
   const inset = width < 420 ? 4 : 12;
   const each = (width - 2 * inset - gap * (seasons.length - 1)) / seasons.length;
   const bars = [];
   const figures = [];
   const taken = [];
-  seasons.forEach(({ day, needs }, i) => {
+  const bar = (each - 10) / 2;
+  const wideOf = (words) => textWidth(words) * 1.1;
+  // With very large text there is no room for the unit, so it goes below.
+  const isTight = textWidth('00.0 kWh') > bar + 10;
+  const days = seasons.map(({ day, short }) => [...(seasons.every((one) => dayWidth(one.day) <= each + gap / 2) ? [day] : wrap(short, each)), ...(isTight ? ['in kWh'] : [])]);
+  seasons.forEach(({ needs }, i) => {
     const left = inset + i * (each + gap);
-    const bar = (each - 10) / 2;
-    [[needs.solar.typical, 'sent'], [needs.bought.typical, 'bought-overnight']].forEach(([value, name], k) => {
+    [[needs.solar.typical, 'sent'], [needs.bought.typical, 'bought-outside']].forEach(([value, name], k) => {
       const x = left + k * (bar + 10);
       // The box ends at the base line, which hides the round corners there.
       if (value > 0) bars.push(svg('svg', { x, y: 0, width: bar, height: base }, rect(0, y(value), bar, base - y(value) + 8, name, { rx: 6 })));
-      const words = kwh(value);
-      figures.push(text(x + bar / 2, y(value) - 7, 'middle', words, 'strong figure'));
-      const wide = textWidth(words) * 1.1;
-      taken.push({ x: x + bar / 2 - wide / 2, y: y(value) - 22, width: wide, height: 20 });
+      const words = isTight ? kwh(value).replace(/\s.*/, '') : kwh(value);
+      const wide = wideOf(words);
+      const middle = Math.min(Math.max(x + bar / 2, wide / 2), width - wide / 2);
+      figures.push(text(middle, y(value) - 7, 'middle', words, 'strong figure'));
+      taken.push({ x: middle - wide / 2, y: y(value) - 22, width: wide, height: 20 });
     });
-    figures.push(text(left + each / 2, base + 26, 'middle', day, 'strong day'));
+    days[i].forEach((words, k) => figures.push(text(left + each / 2, base + 26 + k * DAY_LINE, 'middle', words, 'strong day')));
   });
-  const lines = batteries.map(({ capacity, name }) => ({ y: y(capacity), name }));
+  const lines = batteries.map(({ capacity, name }) => ({ y: y(capacity), name: textWidth(name) + 20 > width ? `${capacity} kWh` : name }));
   const labels = placeNames(lines, taken, width);
-  frame(node, width, base + 36, bars, line(0, base, width, base, 'base'), lines.map((one) => rect(0, one.y - 2, width, 4, 'holds')), figures,
+  frame(node, width, base + 36 + (Math.max(...days.map((lines) => lines.length)) - 1) * DAY_LINE, bars, line(0, base, width, base, 'base'), lines.map((one) => rect(0, one.y - 2, width, 4, 'holds')), figures,
     labels.map(({ x, top, width: wide, name }) => [rect(x, top, wide, LABEL, 'holds-name', { rx: 8 }), text(x + wide / 2, top + 18.5, 'middle', name, 'holds-text')]));
 }
 
@@ -93,7 +112,7 @@ export function sizeCard(app) {
   const names = seasonNames(seasonsOf(exam.zone));
   const read = ({ capacity }) => checkAmount(capacity, 'capacity', '', currencyOf(plan.currency)).value;
   const entered = quotes.list.map((quote, index) => ({ name: quoteName(quote, index), short: shorten(quoteName(quote, index)), capacity: read(quote) }));
-  const seasons = ['summer', 'winter'].filter((season) => needs[season]).map((season) => ({ day: names[season].day, inIt: names[season].inIt, needs: needs[season] }));
+  const seasons = ['summer', 'winter'].filter((season) => needs[season]).map((season) => ({ day: names[season].day, short: names[season].short, inIt: names[season].inIt, needs: needs[season] }));
   const typed = entered.filter(({ capacity }) => capacity !== undefined);
   const words = entered.length > 1 && typed.length > 0 && seasons.length > 0
     ? bullets(entered.map(({ name, capacity }) => `${name}${capacity === undefined ? '' : `, ${capacity} kWh`}: ${describeSize(needs, names, capacity)}`))
@@ -107,7 +126,8 @@ export function sizeCard(app) {
   const label = `${seasons.map((one) => `${one.day}: ${kwh(one.needs.solar.typical)} of spare solar, and ${kwh(one.needs.bought.typical)} bought ${hoursText(one.needs.hours)}`).join('. ')}. ${batteries.map(({ name }) => `${name}. `).join('')}`.trim();
   return card(words,
     el('div', { class: 'chart size', role: 'img', 'aria-label': label, draw: (node, width) => drawSize(node, width, { seasons, batteries }) }),
-    el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch sent' }), 'Spare solar'), el('span', null, el('i', { class: 'swatch bought-overnight' }), capitalise(bought.trim()))),
-    el('p', { class: 'small muted' }, 'The middle day of the season. Spare solar is what this home sends to the grid. Power bought leaves out the hours when it usually sends more than it buys.'),
+    el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch sent' }), 'Spare solar'), el('span', null, el('i', { class: 'swatch bought-outside' }), capitalise(bought.trim()))),
+    el('p', { class: 'small muted' }, 'Each figure is the middle value of the season’s days, so the two can come from different days. Spare solar is what this home sends to the grid.',
+      seasons.some(({ needs: { hours } }) => hoursText(hours) !== 'all day') && ' Its solar hours are the shortest stretch with every hour in which, over the season, it sends more than it buys.'),
     figuresTable(seasons));
 }

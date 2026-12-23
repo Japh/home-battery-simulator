@@ -26,6 +26,43 @@ export function markTyped(plan) {
   plan.timesFrom = 'person';
 }
 
+// The hours as they are now, to come back to. `kept` has the last ones put aside at its end.
+const timesOf = ({ groups, clock, timesFrom, filled }) => ({ groups, clock, timesFrom, filled });
+const hoursOnly = ({ groups }) => JSON.stringify(groups.map(({ id, times, months, chosenMonths }) => [id, times.map(({ id: _, ...time }) => time), months, chosenMonths]));
+const isSameTimes = (a, b) => hoursOnly(a) === hoursOnly(b);
+
+// Puts aside the hours that a plan had before, as painting from one rate all day starts without any.
+export function keepTimes(plan, before) {
+  if (hasHours(before) && !isSameTimes(before, plan)) plan.kept = [...plan.kept.filter((one) => !isSameTimes(one, before)), timesOf(before)];
+}
+
+// What bringBackTimes() would bring back: the hours behind one rate all day, or the last ones put aside, or null.
+const timesToBringBack = (plan) => (plan.type === 'flat' && hasHours(plan) ? plan : plan.kept.at(-1) ?? null);
+
+// The hours in the plan now take their place, at the other end, so that using this again and again goes round all of
+// them. Names and prices stay as they were last entered.
+export function bringBackTimes(plan) {
+  const earlier = timesToBringBack(plan);
+  if (earlier !== plan) {
+    const left = plan.kept.slice(0, -1);
+    const groups = earlier.groups.map((group) => {
+      const { name, rate } = plan.groups.find(({ id }) => id === group.id) ?? group;
+      return { ...group, name, rate };
+    });
+    plan.kept = hasHours(plan) ? [timesOf(plan), ...left] : left;
+    Object.assign(plan, { groups, clock: earlier.clock ?? plan.clock, timesFrom: earlier.timesFrom, filled: earlier.filled });
+  }
+  plan.type = 'times';
+}
+
+// The button for that, or null.
+export function bringBackText(plan, suggested) {
+  const earlier = timesToBringBack(plan);
+  if (!earlier) return null;
+  if (earlier.timesFrom === 'file') return `Bring back the times from ${suggested && earlier.filled.suggested === suggested ? 'my' : 'a'} file`;
+  return earlier === plan ? 'Bring back my times' : 'Bring back my earlier times';
+}
+
 // Do two names mean the same rate? Yes if they are alike, or if both are a spelling of, say, "Off-peak" and `names`,
 // all those in the file, have only one such rate.
 function meansSame(name, inFile, names) {
@@ -87,7 +124,7 @@ export function fillInTimes(state, year = thisYear()) {
 export function useFileTimes(state, year = thisYear()) {
   const { plan, meter } = state;
   const suggested = timesInFile(state, year);
-  const { type, groups, other, clock, timesFrom, filled } = plan;
+  const { type, groups, other, clock, timesFrom, filled, kept } = plan;
   const { found, rest, left } = pairRates(plan, suggested);
   putTimes(plan, suggested, found, { clocksMove: hasDaylightSaving(meter.zone, year), replaceClock: true });
   // Someone may have entered it the other way round, with the peak price at all other times.
@@ -99,7 +136,8 @@ export function useFileTimes(state, year = thisYear()) {
     plan.other = ''; // it is not clear which prices were for which hours, so ask for them again
   }
   plan.type = 'times';
-  plan.undo = { type, groups, other, clock, timesFrom, filled };
+  plan.kept = [];
+  plan.undo = { type, groups, other, clock, timesFrom, filled, kept };
 }
 
 export function undoFileTimes(plan) {

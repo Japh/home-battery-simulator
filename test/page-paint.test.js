@@ -22,7 +22,7 @@ function withTimes(...times) {
 }
 // Paints in place, as the page does.
 function brush(plan, rows, first, last = first, id = plan.groups[0].id, month = 1) {
-  const { blocked, ...changed } = paint(plan, { rows, hours: [first, last], id, month });
+  const { blocked, refused, ...changed } = paint(plan, { rows, hours: [first, last], id, month });
   Object.assign(plan, changed);
   return blocked;
 }
@@ -203,7 +203,7 @@ test('a seasonal time past midnight keeps its months when other hours are painte
   // Hours after midnight cannot stay without the evening they belong to, so that is left alone.
   const { groups } = plan;
   const clear = (first, last) => paint(plan, { rows: BOTH, hours: [first, last], id: OTHER, month: 1 });
-  assert.deepEqual([clear(23, 23).groups, clear(23, 23).nights], [groups, [groups[0]]]);
+  assert.deepEqual([clear(23, 23).groups, clear(23, 23).refused], [groups, { why: 'night', groups: [groups[0]] }]);
   assert.deepEqual(clear(22, 23).groups, groups);
   assert.deepEqual([timesOf(clear(22, 22).groups[0]), timesOf(clear(0, 1).groups[0]), timesOf(clear(0, 23).groups[0])],
     [['every 12:00-13:00', 'every 23:00-02:00'], ['every 12:00-13:00', 'every 22:00-00:00'], ['every -']]);

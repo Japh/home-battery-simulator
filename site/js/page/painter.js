@@ -1,104 +1,30 @@
 // "Paint your peak hours": the plan's times as two rows of hours that can be painted with the mouse, a finger or the
 // keyboard. paint.js has the rules, and `app` is described in main.js.
-//
-// A stroke is what one press, drag or run of Shift and arrows paints: everything between the hour it began on and the
-// one it has got to. Each move paints again from the plan as it was before the stroke, so going back takes hours off again.
 
 import { el, svg } from './dom.js';
-import { clockTime, list, MONTHS } from './format.js';
+import { clockTime, MONTHS } from './format.js';
 import { button, disclosure, selectField, table } from './forms.js';
 import { addGroup, groupName, hasHours, MOST_RATES, typeOf } from './plan-entry.js';
-import { appliesIn, describeCell, describePlan, hasOverlap, isExact, isSeasonal, marksOf, OTHER, OTHER_NAME, paint, ROWS, rowsOf } from './paint.js';
-import { labelsText, markTyped, MATCH, sourceText } from './plan-times.js';
+import { appliesIn, clashesOf, describeCell, describePlan, hasOverlap, isExact, isSeasonal, marksOf, OTHER, OTHER_NAME, ROWS, rowsOf } from './paint.js';
+import { daylightSaving } from './places.js';
+import { bringBackText, bringBackTimes, labelsText, markTyped, MATCH, sourceText } from './plan-times.js';
 import { hourly } from './report-data.js';
 import { typicalDay } from '../results.js';
+import { laterText } from './clock-strips.js';
+import { brushOf, cellId, createStrokes, monthShown, nameOf, noteShown } from './strokes.js';
 import { timesNote } from './times-note.js';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const TICKS = [0, 4, 6, 8, 12, 16, 18, 20];
 const FIRST = { row: 0, hour: 0 };
-const SLIP = 8; // px a finger can move and still only tap
+const strokes = createStrokes();
 
 const hourText = (hour) => `${clockTime(hour * 60)} to ${clockTime((hour + 1) * 60)}`;
-const cellId = ({ row, hour }) => `hour-${row}-${hour}`;
-
-export const monthShown = ({ view }) => view.stripMonth ?? new Date().getMonth() + 1;
 
 // The class with the colour of a rate, by its place in the plan.
 export const paintClass = ({ groups }, id) => `paint-${id === OTHER ? OTHER : groups.findIndex((group) => group.id === id) + 1}`;
 
-const nameOf = ({ groups }) => (id) => {
-  const index = groups.findIndex((group) => group.id === id);
-  return index < 0 ? OTHER_NAME : groupName(groups[index], index);
-};
-
-// The rate that is painted with: the one chosen if it applies in the month shown, or else the first that does.
-function brushOf({ plan, view }) {
-  const month = monthShown({ view });
-  const usable = plan.groups.filter((group) => appliesIn(group, month));
-  if (view.brush === OTHER && plan.groups.length > 1) return OTHER;
-  return (usable.find(({ id }) => id === view.brush) ?? usable[0])?.id ?? null;
-}
-
-// Why some hours were left as they are. See the rules of paint().
-function stuckText(plan, blocked, nights) {
-  const names = (groups) => list(groups.map(({ id }) => nameOf(plan)(id)));
-  if (nights.length > 0) return `Nothing was changed. ${names(nights)} runs past midnight, and only in some months. Clear its hours after midnight first, or type exact times.`;
-  return `${names(blocked)} ${blocked.length === 1 ? 'covers' : 'cover'} some of these hours in other months too, so those were left as they are. To change them in all of those months, clear them first with “${OTHER_NAME}”.`;
-}
-
 // ---- Painting
-
-let stroke = null; // { from, to, id, month, before, isDone, shift }, or { waiting } for a finger that may be about to scroll
-let isHandled = false; // was the click that follows already dealt with?
-
-function begin(app, from, isExtending = false) {
-  const { plan, view } = app.state;
-  const id = brushOf(app.state);
-  if (id === null) return null;
-  const month = monthShown(app.state);
-  const { type, groups, next, timesFrom, undo } = plan;
-  // Pressing an hour that has the colour already clears it.
-  const isPainted = !isExtending && rowsOf(plan, month)[from.row][from.hour].id === id;
-  view.cell = from;
-  return { from, to: null, id: isPainted ? OTHER : id, month, before: { type, groups, next, timesFrom, undo }, isDone: false, shift: 0 };
-}
-
-// Paints with the pointer. A note that comes or goes above the hours moves them. The page scrolls to make up for it
-// where it can, as the focus is on an hour. The rest is `shift`, so that the pointer stays on the row it was on.
-function extendAt(app, grid, to) {
-  const { top } = grid.getBoundingClientRect();
-  extend(app, to);
-  if (stroke) stroke.shift += grid.getBoundingClientRect().top - top;
-}
-
-function extend(app, to) {
-  if (!stroke || (stroke.to?.row === to.row && stroke.to.hour === to.hour)) return;
-  const { from, id, month, before } = stroke;
-  const { plan, view } = app.state;
-  stroke.to = to;
-  const inOrder = (a, b) => (a < b ? [a, b] : [b, a]);
-  const [top, bottom] = inOrder(from.row, to.row);
-  const { blocked, nights, ...changed } = paint({ ...plan, ...before }, { rows: top === bottom ? [top] : [top, bottom], hours: inOrder(from.hour, to.hour), id, month });
-  const looks = { cell: to, stuck: blocked.length + nights.length > 0 ? { groups: changed.groups, text: stuckText(plan, blocked, nights) } : null };
-  const isChanged = changed.groups.some((group, i) => group !== before.groups[i]) || changed.type !== before.type;
-  if (!isChanged && !stroke.isDone) {
-    app.look(looks); // nothing to paint
-    return;
-  }
-  stroke.isDone = true;
-  app.edit(() => {
-    Object.assign(view, looks);
-    Object.assign(plan, changed);
-    markTyped(plan);
-  });
-}
-
-// Takes back what a stroke did, as when the browser turns it into scrolling.
-function giveUp(app) {
-  if (stroke?.isDone) app.edit(() => Object.assign(app.state.plan, stroke.before));
-  stroke = null;
-}
 
 function nearestCell(grid, { clientX, clientY }) {
   let nearest = null;
@@ -115,95 +41,38 @@ function cellAt(node) {
   return row === undefined ? null : { row: Number(row), hour: Number(hour) };
 }
 
+const topOf = (grid) => () => grid.getBoundingClientRect().top;
+
 const pointing = (app) => ({
   pointerdown(event) {
     const cell = cellAt(event.target);
     if (!cell || event.button !== 0 || !event.isPrimary) return;
-    isHandled = true;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    // A finger may be about to scroll the page. That is known once it moves or lets go.
-    if (event.pointerType !== 'mouse') {
-      stroke = { waiting: cell, x: event.clientX };
-      return;
-    }
-    app.focus(cellId(cell));
-    stroke = begin(app, cell);
-    extendAt(app, event.currentTarget, cell);
+    const { currentTarget: grid, pointerId, pointerType, clientX } = event;
+    grid.setPointerCapture(pointerId);
+    strokes.press(app, { cell, pointerId, isMouse: pointerType === 'mouse', x: clientX, top: topOf(grid) });
   },
   mousedown: (event) => event.preventDefault(), // the focus is on the hour already
   pointermove(event) {
-    if (!stroke) return;
-    if (event.pointerType === 'mouse' && event.buttons === 0) { // it was let go somewhere else
-      stroke = null;
-      return;
-    }
-    if (stroke.waiting) {
-      if (Math.abs(event.clientX - stroke.x) < SLIP) return;
-      const { waiting } = stroke;
-      app.focus(cellId(waiting));
-      stroke = begin(app, waiting);
-      extendAt(app, event.currentTarget, waiting);
-    }
-    if (stroke && event.currentTarget.hasPointerCapture(event.pointerId)) {
-      extendAt(app, event.currentTarget, nearestCell(event.currentTarget, { clientX: event.clientX, clientY: event.clientY + stroke.shift }));
-    }
+    const { currentTarget: grid, pointerId, pointerType, buttons, clientX, clientY } = event;
+    if (!event.isPrimary) return;
+    const cellNear = (shift) => nearestCell(grid, { clientX, clientY: clientY + shift });
+    strokes.move(app, { isMouse: pointerType === 'mouse', isDown: buttons !== 0, x: clientX, top: topOf(grid), cellAt: cellNear });
   },
-  pointerup() {
-    if (stroke?.waiting) {
-      const { waiting } = stroke;
-      app.focus(cellId(waiting));
-      stroke = begin(app, waiting);
-      extend(app, waiting);
-    }
-    stroke = null;
-  },
-  pointercancel() {
-    isHandled = false;
-    if (stroke?.waiting) stroke = null;
-    giveUp(app);
-  },
-  // A screen reader can press an hour without any pointer.
+  pointerup: (event) => { if (event.isPrimary) strokes.release(app, { top: topOf(event.currentTarget) }); },
+  pointercancel: (event) => { if (event.isPrimary) strokes.cancel(app); },
   click(event) {
     const cell = cellAt(event.target);
-    if (cell && !isHandled) {
-      stroke = begin(app, cell);
-      extend(app, cell);
-      stroke = null;
-    }
-    isHandled = false;
+    if (cell) strokes.click(app, { cell, pointerId: event.pointerId, detail: event.detail });
   },
-  // Anything may have changed by the time someone comes back.
   focusout(event) {
-    if (!event.currentTarget.contains(event.relatedTarget)) stroke = null;
+    if (!event.currentTarget.contains(event.relatedTarget)) strokes.leave();
   }
 });
 
-const MOVES = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], Home: [0, -23], End: [0, 23] };
-
 function pressKey(app, event) {
-  const at = cellAt(event.target);
-  if (!at || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === ' ' || event.key === 'Enter') {
-    event.preventDefault();
-    if (event.repeat) return;
-    stroke = begin(app, at);
-    extend(app, at);
-    return;
-  }
-  const move = MOVES[event.key];
-  if (!move) return;
-  event.preventDefault();
-  const limit = (value, most) => Math.min(Math.max(value, 0), most);
-  const to = { row: limit(at.row + move[0], ROWS.length - 1), hour: limit(at.hour + move[1], 23) };
-  if (event.shiftKey) {
-    // Goes on with what Space began, or starts painting here.
-    if (!stroke || stroke.waiting) stroke = begin(app, at, true);
-    extend(app, to);
-  } else {
-    stroke = null;
-    app.look({ cell: to });
-  }
-  app.focus(cellId(to));
+  const cell = cellAt(event.target);
+  if (!cell || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (strokes.key(app, { key: event.key, isShift: event.shiftKey, isRepeat: event.repeat, cell })) event.preventDefault();
 }
 
 // ---- The bars: power bought in each hour of the day
@@ -316,11 +185,12 @@ function top(app) {
   const isFlat = plan.type === 'flat';
   const several = plan.groups.length > 1 && !isFlat;
   const isPeak = plan.groups.length === 1 && /^peak$/i.test(plan.groups[0].name.trim());
-  const isInUse = typeOf(plan) === 'times' && plan.timesFrom === 'file' && plan.filled.suggested === times.suggested;
+  // Those behind one rate all day have a button of their own.
+  const isInUse = hasHours(plan) && plan.timesFrom === 'file' && plan.filled.suggested === times.suggested;
   const isOffered = times.suggested && !isInUse && times.difference !== 'same' && times.difference !== 'different' && times.difference !== 'clock' && !plan.undo;
   return el('div', { class: 'painter-top', id: 'plan-top' },
     el('div', null, el('h2', { id: 'plan-check-title', tabindex: '-1' }, isPeak ? 'Paint your peak hours' : 'Paint your hours'),
-      el('p', null, several ? 'Choose a rate, then click or drag across its hours. Click again to clear them.' : 'Click or drag across the hours that cost more.',
+      el('p', null, several ? 'Choose a rate, then click or drag along a row to paint its hours. Click again to clear them.' : 'Click or drag along a row to paint the hours that cost more.',
         meter.exam?.readings ? ` The bars show when this home buys power${times.clocksMove && plan.clock === 'standard' ? ', on standard time' : ''}.` : ' With a meter file, bars here show when your home buys power.')),
     el('div', { class: 'painter-buttons' },
       button('One rate all day', () => app.edit(() => { plan.type = isFlat ? null : 'flat'; }), { id: 'plan-flat', 'aria-pressed': String(isFlat) }),
@@ -329,16 +199,21 @@ function top(app) {
 
 function below(app, rows) {
   const { state, derived: { times } } = app;
-  const { plan, view } = state;
+  const { plan } = state;
   const isTimes = typeOf(plan) === 'times';
-  const isStuck = view.stuck?.groups === plan.groups;
+  const month = monthShown(state);
+  const later = isTimes && times.clocksMove && plan.clock === 'standard' ? laterText({ shift: daylightSaving(state.meter.zone, new Date().getFullYear()) }) : null;
+  const note = noteShown(state);
+  const back = bringBackText(plan, times.suggested);
   return [
     isTimes && !isExact(rows) && el('p', { class: 'small', id: 'plan-partly' }, 'An hour in two colours is not one rate throughout, or not on every day of its row. Painting over it sets the whole hour on all of those days.'),
-    isTimes && hasOverlap(rows) && el('p', { class: 'error', id: 'plan-overlap' }, el('span', null, 'Two rates cover some of the same hours. Paint those hours, or change the times.')),
-    isStuck && el('p', { class: 'field-note', role: 'status', id: 'plan-stuck' }, view.stuck.text),
-    el('div', { class: 'painted', role: 'status', id: 'plan-painted' }, describePlan(plan).map((text) => el('p', null, text))),
-    plan.type === 'flat' && hasHours(plan) && button('Bring back my times', () => {
-      app.edit(() => { plan.type = null; });
+    isTimes && clashesOf(plan.groups).length > 0 && el('p', { class: 'error', id: 'plan-overlap' }, el('span', null, hasOverlap(rows)
+      ? 'Two rates cover some of the same hours. Paint those hours, or change the times.' : 'Two rates cover some of the same hours in another month, or early on the first of one. Change the times.')),
+    // It is always there, so that screen readers say what comes into it.
+    el('div', { role: 'status', id: 'plan-stuck' }, note && el('p', { class: 'field-note' }, note)),
+    el('div', { class: 'painted', role: 'status', id: 'plan-painted' }, describePlan(plan, { month, later }).map((text) => el('p', null, text))),
+    back && button(back, () => {
+      app.edit(() => bringBackTimes(plan));
       app.focus('plan-flat');
     }, { kind: 'link', id: 'plan-times-back' }),
     isTimes && (timesNote(app, 'plan') ?? (times.difference === 'same' && plan.timesFrom === 'person' && el('p', { class: 'small' }, MATCH)))
@@ -362,14 +237,14 @@ export function painter(app, exact) {
     top(app),
     source ? el('p', { id: 'plan-times-source' }, source) : typeOf(plan) !== 'times' && times.suggested && el('p', null, labelsText(times.suggested)),
     chooser(app),
-    typeOf(plan) === 'times' && isSeasonal(plan) && selectField({
+    plan.type !== 'flat' && isSeasonal(plan) && selectField({
       id: 'plan-strip-month', label: 'Month shown', hint: 'Some rates only apply in some months. Painting a rate changes every month it applies in.', value: month, options: MONTHS.map((name, m) => [m + 1, name]),
       change: (value) => app.look({ stripMonth: Number(value), stuck: null })
     }),
     error && el('p', { class: 'error', id: 'plan-type-error' }, el('span', null, error)),
     bars && el('p', { class: 'hidden-visually' }, describeBars(bars)),
     hoursGrid(app, rows, error),
-    el('p', { class: 'keys', id: 'plan-keys' }, 'Arrow keys move. Space paints an hour, or clears it. Shift with an arrow key paints on from there.'),
+    el('p', { class: 'keys', id: 'plan-keys' }, 'On a keyboard, arrow keys move. Space paints an hour, or clears it. Shift with an arrow key paints on from there.'),
     // The ids keep these when something comes in above them, and so what is open and the focus.
     el('div', { class: 'painter-end', id: 'plan-below' }, below(app, rows), exact, bars && barsTable(bars)));
 }

@@ -126,6 +126,16 @@ test('hours mean different rates, and without any the page asks for them or for 
   assert.equal(typeOf({ ...plan, type: 'flat' }), 'flat');
 });
 
+test('a rate that only has a number is asked for by its name', () => {
+  const plan = filled();
+  addGroup(plan);
+  addGroup(plan).rate = '0.30';
+  const texts = checkPlanEntry(plan).problems.map(({ link }) => link);
+  assert.ok(texts.includes('Enter the shoulder rate') && texts.includes('Enter the rate for Rate 3 in cents'), texts.join());
+  plan.groups[2].rate = '';
+  assert.ok(checkPlanEntry(plan).problems.some(({ text }) => text === 'Enter the rate for Rate 3.'));
+});
+
 test('a rate without hours is one thing to fix, not two empty fields', () => {
   const plan = filled();
   const shoulder = addGroup(plan);

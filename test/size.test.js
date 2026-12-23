@@ -83,23 +83,28 @@ const say = (summer, winter, capacity, by = names) => describeSize({ summer, win
 
 test('the sentence about the size follows from the figures', () => {
   const [summer, winter] = [need([4, 20, 33], 7), need([0, 5, 12], 14)];
-  assert.equal(say(summer, winter, 9.6), 'In summer there is usually enough spare solar to fill it. In winter there is usually too little spare solar to fill it. It holds at least as much as this home usually buys overnight in summer, but not in winter.');
-  assert.equal(say(summer, winter, 4), 'In summer there is enough spare solar to fill it every day. In winter there is usually enough spare solar to fill it. It holds less than this home usually buys overnight.');
-  assert.equal(say(summer, winter, 40), 'In summer and in winter, there is never enough spare solar in one day to fill it. It holds at least as much as this home usually buys overnight.');
-  assert.equal(say(summer, winter, 25), 'In summer there is usually too little spare solar to fill it. In winter there is never enough spare solar in one day to fill it. It holds at least as much as this home usually buys overnight.');
-  assert.equal(say(need([5, 6, 7], 3), need([5, 6, 7], 3), 2), 'In summer and in winter, there is enough spare solar to fill it every day. It holds less than this home usually buys overnight.');
-  assert.equal(say(summer, need(5, 3), 5), 'In summer there is usually enough spare solar to fill it. In winter there is enough spare solar to fill it every day. It holds at least as much as this home usually buys overnight in winter, but not in summer.');
+  assert.equal(say(summer, winter, 9.6), 'In summer there is usually enough spare solar to fill it. In winter there is usually too little spare solar to fill it. It holds at least as much as this home usually buys outside its solar hours in summer, but not in winter.');
+  assert.equal(say(summer, winter, 4), 'In summer there is enough spare solar to fill it every day. In winter there is usually enough spare solar to fill it. It holds less than this home usually buys outside its solar hours.');
+  assert.equal(say(summer, winter, 40), 'In summer and in winter, there is never enough spare solar in one day to fill it. It holds at least as much as this home usually buys outside its solar hours.');
+  assert.equal(say(summer, winter, 25), 'In summer there is usually too little spare solar to fill it. In winter there is never enough spare solar in one day to fill it. It holds at least as much as this home usually buys outside its solar hours.');
+  assert.equal(say(need([5, 6, 7], 3), need([5, 6, 7], 3), 2), 'In summer and in winter, there is enough spare solar to fill it every day. It holds less than this home usually buys outside its solar hours.');
+  assert.equal(say(summer, need(5, 3), 5), 'In summer there is usually enough spare solar to fill it. In winter there is enough spare solar to fill it every day. It holds at least as much as this home usually buys outside its solar hours in winter, but not in summer.');
+});
+
+test('a stretch that is not a night is not called one', () => {
+  const day = need(5, 9, { from: 13, to: 11 });
+  assert.equal(say(day, day, 10), 'In summer and in winter, there is never enough spare solar in one day to fill it. It holds at least as much as this home usually buys outside its solar hours.');
 });
 
 test('without solar, a season, a capacity or a known hemisphere it still says only what is so', () => {
   const none = need(0, 12, { from: 0, to: 24 });
   assert.equal(say(none, none, 10), 'In summer and in winter, there is no spare solar to fill it. It holds less than this home usually buys in a day.');
-  assert.equal(say(need(20, 7), need(2, 15, { from: 0, to: 24 }), 10), 'In summer there is enough spare solar to fill it every day. In winter there is never enough spare solar in one day to fill it. It holds less than this home usually buys in a day in winter. It holds at least as much as this home usually buys overnight in summer.');
-  assert.equal(say(need(20, 7), null, 10), 'In summer there is enough spare solar to fill it every day. It holds at least as much as this home usually buys overnight in summer. Your file has too few whole days in winter to show one.');
+  assert.equal(say(need(20, 7), need(2, 15, { from: 0, to: 24 }), 10), 'In summer there is enough spare solar to fill it every day. In winter there is never enough spare solar in one day to fill it. It holds less than this home usually buys in a day in winter. It holds at least as much as this home usually buys outside its solar hours in summer.');
+  assert.equal(say(need(20, 7), null, 10), 'In summer there is enough spare solar to fill it every day. It holds at least as much as this home usually buys outside its solar hours in summer. Your file has too few whole days in winter to show one.');
   assert.equal(say(null, null, 10), 'Your file has too few whole days in summer or in winter to show a typical one.');
   assert.equal(say(need(20, 7), need(5, 14)), 'Enter a usable capacity to compare it with a typical day.');
   assert.equal(say(need(20, 0, null), need(20, 0, null), 10), 'In summer and in winter, there is enough spare solar to fill it every day.');
   const months = seasonNames({ ...SOUTH, known: false });
-  assert.equal(say(need(20, 7), need(20, 14), 10, months), 'From Dec to Feb and from Jun to Aug, there is enough spare solar to fill it every day. It holds at least as much as this home usually buys overnight from Dec to Feb, but not from Jun to Aug.');
+  assert.equal(say(need(20, 7), need(20, 14), 10, months), 'From Dec to Feb and from Jun to Aug, there is enough spare solar to fill it every day. It holds at least as much as this home usually buys outside its solar hours from Dec to Feb, but not from Jun to Aug.');
   assert.equal(months.summer.day, 'A day in Dec to Feb');
 });

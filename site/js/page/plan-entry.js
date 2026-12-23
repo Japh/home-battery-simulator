@@ -15,13 +15,14 @@ const DAY_SETS = { every: EVERY_DAY, weekdays: [1, 2, 3, 4, 5], weekend: [0, 6] 
 export const newTime = (id) => ({ id, days: 'every', chosen: [], from: '', to: '' });
 const newGroup = (id, name) => ({ id, name, rate: '', times: [newTime(id + 1)], months: 'all', chosenMonths: [] });
 
-// `clock` is 'local', 'standard' or null while nobody has said. `next` is the next unused id. The last three are
+// `clock` is 'local', 'standard' or null while nobody has said. `next` is the next unused id. The last four are
 // for plan-times.js: `timesFrom` says who gave the times, null, 'file' or 'person', `filled` is what was used from
-// a file, and `undo` is what the person's own times were while that can be undone.
+// a file, `undo` is what the person's own times were while that can be undone, and `kept` has times put aside that can
+// still be brought back.
 export function newPlan() {
   return {
     type: null, rate: '', groups: [newGroup(1, 'Peak')], other: '', clock: null, feedIn: '', supply: '', currency: 'dollar', next: 3,
-    timesFrom: null, filled: null, undo: null
+    timesFrom: null, filled: null, undo: null, kept: []
   };
 }
 
@@ -92,7 +93,8 @@ export function describeMonths(months, name = (month) => MONTHS[month - 1]) {
 }
 
 const PAINT_OR_FLAT = 'Paint the hours that cost more, or choose “One rate all day”.';
-const rateLabel = (name) => (/rate/i.test(name) ? name.toLowerCase() : `${name.toLowerCase()} rate`);
+// "peak rate", or "rate for Rate 3" for a name that is only a number.
+const rateLabel = (name) => (/^rate \d+$/i.test(name) ? `rate for ${name}` : /rate/i.test(name) ? name.toLowerCase() : `${name.toLowerCase()} rate`);
 
 // Everything typed, checked. `sendsPower` is false for a home without solar, which has no feed-in rate, and
 // `clocksMove` is true where there is daylight saving. Elsewhere there is only one clock.

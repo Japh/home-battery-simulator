@@ -82,6 +82,8 @@ export function takeFile(state, file) {
   Object.assign(state, { file, previous: null, reading: null, refused: null, converter: null });
   state.meter = { ...newChoices(), place, zone };
   state.tried.delete('meter');
+  // Those of the person stay to be brought back.
+  state.plan.kept = state.plan.kept.filter(({ timesFrom }) => timesFrom !== 'file');
 }
 
 export function keepPrevious(state) {

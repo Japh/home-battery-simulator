@@ -5,10 +5,10 @@ import { capitalise, clockTime, list, shortMonth } from './format.js';
 
 const monthsText = (months) => `${shortMonth(months[0])} to ${shortMonth(months.at(-1))}`;
 
-// How to speak of each season, where the names of the months stand in for a season that is not known.
+// How to speak of each season, `short` being for where there is little room, where the names of the months stand in for a season that is not known.
 export function seasonNames({ summer, winter, known }) {
-  const name = (season, months) => (known ? { inIt: `in ${season}`, day: `A ${season} day` }
-    : { inIt: `from ${monthsText(months)}`, day: `A day in ${monthsText(months)}` });
+  const name = (season, months) => (known ? { inIt: `in ${season}`, day: `A ${season} day`, short: capitalise(season) }
+    : { inIt: `from ${monthsText(months)}`, day: `A day in ${monthsText(months)}`, short: monthsText(months) });
   return { summer: name('summer', summer), winter: name('winter', winter) };
 }
 
@@ -29,8 +29,9 @@ function solarText({ solar: { least, typical, most } }, capacity) {
 
 function boughtTexts(seasons, capacity) {
   const holds = ({ needs }) => capacity >= needs.bought.typical;
-  // Without solar hours the figure is for a whole day, so the two cannot always be spoken of together.
-  const kinds = new Map([[true, 'in a day'], [false, 'overnight']]);
+  // Without solar hours the figure is for a whole day, so the two cannot always be spoken of together. The hours
+  // themselves are in the key of the chart. They can be any, so they are not called a night.
+  const kinds = new Map([[true, 'in a day'], [false, 'outside its solar hours']]);
   return [...kinds].flatMap(([allDay, when]) => {
     const some = seasons.filter(({ needs }) => needs.hours !== null && isAllDay(needs.hours) === allDay);
     if (some.length === 0) return [];
