@@ -4,6 +4,7 @@ import { el, unbroken } from './dom.js';
 import { currencyOf } from './format.js';
 import { button, disclosure, textField } from './forms.js';
 import { addQuote, ASSUMED, assumptions, MOST_QUOTES, NAME_LENGTH, nameInText, quoteName, quoteTexts, removeQuote, undoRemove } from './quote-entry.js';
+import { sizeCard } from './size-chart.js';
 import { stepPage } from './step-frame.js';
 
 function quoteFields(app, quote, index) {
@@ -18,10 +19,10 @@ function quoteFields(app, quote, index) {
   const four = el('div', { class: 'four' },
     field('price', 'Installed price', { hint: 'The full price, after rebates.', before: currencyOf(plan.currency).symbol, big: true }),
     field('warranty', 'Warranty', { hint: 'For the battery itself.', unit: 'years', big: true }),
-    field('capacity', 'Usable capacity', { hint: 'How much it can store and use. This can be less than its total capacity.', unit: 'kWh', big: true }),
-    field('power', 'Power limit', { hint: 'The most the whole system can charge or supply at once. Look for “continuous power”.', unit: 'kW', big: true }));
+    field('capacity', 'Usable capacity', { hint: 'How much it can store and use.', unit: 'kWh', big: true }),
+    field('power', 'Power limit', { hint: 'Look for “continuous power”.', unit: 'kW', big: true }));
   const id = `quote-${quote.id}`;
-  if (!several) return el('div', { class: 'single', id }, four);
+  if (!several) return el('div', { id }, four);
   return el('fieldset', { class: 'card stack', id }, el('legend', { class: 'heading' }, name),
     field('name', 'Name', { wide: true, most: NAME_LENGTH, numeric: false }), four,
     button(remove, () => app.remove('quotes-undo', nameInText(name), () => removeQuote(quotes, quote.id)), { kind: 'link' }));
@@ -57,14 +58,14 @@ export function quotesStep(app) {
   const { removed } = quotes;
   const texts = removed && quoteTexts(quoteName(removed.quote, removed.index));
   return stepPage(app, 'quotes', {
-    title: 'What have you been quoted?', intro: 'These four things should be on the quote. If any are missing, ask the installer.', beside: addQuoteButton(app)
+    title: 'What have you been quoted?', intro: 'These four things should be on the quote. If any are missing, ask the installer.', beside: addQuoteButton(app), aside: sizeCard(app)
   },
-  el('div', { class: quotes.list.length > 1 ? 'cards' : null }, quotes.list.map((quote, index) => quoteFields(app, quote, index))),
+  el('div', { class: 'quote-list' }, quotes.list.map((quote, index) => quoteFields(app, quote, index))),
   removed && el('p', null, unbroken(texts.removed), ' ', button('Undo', () => {
     app.edit(() => undoRemove(quotes));
     app.focus(`quote-${removed.quote.id}-price`);
   }, { kind: 'link', id: 'quotes-undo', 'aria-label': texts.undo })),
-  el('p', { class: 'wide-text' }, 'Quoted several batteries as one system? Enter the whole system: total usable capacity, and the continuous power of all of it together. Power does not always rise with each battery, because some share one inverter.'),
+  el('p', { class: 'small' }, 'Quoted several batteries as one system? Enter the whole system: total usable capacity, and the continuous power of all of it together. Power does not always rise with each battery, because some share one inverter.'),
   quotes.list.length >= MOST_QUOTES && el('p', null, `You can compare up to ${MOST_QUOTES} quotes.`),
-  el('div', null, assumptionFields(app)));
+  el('div', { class: 'assumed' }, assumptionFields(app)));
 }

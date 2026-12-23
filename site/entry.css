@@ -13,7 +13,22 @@
 #ready > h2 { font-size: clamp(1.75rem, 3vw, 2.375rem); }
 .things { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 32px 40px; }
 .thing > * + * { margin-top: 10px; }
+.thing > .picture + h3 { margin-top: 14px; }
 .thing h3 { font-size: 1.625rem; }
+.page.start { gap: 72px; padding-block: 72px; }
+.page.start > #ready > .things { margin-top: 32px; }
+.picture { display: block; width: 100%; height: auto; }
+.picture .ground { fill: var(--surface); }
+.picture .bought { fill: var(--bought); }
+.picture .sent { fill: var(--sent); }
+.picture .cheap { fill: var(--rate-1); }
+.picture .case { fill: none; stroke: var(--ink); stroke-width: 5; }
+.picture .end { fill: var(--ink); }
+.picture .charge { fill: var(--battery); }
+.picture .empty { fill: var(--battery-faint); }
+.picture text { font: 700 20px var(--body); }
+.picture .on-bought { fill: var(--on-bought); }
+.picture .on-cheap { fill: var(--ink); }
 
 /* A file that cannot be used */
 
@@ -29,21 +44,158 @@
 legend.heading { float: left; width: 100%; }
 legend.heading + * { clear: both; padding-top: 14px; margin-top: 0; }
 .rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 28px 32px; }
-.rates .field { padding-top: 14px; border-top: 10px solid var(--rate-1); }
-.rates .field:has(#plan-rate) { border-color: var(--bought); }
-.rates .field:has(#plan-feed-in) { border-color: var(--sent); }
-.rates .field:has(#plan-supply) { border-color: var(--supply); }
-.rate { max-width: 820px; border-top: 10px solid var(--bought); border-radius: 0 0 20px 20px; }
+.page > section.rates > * + * { margin-top: 0; }
+.priced { padding-top: 14px; border-top: 10px solid var(--paint); }
+.priced.feed-in { --paint: var(--sent); }
+.priced.supply { --paint: var(--supply); }
 .time + .time { padding-top: 18px; border-top: 1px solid var(--line); }
 .four { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 26px 24px; }
 /* Fields side by side stay level when one has a longer hint. */
 .four .field { display: flex; flex-direction: column; }
 .four .field .hint { flex: 1; }
-.single { max-width: 720px; }
-.wide-text { max-width: 52em; }
-.chart text.on-rate-1, .chart text.on-rate-2 { fill: var(--ink); font-weight: 600; }
-.chart text.on-rate-3, .chart text.on-rate-4 { fill: var(--on-bought); font-weight: 600; }
-.chart text.on-rate-none { fill: var(--ink); }
+
+/* Painting the hours. Each rate has a colour of its own, and everything drawn for it takes --paint from its class. */
+
+:root {
+  --paint-2: #0F6E66; --paint-3: #A8325E; --paint-4: #97500A; --paint-5: #1F62AB; --paint-6: #7A3FB0;
+  --paint-7: #4F6B1C; --paint-8: #8C3A1A; --paint-9: #1B6A86; --paint-10: #982A96; --paint-11: #5D4838; --paint-12: #43545E;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:not(.on-paper) {
+    --paint-2: #4FC8B8; --paint-3: #F48DB2; --paint-4: #F2AE68; --paint-5: #74B4F7; --paint-6: #C79CF4;
+    --paint-7: #B4CF6C; --paint-8: #F1946C; --paint-9: #6CD2EA; --paint-10: #EF90EC; --paint-11: #D0B8A2; --paint-12: #A9C1CE;
+  }
+}
+.paint-other { --paint: var(--rate-1); --on-paint: var(--ink); }
+.paint-1 { --paint: var(--bought); --on-paint: var(--on-bought); }
+.paint-2 { --paint: var(--paint-2); --on-paint: var(--on-bought); }
+.paint-3 { --paint: var(--paint-3); --on-paint: var(--on-bought); }
+.paint-4 { --paint: var(--paint-4); --on-paint: var(--on-bought); }
+.paint-5 { --paint: var(--paint-5); --on-paint: var(--on-bought); }
+.paint-6 { --paint: var(--paint-6); --on-paint: var(--on-bought); }
+.paint-7 { --paint: var(--paint-7); --on-paint: var(--on-bought); }
+.paint-8 { --paint: var(--paint-8); --on-paint: var(--on-bought); }
+.paint-9 { --paint: var(--paint-9); --on-paint: var(--on-bought); }
+.paint-10 { --paint: var(--paint-10); --on-paint: var(--on-bought); }
+.paint-11 { --paint: var(--paint-11); --on-paint: var(--on-bought); }
+.paint-12 { --paint: var(--paint-12); --on-paint: var(--on-bought); }
+.chart rect[class^="paint-"], .parts rect, .power rect { fill: var(--paint); }
+
+.painter { container: painter / inline-size; }
+.painter.card > * + * { margin-top: 22px; }
+.painter-top { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: end; justify-content: space-between; }
+.painter-top > :first-child { flex: 1 1 380px; }
+.painter-top p { margin-top: 4px; }
+.painter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.painter-buttons .button[aria-pressed="true"] { border-color: var(--action); background: var(--action); color: var(--on-action); }
+.painter .more-rates { max-width: none; margin-top: 4px; }
+.more-rates .button { min-height: 32px; }
+.brush-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.brush-list > .button { margin-left: 8px; }
+.brush { min-width: 0; }
+.brush label { display: flex; gap: 8px; align-items: center; padding-block: 10px; }
+.swatch[class*="paint-"] { background: var(--paint); color: var(--on-paint); font: 700 .8125rem/1.5rem var(--body); text-align: center; }
+.brush .swatch { width: 1.5rem; height: 1.5rem; }
+
+/* One line of 24 hours, or two of 12, or three of 8. --at is the hour, and --part which of the lines it is on. */
+.hours { --names: 84px; --across: 24; --lines: 4; display: grid; grid-template-columns: var(--names) repeat(var(--across), minmax(0, 1fr)); gap: 6px 3px; align-items: center; user-select: none; -webkit-user-select: none; }
+.line { display: contents; }
+.line > * { --part: 0; grid-row: calc(var(--part) * var(--lines) + var(--line)); }
+.bars > * { --line: 1; }
+.row-0 > * { --line: 2; }
+.row-1 > * { --line: 3; }
+.ticks > * { --line: 4; }
+.line-name { grid-column: 1; padding-right: 9px; font-size: .9375rem; font-weight: 600; line-height: 1.3; }
+.of-bars { align-self: end; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.again-2, .again-3 { display: none; }
+.again-2 { --part: 1; }
+.again-3 { --part: 2; }
+.hour, .power, .tick { grid-column: calc(var(--at) - var(--part) * var(--across) + 2); }
+.hour { position: relative; display: grid; place-items: center; height: 56px; overflow: hidden; border-radius: 5px; background: var(--paint, transparent); color: var(--on-paint); font-size: .8125rem; font-weight: 700; touch-action: pan-y; cursor: pointer; }
+.hour:hover { box-shadow: inset 0 0 0 2px var(--ink); }
+.hour:focus-visible { z-index: 1; overflow: visible; outline-offset: 2px; }
+.parts { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 5px; }
+.power { align-self: end; width: 100%; height: 130px; }
+.power.paint-other { --paint: var(--bought-light); }
+.tick { grid-column-end: span 4; color: var(--muted); font-size: .875rem; white-space: nowrap; }
+.tick.last { grid-column: -5 / -1; justify-self: end; }
+.tick:is(.at-4, .at-8, .at-16, .at-20) { display: none; }
+.at-0 { --at: 0; } .at-1 { --at: 1; } .at-2 { --at: 2; } .at-3 { --at: 3; } .at-4 { --at: 4; } .at-5 { --at: 5; }
+.at-6 { --at: 6; } .at-7 { --at: 7; } .at-8 { --at: 8; } .at-9 { --at: 9; } .at-10 { --at: 10; } .at-11 { --at: 11; }
+.at-12 { --at: 12; } .at-13 { --at: 13; } .at-14 { --at: 14; } .at-15 { --at: 15; } .at-16 { --at: 16; } .at-17 { --at: 17; }
+.at-18 { --at: 18; } .at-19 { --at: 19; } .at-20 { --at: 20; } .at-21 { --at: 21; } .at-22 { --at: 22; } .at-23 { --at: 23; }
+
+@container painter (max-width: 46rem) {
+  .hours { --across: 12; }
+  .hour, .power { height: 48px; }
+  .power { height: 80px; }
+  .ticks > * { padding-bottom: 10px; }
+  .again-2 { display: block; }
+  .line > :is(.at-12, .at-13, .at-14, .at-15, .at-16, .at-17, .at-18, .at-19, .at-20, .at-21, .at-22, .at-23) { --part: 1; }
+  .tick.last { --part: 1; }
+}
+@container painter (max-width: 27rem) {
+  .hours { --names: 3.75rem; --across: 8; gap: 5px 2px; }
+  .line-name { padding-right: 4px; font-size: .875rem; }
+  .power { height: 64px; }
+  .again-3 { display: block; }
+  .line > :is(.at-8, .at-9, .at-10, .at-11) { --part: 1; }
+  .line > :is(.at-16, .at-17, .at-18, .at-19, .at-20, .at-21, .at-22, .at-23) { --part: 2; }
+  .tick:is(.at-6, .at-18) { display: none; }
+  .tick:is(.at-4, .at-8, .at-16, .at-20) { display: block; }
+  .tick.last { --part: 2; grid-column: -3 / -1; }
+}
+
+/* Shown to those who use the keys. */
+.painter > .keys { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.painter:has(.hour:focus-visible) > .keys { position: static; width: auto; height: auto; clip-path: none; margin-top: 8px; font-size: .9375rem; }
+
+.painter-end { padding-top: 18px; border-top: 1px solid var(--line); }
+.painter-end > * + * { margin-top: 12px; }
+.painted { font-size: 1.1875rem; font-weight: 600; }
+.painter-end .hint, .painter-end .small { font-weight: 400; }
+#plan-exact > .inside > * + *, .exact-rates { margin-top: 20px; }
+.exact-rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 28px 40px; align-items: start; }
+.exact { padding-top: 14px; border-top: 10px solid var(--paint); }
+/* The words stand on the left and this on the right, where there is room. */
+/* On the narrowest screens the hours go into the edges of the card, to stay wide enough for a finger. */
+@container painter (max-width: 18rem) {
+  .hours { --names: 3rem; margin-inline: -8px; }
+  .line-name { font-size: .8125rem; }
+}
+@container painter (min-width: 46rem) {
+  .painter-end:not(:has(> .small, > .error, > .field-note, > .note, > .button)) > .painted { float: left; max-width: calc(100% - 15rem); min-height: 44px; padding-top: 7px; }
+  .painter-end:not(:has(> .small, > .error, > .field-note, > .note, > .button)) > #plan-exact { margin-top: 0; }
+  .painter-end:not(:has(> .small, > .error, > .field-note, > .note, > .button)) > #plan-exact > summary { margin-left: auto; }
+  .painter-end .inside, #plan-bars { clear: both; }
+}
+
+/* The two answers about daylight saving */
+
+.strips { display: grid; grid-template-columns: 3.9rem minmax(0, 1fr); gap: 6px 8px; align-items: center; margin-block: 8px 10px; font-size: .875rem; }
+.strips .chart { display: block; }
+.chart text.on { fill: var(--on-paint); font-size: 13px; font-weight: 600; }
+.chart text.beside { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.option .hint:has(.strips) { color: var(--ink); }
+
+/* The quotes, with the size of the battery beside them */
+
+.with-aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 40px 56px; align-items: start; }
+.main-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.quote-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.assumed { padding-top: 6px; border-top: 1px solid var(--line-strong); }
+.chart rect.sent, .swatch.sent { fill: var(--sent); background: var(--sent); }
+.chart rect.bought-overnight, .swatch.bought-overnight { fill: var(--bought-light); background: var(--bought-light); }
+.size svg svg { overflow: hidden; }
+.chart rect.holds { fill: var(--good); }
+.chart rect.holds-name { fill: var(--good-ink); }
+.chart text.holds-text { fill: var(--surface); font-weight: 700; }
+.chart text.day { font-size: 17px; }
+.chart text.figure { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; } /* a line may pass behind it */
+
+@media (max-width: 60em) {
+  .with-aside { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* The converter */
 
@@ -68,8 +220,10 @@ legend.heading + * { clear: both; padding-top: 14px; margin-top: 0; }
   .pair { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 40em) {
+  .page.start { gap: 48px; padding-block: 48px 56px; }
+}
+
 @media (forced-colors: active) {
-  .chart text[class^="on-rate"]:not(.on-rate-none) { forced-color-adjust: none; }
-  .chart text.on-rate-1, .chart text.on-rate-2 { fill: var(--ink); }
-  .chart text.on-rate-3, .chart text.on-rate-4 { fill: var(--on-bought); }
+  .hour, .parts, .power, .picture, .strips, .chart.size svg, .priced { forced-color-adjust: none; }
 }

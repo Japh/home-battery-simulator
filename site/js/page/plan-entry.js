@@ -60,6 +60,18 @@ export function timeFrom(id, { days, from, to }) {
 
 const endOf = (time) => readTimeField(time.to) || (readTimeField(time.to) === 0 ? DAY : null);
 
+const isComplete = (time) => readTimeField(time.from) !== null && endOf(time) !== null
+  && readTimeField(time.from) !== endOf(time) && daysOf(time).length > 0;
+
+// The finished times of a rate, as { days, from, to } with the minutes of a plan.
+export const completeTimes = ({ times }) => times.filter(isComplete).map((time) => ({ days: daysOf(time), from: readTimeField(time.from), to: endOf(time) }));
+
+// Has anyone or anything given any hours?
+export const hasHours = ({ groups }) => groups.some(({ times }) => times.some(({ from, to }) => from || to));
+
+// 'flat', 'times' or null. Hours that were painted, typed or found in a file mean different rates at different times.
+export const typeOf = (plan) => plan.type ?? (hasHours(plan) ? 'times' : null);
+
 export function describeDays(days) {
   const has = (wanted) => wanted.length === days.length && wanted.every((day) => days.includes(day));
   if (has(EVERY_DAY)) return 'every day';
@@ -79,6 +91,9 @@ export function describeMonths(months, name = (month) => MONTHS[month - 1]) {
   }));
 }
 
+const PAINT_OR_FLAT = 'Paint the hours that cost more, or choose “One rate all day”.';
+const rateLabel = (name) => (/rate/i.test(name) ? name.toLowerCase() : `${name.toLowerCase()} rate`);
+
 // Everything typed, checked. `sendsPower` is false for a home without solar, which has no feed-in rate, and
 // `clocksMove` is true where there is daylight saving. Elsewhere there is only one clock.
 // { problems, notes, plan }: plan is what calculate() takes, or null if there are problems.
@@ -94,14 +109,20 @@ export function checkPlanEntry(entry, { sendsPower = true, clocksMove = false } 
     return value;
   }
 
-  if (entry.type === null) {
-    const link = 'Say how your plan charges for power';
-    return { problems: [{ id: 'plan-type', text: `${link}.`, link }], notes, plan: null };
+  const type = typeOf(entry);
+  if (type === null) {
+    add('plan-type', PAINT_OR_FLAT, 'Paint your peak hours, or choose one rate all day');
+    // Nothing more is known to be missing yet. What was entered so far is still checked.
+    if (entry.other.trim()) amount('plan-other', entry.other, 'rate', 'rate for all other times');
+    entry.groups.filter((group) => group.rate.trim()).forEach((group) => amount(`rate-${group.id}-price`, group.rate, 'rate', rateLabel(groupName(group, entry.groups.indexOf(group)))));
+    if (sendsPower && entry.feedIn.trim()) amount('plan-feed-in', entry.feedIn, 'feedIn', 'feed-in rate');
+    if (entry.supply.trim()) amount('plan-supply', entry.supply, 'supply', 'daily supply charge');
+    return { problems, notes, plan: null };
   }
   const periods = [];
   const owners = []; // the group of each period
   let baseRate;
-  if (entry.type === 'flat') {
+  if (type === 'flat') {
     baseRate = amount('plan-rate', entry.rate, 'rate', 'rate');
   } else {
     entry.groups.forEach((group, index) => {
@@ -111,8 +132,12 @@ export function checkPlanEntry(entry, { sendsPower = true, clocksMove = false } 
       else if (entry.groups.slice(0, index).some((other) => sameName(other.name, group.name))) {
         add(`${id}-name`, `Two rates are called ${name}. Change one.`, `Two rates are called ${name}`);
       }
-      const rate = amount(`${id}-price`, group.rate, 'rate', /rate/i.test(name) ? name.toLowerCase() : `${name.toLowerCase()} rate`);
-      for (const time of group.times) {
+      const rate = amount(`${id}-price`, group.rate, 'rate', rateLabel(name));
+      if (group.times.every(({ from, to }) => !from && !to)) {
+        // With one rate there is nothing to choose between, so the way back is the same as with no hours at all.
+        if (entry.groups.length === 1) add('plan-type', PAINT_OR_FLAT, 'Paint your peak hours, or choose one rate all day');
+        else add(`${id}-hours`, `Paint the hours for ${name}, or remove it.`, `Paint the hours for ${name.toLowerCase()}`);
+      } else for (const time of group.times) {
         const timeId = `time-${time.id}`;
         const from = readTimeField(time.from);
         const to = endOf(time);
@@ -133,12 +158,12 @@ export function checkPlanEntry(entry, { sendsPower = true, clocksMove = false } 
     });
     for (const { id, text, link } of findOverlaps(periods, owners)) add(id, text, link);
     baseRate = amount('plan-other', entry.other, 'rate', 'rate for all other times');
-    if (clocksMove && entry.clock === null) add('plan-clock', 'Say whether these times move with daylight saving.', 'Say whether the times move with daylight saving');
+    if (clocksMove && entry.clock === null) add('plan-clock', 'Say whether these times move with daylight saving.', 'Answer the daylight saving question');
   }
   const exportRate = sendsPower ? amount('plan-feed-in', entry.feedIn, 'feedIn', 'feed-in rate') : 0;
   const supplyPerDay = amount('plan-supply', entry.supply, 'supply', 'daily supply charge');
   const plan = problems.length > 0 ? null
-    : { clock: entry.type === 'times' && clocksMove ? entry.clock : 'local', baseRate, periods, exportRate, supplyPerDay };
+    : { clock: type === 'times' && clocksMove ? entry.clock : 'local', baseRate, periods, exportRate, supplyPerDay };
   return { problems, notes, plan };
 }
 
@@ -206,67 +231,11 @@ function timeText(time) {
   return `${clockTime(from)} to ${clockTime(to)}${to < from ? ', into the next day' : ''}`;
 }
 
-const isComplete = (time) => readTimeField(time.from) !== null && endOf(time) !== null
-  && readTimeField(time.from) !== endOf(time) && daysOf(time).length > 0;
-
-// What was entered, in words and as strips of coloured time, to compare with the plan. null until some
-// rate has a complete time. Rates have a `step` from 1, the cheapest, to 4.
-export function describeRates(entry, month) {
-  if (entry.type !== 'times' || !entry.groups.some((group) => group.times.some(isComplete))) return null;
-  const priceOf = (text) => checkAmount(text, 'rate', '', currencyOf(entry.currency)).value ?? null;
-  const rates = entry.groups.map((group, index) => ({
-    name: groupName(group, index), price: priceOf(group.rate), text: rateText(group.rate, 'rate', entry.currency), group
-  }));
-  const other = { name: 'All other times', price: priceOf(entry.other), text: rateText(entry.other, 'rate', entry.currency), group: null };
-  const prices = [...new Set([...rates, other].map(({ price }) => price).filter((price) => price !== null))].sort((a, b) => a - b);
-  for (const rate of [...rates, other]) rate.step = colourStep(prices, rate.price);
-
-  const days = WEEK.map((day) => ({ day, parts: partsOfDay(rates, other, day, month) }));
-  const strips = [];
-  for (const { day, parts } of days) {
-    const key = parts.map(({ rate, to }) => `${rate.name} ${to}`).join();
-    const same = strips.find((strip) => strip.key === key);
-    if (same) same.days.push(day);
-    else strips.push({ key, days: [day], parts });
-  }
-  const seasonal = entry.groups.some((group) => group.months === 'some');
-  const words = rates.map(({ name, text, group }) => {
-    const times = group.times.filter(isComplete).map((time) => `${describeDays(daysOf(time))}, ${timeText(time)}`);
-    const months = group.months === 'some' && group.chosenMonths.length > 0 ? `, ${describeMonths(monthsOf(group))}` : '';
-    return `${name}, ${text ?? 'not finished'}${times.length > 0 ? `: ${times.join('; ')}${months}` : ''}`;
-  });
-  words.push(`All other times, ${other.text ?? 'not finished'}`);
-  return {
-    seasonal, words,
-    strips: strips.map(({ days: list_, parts }) => {
-      const name = describeDays(list_);
-      return { name: name.charAt(0).toUpperCase() + name.slice(1), parts };
-    })
-  };
-}
-
 // Prices share four colours from cheapest to dearest.
 export function colourStep(prices, price) {
   if (price === null) return null;
   if (prices.length <= 1) return 1;
   return 1 + Math.round((prices.indexOf(price) * 3) / (prices.length - 1));
-}
-
-// One day as { from, to, rate } parts. Early on the first of a month, the rates shown are the month's own.
-function partsOfDay(rates, other, day, month) {
-  const active = rates.filter(({ group }) => group.months === 'all' || group.chosenMonths.includes(month));
-  const spans = active.flatMap((rate) => rate.group.times.filter(isComplete).flatMap((time) =>
-    piecesOf({ days: daysOf(time), from: readTimeField(time.from), to: endOf(time) }).filter((piece) => piece.day === day)
-      .map(({ from, to }) => ({ from, to, rate }))));
-  const edges = [...new Set([0, DAY, ...spans.flatMap(({ from, to }) => [from, to])])].sort((a, b) => a - b);
-  const parts = [];
-  edges.slice(1).forEach((to, i) => {
-    const from = edges[i];
-    const rate = spans.find((span) => span.from <= from && span.to >= to)?.rate ?? other;
-    if (parts.at(-1)?.rate === rate) parts.at(-1).to = to;
-    else parts.push({ from, to, rate });
-  });
-  return parts;
 }
 
 // Label and value rows for the collapsed step.
@@ -295,7 +264,7 @@ export function summarisePlan(entry, { sendsPower, clocksMove = false }) {
 // "44c peak, 27c other", for the button at the top of the answer.
 export function planInShort(entry) {
   const rate = (text) => rateText(text, 'rate', entry.currency) ?? '?';
-  if (entry.type !== 'times') return `${rate(entry.rate)} all day`;
+  if (typeOf(entry) !== 'times') return `${rate(entry.rate)} all day`;
   if (entry.groups.length > 2) return `${entry.groups.length + 1} rates`;
   const names = entry.groups.map(groupName).map((name) => (/^(peak|shoulder|off-peak)$/i.test(name) ? name.toLowerCase() : middleCut(name, 14)));
   return [...entry.groups.map((group, i) => `${rate(group.rate)} ${names[i]}`), `${rate(entry.other)} other`].join(', ');

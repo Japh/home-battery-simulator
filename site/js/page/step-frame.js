@@ -26,12 +26,13 @@ function mainButtonText({ state, derived }) {
   return state.asked && state.answer ? 'Back to the answer' : 'Show the answer';
 }
 
-// `beside` is a button to show next to the main one.
-export function stepPage(app, step, { title, intro, beside = null }, ...contents) {
+// `beside` is a button to show next to the main one, and `aside` a part of the page to the right of everything else.
+export function stepPage(app, step, { title, intro, beside = null, aside = null }, ...contents) {
   const { state, derived } = app;
   const fixes = fixList(state, derived, step);
   const [previous, name] = BACK[step] ?? [];
-  return el('div', { class: 'page' }, fixes ? fixBox(app, fixes) : screenTitle(title, intro), contents,
-    el('div', { class: 'buttons go-on' }, button(mainButtonText(app), app.goOn, { kind: 'main', id: 'go-on' }), beside,
-      previous && !state.asked && button(name, () => app.goTo(previous), { kind: 'link', id: 'go-back' })));
+  const buttons = el('div', { class: 'buttons go-on' }, button(mainButtonText(app), app.goOn, { kind: 'main', id: 'go-on' }), beside,
+    previous && !state.asked && button(name, () => app.goTo(previous), { kind: 'link', id: 'go-back' }));
+  return el('div', { class: 'page' }, fixes ? fixBox(app, fixes) : screenTitle(title, intro),
+    aside ? el('div', { class: 'with-aside' }, el('div', { class: 'main-side' }, contents, buttons), aside) : [contents, buttons]);
 }

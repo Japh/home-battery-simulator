@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkAmount, hundredth, readAmount, shiftPoint } from '../site/js/page/amounts.js';
 import { currencyOf } from '../site/js/page/format.js';
-import { addGroup, checkPlanEntry, describeDays, describeMonths, describeRates, newPlan, newTime, planInShort, summarisePlan } from '../site/js/page/plan-entry.js';
+import { addGroup, checkPlanEntry, describeDays, describeMonths, newPlan, newTime, planInShort, summarisePlan, typeOf } from '../site/js/page/plan-entry.js';
 import { addQuote, assumptions, checkQuoteEntry, nameInText, newQuotes, quotesInShort, quoteTexts, removeQuote, summariseQuotes, undoRemove } from '../site/js/page/quote-entry.js';
 import { checkPlan } from '../site/js/plan.js';
 
@@ -112,18 +112,28 @@ test('days and months read as people say them', () => {
   assert.equal(describeMonths(null), 'all year');
 });
 
-test('the strip of rates covers the whole day and carries times past midnight', () => {
+test('hours mean different rates, and without any the page asks for them or for one rate', () => {
+  const plan = newPlan();
+  assert.equal(typeOf(plan), null);
+  Object.assign(plan, { supply: '110', feedIn: '0.05' });
+  plan.groups[0].rate = '0.44';
+  // What was entered is checked all the same.
+  assert.deepEqual(ids(checkPlanEntry(plan)), ['plan-type', 'rate-1-price']);
+  assert.match(checkPlanEntry(plan).notes.get('plan-feed-in'), /enter 5\.$/);
+  Object.assign(plan.groups[0].times[0], { from: '15:00', to: '21:00' });
+  assert.equal(typeOf(plan), 'times');
+  assert.deepEqual(ids(checkPlanEntry(plan)), ['rate-1-price', 'plan-other']);
+  assert.equal(typeOf({ ...plan, type: 'flat' }), 'flat');
+});
+
+test('a rate without hours is one thing to fix, not two empty fields', () => {
   const plan = filled();
-  Object.assign(plan.groups[0].times[0], { days: 'weekdays', from: '22:00', to: '02:00' });
-  const { strips, words } = describeRates(plan, 1);
-  for (const { parts } of strips) {
-    assert.equal(parts[0].from, 0);
-    assert.equal(parts.at(-1).to, 1440);
-  }
-  const monday = strips.find(({ name }) => name === 'Monday');
-  assert.deepEqual(monday.parts.map(({ to, rate }) => [to, rate.name]), [[1320, 'All other times'], [1440, 'Peak']]);
-  assert.equal(words.at(-1), 'All other times, 27c');
-  assert.equal(describeRates(newPlan(), 1), null);
+  const shoulder = addGroup(plan);
+  shoulder.rate = '30';
+  assert.deepEqual(checkPlanEntry(plan).problems, [{ id: `rate-${shoulder.id}-hours`, text: 'Paint the hours for Shoulder, or remove it.', link: 'Paint the hours for shoulder' }]);
+  Object.assign(plan.groups[0].times[0], { from: '', to: '' });
+  plan.groups.pop();
+  assert.deepEqual(ids(checkPlanEntry(plan)), ['plan-type']);
 });
 
 test('a plan sums up in rows', () => {

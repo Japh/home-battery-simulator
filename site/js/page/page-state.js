@@ -36,8 +36,12 @@ export function newState(browserZone) {
   };
 }
 
-// What the person is looking at in the report.
-const newView = () => ({ quoteId: null, monthly: 'bills', month: null, days: null, flow: 'import', hour: null, stripMonth: null });
+// What the person is looking at: in the report, and on the plan the month shown, the rate to paint with, the hour with
+// the focus and what was in the way of painting.
+const newView = () => ({
+  quoteId: null, monthly: 'bills', month: null, days: null, flow: 'import', hour: null,
+  stripMonth: null, brush: null, cell: null, stuck: null
+});
 
 const EXAMPLE_FILE = { id: 'example', name: 'Example home', converted: null };
 

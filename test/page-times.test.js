@@ -383,7 +383,7 @@ test('the clock has to be chosen where there is daylight saving, and never reach
     finishQuote(state);
     const { problems, inputs, kind } = derive(state, YEAR);
     assert.equal(inputs?.plan.clock, expected, `${zone} ${clock}`);
-    const open = { id: 'plan-clock', text: 'Say whether these times move with daylight saving.', link: 'Say whether the times move with daylight saving' };
+    const open = { id: 'plan-clock', text: 'Say whether these times move with daylight saving.', link: 'Answer the daylight saving question' };
     assert.deepEqual([problems, kind], expected ? [[], 'working'] : [[open], 'fix']);
     state.plan.type = 'flat';
     state.plan.rate = '30';

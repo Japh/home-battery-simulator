@@ -43,7 +43,7 @@ let shownReport = [];
 // The report takes a while to build, so it is only built again if something in it changed.
 function isReportNew() {
   const { state, derived } = app;
-  const { hour, stripMonth, ...view } = state.view;
+  const { hour, stripMonth, brush, cell, stuck, ...view } = state.view;
   const now = [derived.shown, derived.answer, derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, JSON.stringify(view)];
   const isNew = now.length !== shownReport.length || now.some((value, i) => value !== shownReport[i]);
   shownReport = now;

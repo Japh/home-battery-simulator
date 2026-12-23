@@ -3,6 +3,7 @@
 import { el } from './dom.js';
 import { button, disclosure, section } from './forms.js';
 import { leavesOutList } from './leaves-out.js';
+import { batteryPicture, meterPicture, planPicture } from './start-pictures.js';
 import { heading } from './step-frame.js';
 
 export function startTop(app) {
@@ -20,16 +21,16 @@ export function startTop(app) {
   ];
 }
 
-const thing = (title, text, action) => el('div', { class: 'thing' }, el('h3', null, title), el('p', null, text), action);
+const thing = (picture, title, text, action) => el('div', { class: 'thing' }, picture, el('h3', null, title), el('p', null, text), action);
 
 export function startContents(app) {
-  return el('div', { class: 'page' },
+  return el('div', { class: 'page start' },
     section('ready', 'Have three things ready', {},
       el('div', { class: 'things' },
-        thing('1. Your meter data', 'Ask your electricity retailer or network company for your interval meter data. Ask for the last 12 months or more, in the NEM12 format. You need a smart meter.'),
-        thing('2. Your electricity plan', 'Copy your rates from a recent bill: what you pay for power and when, what you are paid for solar, and the daily supply charge.',
+        thing(meterPicture(), '1. Your meter data', 'Ask your electricity retailer or network company for your interval meter data. Ask for the last 12 months or more, in the NEM12 format. You need a smart meter.'),
+        thing(planPicture(), '2. Your electricity plan', 'Copy your rates from a recent bill: what you pay for power and when, what you are paid for solar, and the daily supply charge.',
           button('Enter your plan now', () => app.goTo('plan'), { kind: 'link', id: 'start-plan' })),
-        thing('3. Your battery quote', 'You need the installed price after rebates, the usable capacity in kWh, the continuous power in kW, and the warranty in years.',
+        thing(batteryPicture(), '3. Your battery quote', 'You need the installed price after rebates, the usable capacity in kWh, the continuous power in kW, and the warranty in years.',
           button('Enter your quote now', () => app.goTo('quotes'), { kind: 'link', id: 'start-quote' })))),
     el('div', { class: 'ending' },
       section('leaves-out', 'What this leaves out', {},

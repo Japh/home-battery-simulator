@@ -149,6 +149,15 @@ This assumes missing readings are spread evenly through each month.
 
 The typical day shows average import and export by time of day, in slots of 30 minutes or the longest interval length, whichever is longer. Real months show what the meter recorded in each month, for comparing with bills. A real month is shown as complete if nothing is missing except up to two hours where the file starts or ends, because the file's days may be on another clock than the home's. In both, an interval that spans two slots or two months is shared between them by time. Bills use the month in which an interval starts.
 
+### The size of a battery
+
+The page holds the usable capacity `C` against a typical day in summer and one in winter. This is a picture to help with a quote. No bill, saving or verdict uses it.
+
+- **Days** are local days with every minute covered by complete intervals. An interval that spans two hours or two days is shared between them by time. Summer and winter are three calendar months each, pooled over all years: December to February and June to August in the southern hemisphere, and the other way round in the northern. A zone whose clocks are ahead in January is southern, and one whose clocks are ahead in July is northern. Every Australian zone is southern. For any other zone the hemisphere is not known, and the page names the months instead. A season with less than 7 whole days is not shown.
+- **Solar hours**: add up import and export for each local hour over the season's days. The solar hours are the shortest stretch, going round midnight if need be, that holds every hour with more export than import. Without any such hour there are none.
+- **Spare solar** is a day's export. **Power bought** is a day's import outside the season's solar hours, on that calendar day, and so all of its import if there are no solar hours. The page says which hours are counted.
+- **Typical** is the median of the days. There is "usually enough" spare solar if the median is at least `C`, and `C` is "at least as much as this home usually buys" if the median bought is at most `C`. "Every day" and "never" are said only if it holds for every one of the season's days, or for none. Losses and the power limit are left out of this comparison.
+
 ## 8. Payback
 
 `w` is yearly wear. Savings in year `k` are `annual savings x (1 - w)^(k - 1)`, spread evenly within a year.

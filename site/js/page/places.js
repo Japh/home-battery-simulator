@@ -43,6 +43,17 @@ export function daylightSaving(zone, year) {
 
 export const hasDaylightSaving = (zone, year) => daylightSaving(zone, year) !== 0;
 
+// The months of summer and winter at a place, as { summer, winter, known }. Clocks that go forward do so for the summer,
+// and all of Australia is in the south. Anywhere else the two are only the months of the south, and known is false: show
+// them by the names of the months.
+export function seasonsOf(zone, year = new Date().getFullYear()) {
+  const [warm, cool] = [[12, 1, 2], [6, 7, 8]];
+  const { offsetAt } = timeZone(zone);
+  const ahead = offsetAt(toLabel(year, 1, 1)) - offsetAt(toLabel(year, 7, 1));
+  if (ahead < 0) return { summer: cool, winter: warm, known: true };
+  return { summer: warm, winter: cool, known: ahead > 0 || zone.startsWith('Australia/') };
+}
+
 // "UTC+9:30"
 export function offsetText(minutes) {
   const size = Math.abs(minutes);

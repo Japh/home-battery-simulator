@@ -6,7 +6,7 @@ import { compareTimes, OFF_PEAK, timesSuitZone, usualName } from '../label-times
 import { DAY } from '../time.js';
 import { clockTime, duration, list } from './format.js';
 import { daylightSaving, hasDaylightSaving } from './places.js';
-import { describeDays, sameName, timeFrom } from './plan-entry.js';
+import { describeDays, hasHours, sameName, timeFrom } from './plan-entry.js';
 
 const thisYear = () => new Date().getFullYear();
 
@@ -68,7 +68,6 @@ function putTimes(plan, suggested, found, { clocksMove, replaceClock }) {
 }
 
 const hasPrice = ({ rate }) => rate.trim() !== '';
-const hasHours = ({ groups }) => groups.some(({ times }) => times.some(({ from, to }) => from || to));
 
 // Fills in the file's times if nobody typed any and no price would be lost or end up at the wrong hours. Says
 // whether it did. Call after a file is taken into use or the place changes.
@@ -88,7 +87,7 @@ export function fillInTimes(state, year = thisYear()) {
 export function useFileTimes(state, year = thisYear()) {
   const { plan, meter } = state;
   const suggested = timesInFile(state, year);
-  const { groups, other, clock, timesFrom, filled } = plan;
+  const { type, groups, other, clock, timesFrom, filled } = plan;
   const { found, rest, left } = pairRates(plan, suggested);
   putTimes(plan, suggested, found, { clocksMove: hasDaylightSaving(meter.zone, year), replaceClock: true });
   // Someone may have entered it the other way round, with the peak price at all other times.
@@ -99,7 +98,8 @@ export function useFileTimes(state, year = thisYear()) {
   } else if (left.some(hasPrice) && plan.groups.some((group) => !hasPrice(group))) {
     plan.other = ''; // it is not clear which prices were for which hours, so ask for them again
   }
-  plan.undo = { groups, other, clock, timesFrom, filled };
+  plan.type = 'times';
+  plan.undo = { type, groups, other, clock, timesFrom, filled };
 }
 
 export function undoFileTimes(plan) {
