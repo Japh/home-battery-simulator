@@ -17,7 +17,7 @@ import { createHold } from './hold.js';
 import { createLane, STALE } from './lane.js';
 import { derive, exampleState, newState, shownProblem } from './page-state.js';
 import { fillInTimes, REPLACED, undoFileTimes, useFileTimes, warningNews } from './plan-times.js';
-import { noticeFinished } from './quote-entry.js';
+import { addQuote, noticeFinished } from './quote-entry.js';
 import { refreshPrices } from './report.js';
 import { SCREENS } from './screens.js';
 import { createTrail } from './trail.js';
@@ -234,6 +234,14 @@ app.remove = (focusId, name, change) => {
   app.edit(change);
   focusOn(focusId);
   announcer.say(`${name} removed.`);
+};
+
+// From the answer: goes to the quotes with a new one to fill in.
+app.addQuote = () => {
+  app.goTo('quotes');
+  let quote;
+  app.edit(() => { quote = addQuote(app.state.quotes); });
+  focusOn(`quote-${quote.id}-price`);
 };
 
 app.look = (changes) => {

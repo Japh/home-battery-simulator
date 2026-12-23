@@ -228,6 +228,9 @@ function weekTable({ days }, start, length, symbol) {
 
 const swatch = (name, words) => el('span', null, el('i', { class: `swatch ${name}` }), words);
 
+// What a chosen week belongs to. The choices about a file alone can be the same for two files.
+export const weekKey = (file, exam) => `${file.id} ${exam.key}`;
+
 export function daysSection(context) {
   const { app, details: { picture, days }, inputs: { plan, exam: { zone } }, currency: { symbol }, once, forName } = context;
   const { view } = app.state;
@@ -238,7 +241,7 @@ export function daysSection(context) {
   const { most, least } = once('weeks', () => compareWeeks(days));
   const scale = once('day scale', () => dayScale(days));
   const schedule = once('schedule', () => createSchedule(plan, zone));
-  const fileKey = `${app.state.file.id} ${app.derived.meter.exam.key}`; // the choices alone can be the same for two files
+  const fileKey = weekKey(app.state.file, app.derived.meter.exam);
   const start = () => Math.min(Math.max((view.week?.key === fileKey ? view.week.start : most?.start) ?? offset, offset), last);
   const name = (from) => weekName(days.first + from, length);
   const all = daysTogether(days, 0, days.count);
@@ -309,10 +312,10 @@ export function daysSection(context) {
   const canCompare = most && least && Math.round(most.saved * 100) !== Math.round(least.saved * 100);
   const isMissing = days.missing.some((minutes) => minutes > 0);
   const weeks = Math.ceil(picture.count / WEEK);
-  const daysText = picture.count > WEEK ? 'Move the marker to look closely at any week.' : '';
+  const daysText = picture.count > WEEK && el('span', { class: 'screen-only' }, 'Move the marker to look closely at any week.');
   return part('days',
     sectionHead({
-      id: 'days', title: 'Every day in your file, as it was and with the battery', about: [forName(), el('p', null, `Both charts cover the whole period and use the same scale. ${daysText}`)]
+      id: 'days', title: 'Every day in your file, as it was and with the battery', about: [forName(), el('p', null, 'Both charts cover the whole period and use the same scale. ', daysText)]
     }, canCompare && el('div', { class: 'buttons' }, button('Week it saves most', go(most), { id: 'week-most' }), button('Week it saves least', go(least), { id: 'week-least' }))),
     el('div', { class: 'card spans' }, chart('without', 'As it was'), chart('with', 'With the battery'),
       picture.count > length && el('input', {

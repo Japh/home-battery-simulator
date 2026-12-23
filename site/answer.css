@@ -6,8 +6,18 @@
 .said > * + * { margin-top: 18px; }
 .care { padding-left: 16px; border-left: 4px solid var(--ink); }
 .check-times { border: 3px solid var(--ink); }
+.check-times > * + * { margin-top: 16px; }
+.check-times > .bars-for + .hour-bars { margin-top: 6px; }
+.hour-bars { display: grid; gap: 10px; }
+.hour-bars > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 2px 12px; align-items: center; }
+.hour-bars p span { display: block; line-height: 1.25; }
+.hour-bars .hours-said { grid-column: 2; }
+.hours-track { fill: var(--track); }
+.hours-entered { fill: var(--error); }
+.hours-file { fill: var(--bought); }
+.chart text.on-hours-entered { fill: var(--on-error); }
+.chart text.on-hours-file { fill: var(--on-bought); }
 .price { font-family: var(--display); font-size: 1.875rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
-.break-even .price { font-size: 2.375rem; line-height: 1.15; }
 .try-price { max-width: 460px; }
 .opening > .try-price { margin-top: 32px; }
 .price-now, .price-notes { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: baseline; justify-content: space-between; }
@@ -29,19 +39,59 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .chart text.dark { fill: var(--ink); }
 .chart text.over { stroke: var(--surface); stroke-width: 4px; paint-order: stroke; stroke-linejoin: round; }
 
-/* How long each of several quotes takes to pay back, against its warranty */
+/* Several quotes: a card for each, a line for each and what going bigger adds */
 
-.ruler-row + .ruler-row { margin-top: 12px; }
-.ruler-name { display: -webkit-box; overflow: hidden; font-weight: 700; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.ruler-text { color: var(--muted); font-size: .9375rem; }
-.ruler .paid, .swatch.paid { fill: var(--battery); background: var(--battery); }
-.ruler .ahead, .swatch.ahead { fill: var(--sent); background: var(--sent); }
-.ruler .post { fill: var(--ink); }
-.ruler .still-paying { fill: none; stroke: var(--supply); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.ruler .onward { fill: var(--supply); }
-.rulers .key { margin-top: 12px; }
-.swatch.still-paying { border: 1.5px dashed var(--supply); }
-.swatch.post { width: 3px; border-radius: 0; background: var(--ink); }
+.quote-1 { --own: var(--quote-1); }
+.quote-2 { --own: var(--quote-2); }
+.quote-3 { --own: var(--quote-3); }
+.quote-4 { --own: var(--quote-4); }
+.quote-5 { --own: var(--quote-5); }
+.quote-6 { --own: var(--quote-6); }
+.quote-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
+.quote-card { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; max-width: none; margin: 0; border: 3px solid var(--surface); }
+.quote-card.first { border-color: var(--good); }
+.quote-card > div { flex: 1 1 8rem; min-width: 0; align-self: start; }
+.quote-card > * + * { margin-top: 0; }
+.quote-card p + p, .quote-card h2 + p { margin-top: 4px; }
+.quote-card .buttons { gap: 0 24px; margin-top: 8px; }
+.quote-card .mark { width: fit-content; margin-bottom: 8px; padding: 3px 12px; border-radius: 14px; background: var(--good-ink); color: var(--surface); font-size: .9375rem; font-weight: 700; }
+.quote-card .time { display: block; font-family: var(--display); font-size: min(2.375rem, 17vw); font-weight: 700; line-height: 1.05; letter-spacing: -.02em; }
+.to-scale { flex: none; width: 5.75rem; }
+.to-scale .case { fill: var(--ink); }
+.to-scale .outline { fill: none; stroke: var(--ink); stroke-width: 5; }
+.to-scale .inside { fill: var(--own); }
+.letter-tag { display: inline-block; flex: none; width: 1.375rem; height: 1.375rem; border: 2px solid var(--own); border-radius: 6px; font: 700 .875rem/1.125rem var(--body); text-align: center; }
+.quote-lines .ahead-area { fill: var(--good-bg); }
+.quote-lines .warranty-end { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.quote-line path { fill: none; stroke: var(--own); stroke-width: 3.5; }
+.quote-line.marked path { stroke-width: 5.5; }
+.quote-line path.later { stroke-width: 1.75; }
+.quote-line.quote-2 path { stroke-dasharray: 12 5; }
+.quote-line.quote-3 path { stroke-dasharray: 3 4; }
+.quote-line.quote-4 path { stroke-dasharray: 16 4 3 4; }
+.quote-line.quote-5 path { stroke-dasharray: 7 7; }
+.quote-line.quote-6 path { stroke-dasharray: 14 4 3 4 3 4; }
+.quote-line path.leader { stroke-width: 1; stroke-dasharray: none; }
+.quote-line path.ends { fill: var(--surface); stroke-width: 2.5; stroke-dasharray: none; }
+.quote-line .crossing { fill: var(--surface); stroke: var(--own); stroke-width: 4; }
+.quote-line .letter-box { fill: var(--surface); stroke: var(--own); stroke-width: 2; }
+.chart text.letter { fill: var(--ink); font-weight: 700; }
+.line-key { display: grid; gap: 8px; padding: 0; list-style: none; }
+.line-key[hidden] { display: none; }
+.line-key li { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: start; margin: 0; }
+.line-key li > span:last-child { flex: 1 1 8rem; min-width: 0; }
+.line-key .sample { flex: none; width: 3rem; height: 1.375rem; }
+.bigger dl { display: grid; gap: 10px; }
+.bigger { container: bigger / inline-size; }
+.bigger dl > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0 12px; align-items: center; }
+.bigger dd { display: flex; gap: 12px; align-items: center; }
+.bigger dd strong { flex: none; min-width: 7rem; text-align: right; }
+.amount-bar { flex: 1; min-width: 0; height: 24px; }
+.amount-bar .costs { fill: var(--ink); }
+.amount-bar .saves { fill: var(--battery); }
+.amount-bar .less { fill-opacity: .3; }
+.chosen-price { gap: 24px 56px; align-items: start; }
+.chosen-price h3 { font-size: 1.625rem; }
 
 /* The report */
 
@@ -53,11 +103,8 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .head > :first-child { flex: 1 1 420px; min-width: 0; max-width: 700px; }
 .head p { margin-top: 8px; }
 .head h2, .page > .part > h2 { font-size: clamp(1.75rem, 3.2vw, 2.375rem); line-height: 1.08; }
-.halves h2 { font-size: clamp(1.625rem, 2.7vw, 2rem); line-height: 1.1; }
+.halves h2:not(.quiet) { font-size: clamp(1.625rem, 2.7vw, 2rem); line-height: 1.1; }
 .wide-gap { gap: 56px; align-items: start; }
-.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 24px 32px; }
-.figures > div { padding-top: 12px; border-top: 2px solid var(--ink); }
-.figures dd { font-family: var(--display); font-size: 2.375rem; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
 .filters { display: flex; flex-wrap: wrap; gap: 16px; }
 .filters .field { min-width: 150px; }
 .pending { min-height: 60vh; }
@@ -108,6 +155,21 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .day-chart { touch-action: pan-y; cursor: pointer; }
 .week-mark { fill: none; stroke: var(--ink); stroke-width: 3; }
 
+/* What is missing, where there is no answer */
+
+.chart .gap-box { fill: var(--panel); }
+.chart text.gap-name { fill: var(--on-panel); font-size: 15px; font-weight: 700; }
+.whole > .key, .month-shares { margin-top: 18px; }
+.month-shares { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px 4px; padding: 0 0 6px; list-style: none; font-size: .9375rem; text-align: center; }
+.month-shares li { margin: 0; }
+.month-shares .share { display: block; width: 100%; height: 10px; margin-block: 5px; border-radius: 4px; background: var(--track); }
+.month-shares .share rect { fill: var(--bought); }
+.month-shares .poor-month strong { color: var(--error); }
+.month-shares .poor-month .share rect { fill: var(--error); }
+.long-gaps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px 32px; padding: 0; list-style: none; }
+.long-gaps li { max-width: none; margin: 0; }
+.long-gaps strong { display: block; font-family: var(--display); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.01em; }
+
 /* A chart with a dark box beside it */
 
 .beside-panel { display: flex; flex-wrap: wrap; gap: 24px; }
@@ -147,7 +209,12 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
   .report { gap: 56px; }
   .choice button { padding-inline: 14px; font-size: 1rem; }
   .whole { padding: 18px 16px 14px 8px; }
+  .month-shares { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   #savings { padding: 20px 16px 10px; }
+}
+
+@container bigger (max-width: 24rem) {
+  .bigger dl > div { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container tables (min-width: 43.01em) {
@@ -161,9 +228,16 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
   .saved-bar .chart { display: none; }
 }
 
+@media (max-width: 26em) {
+  .hour-bars > div { grid-template-columns: minmax(0, 1fr); }
+  .hour-bars .hours-said { grid-column: 1; }
+  .hour-bars > div > span:empty { display: none; }
+}
+
 @media (max-width: 18em) {
   .panel, .whole, #savings { padding-inline: .5rem; }
-  .panel .amount, .figures dd { font-size: 1.75rem; }
+  .month-shares { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .panel .amount { font-size: 1.75rem; }
   .panel th, .panel td { padding-left: 6px; font-size: .75rem; }
   .flows > div { flex-wrap: wrap; }
   .bill tr { display: grid; grid-template-columns: 1fr 1fr; }
@@ -174,12 +248,13 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 
 @media (forced-colors: active) {
   .chart text.over { stroke: Canvas; }
-  .chart text.on-pill { fill: CanvasText; }
+  .quote-card.first { border: 4px double; }
+  .chart text[class*="on-hours"] { fill: CanvasText; stroke: Canvas; stroke-width: 4px; paint-order: stroke; }
+  .quote-card .mark { border: 1px solid; }
+  .chart text.on-pill, .chart text.gap-name { fill: CanvasText; }
+  .chart .gap-box { fill: Canvas; stroke: CanvasText; }
   .savings .pill-box { fill: Canvas; stroke: CanvasText; }
   .savings .price-line, .savings .warranty-end, .savings .paid-dot, .week-mark, .stripe { stroke: CanvasText; }
-  .ruler .post, .ruler .onward { fill: CanvasText; }
-  .ruler .still-paying { stroke: CanvasText; }
-  .swatch.post { background: CanvasText; }
   .choice button { border: 1px solid; }
   .choice button[aria-pressed="true"] { border: 4px double; }
   .panel { border: 1px solid; }
@@ -187,7 +262,9 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 
 @media print {
   .screen-only, .top details, .filters, .choice, input[type="range"], .price-now label, .price-notes .button, .pending { display: none; }
-  .ruler-row, .halves > section, .panel { break-inside: avoid; }
+  .halves > section, .panel, .quote-card, .bigger, #even { break-inside: avoid; }
+  .quote-card .mark { padding: 0; background: none; color: var(--ink); }
+  .quote-card.first { padding: 12px; }
   .part { display: block; } /* a grid does not keep a heading with what follows it */
   .part > * + * { margin-top: 24px; }
   .head { display: block; break-inside: avoid; }

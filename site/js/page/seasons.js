@@ -1,13 +1,13 @@
 // The seasons where a home is.
 
-import { seasonsOf as monthsOf } from './places.js';
+import { summerAndWinter } from './places.js';
 
 const DECEMBER = [12, 1, 2];
 const JUNE = [6, 7, 8];
 
 // 'south' or 'north' as far as a time zone tells, or null.
 export function hemisphereOf(zone) {
-  const { summer, known } = monthsOf(zone);
+  const { summer, known } = summerAndWinter(zone);
   return !known ? null : summer[0] === 12 ? 'south' : 'north';
 }
 

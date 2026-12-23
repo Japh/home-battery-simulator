@@ -107,8 +107,14 @@ function describeOne(quote, result, plan, symbol, tried) {
   return { headline, lead, featured: quote };
 }
 
+const leftOf = (quote) => balance(quote, quote.strategies[quote.best]);
+
+// The quotes that are left with as much as the first of them, to the dollar shown.
+const levelWith = (quote, quotes) => quotes.filter((one) => Math.abs(leftOf(one) - leftOf(quote)) <= 1);
+
 // The quotes are ranked by dollars, but the verdicts come first: a dear battery that is too close to call can rank
 // above a cheap one that pays back, and a cheap one that loses a little above one that is too close to call.
+// `marked` are the quotes that the headline puts first, and `mark` says in a few words why.
 function describeSeveral(quotes, result, plan, symbol) {
   const [best] = quotes;
   const count = quotes.length;
@@ -117,80 +123,77 @@ function describeSeveral(quotes, result, plan, symbol) {
   const would = doubtful ? 'would probably' : 'would';
   const none = count === 2 ? 'Neither of your two quotes' : `None of your ${numberWord(count)} quotes`;
   const term = (quote) => `its ${warrantyAdjective(quote.warrantyYears)} warranty`;
+  const amount = (quote) => money(Math.abs(leftOf(quote)), symbol);
+  const names = (list_) => list(list_.map(({ name }) => nameInText(name)));
+  const comeClosest = (list_) => `${names(list_)} ${list_.length === 1 ? 'comes' : 'come'} closest.`;
   const pays = first('pays-back');
   if (pays) {
-    const paysBack = `${would} pay for itself ${inAbout(pays.strategies[pays.best])}, before ${term(pays)} ends.`;
-    if (pays === best) return { headline: `Of your ${numberWord(count)} quotes, ${nameInText(pays.name)} comes out furthest ahead.`, lead: [`It ${paysBack}`], featured: pays };
-    const above = quotes.slice(0, quotes.indexOf(pays)).map(({ name }) => nameInText(name));
+    const paysBack = `${would} pay for itself ${inAbout(pays.strategies[pays.best])}, before ${term(pays)} ends`;
+    if (pays === best) {
+      const level = levelWith(pays, quotes);
+      const [headline, it, mark] = level.length === 1 ? [`Of your ${numberWord(count)} quotes, ${nameInText(pays.name)} comes out furthest ahead.`, 'It', 'Furthest ahead']
+        : [`${names(level)} come out furthest ahead, with almost nothing between them.`, nameInText(pays.name), 'Joint furthest ahead'];
+      return { headline, lead: [`${it} ${paysBack}, leaving you about ${amount(pays)} ahead.`], featured: pays, mark, marked: level };
+    }
+    const above = quotes.slice(0, quotes.indexOf(pays));
+    const [come, they] = above.length === 1 ? ['comes', 'it is'] : ['come', 'they are'];
+    const isFurther = above.every((quote) => leftOf(quote) > leftOf(pays));
     return {
-      headline: `${nameInText(pays.name)} ${paysBack}`,
-      lead: [`${list(above)} ${above.length === 1 ? 'comes' : 'come'} out further ahead in dollars, but ${above.length === 1 ? 'it is' : 'they are'} too close to call.`],
-      featured: pays
+      headline: `${nameInText(pays.name)} ${paysBack}.`,
+      lead: [`${names(above)} ${come} out ${isFurther ? 'further' : 'at least as far'} ahead in dollars, but ${they} too close to call.`],
+      featured: pays, mark: 'Clearly pays for itself', marked: [pays]
     };
   }
   const close = first('too-close');
   if (close) {
+    const level = levelWith(close, quotes.filter((quote) => quote.verdict.kind === 'too-close'));
     return {
-      headline: `${none} clearly pays for itself. ${nameInText(close.name)} comes closest.`,
-      lead: [`It ${would} roughly break even over ${term(close)}.`], featured: close
+      headline: `${none} clearly pays for itself. ${comeClosest(level)}`,
+      lead: [`${level.length === 1 ? 'It' : nameInText(close.name)} ${would} roughly break even over ${term(close)}.`], featured: close, mark: 'Comes closest', marked: level
     };
   }
-  const saver = quotes.find((quote) => quote.verdict.kind !== 'does-not-save');
-  if (!saver) return { headline: `${none} ${would} lower your bills.`, lead: [whyNothingSaved(result, plan)], featured: best };
-  const short = money(Math.abs(balance(saver, saver.strategies[saver.best])), symbol);
+  const savers = quotes.filter((quote) => quote.verdict.kind !== 'does-not-save');
+  const [saver] = savers;
+  if (!saver) return { headline: `${none} ${would} lower your bills.`, lead: [whyNothingSaved(result, plan)], featured: best, mark: null, marked: [] };
   const after = `after ${warranty(saver.warrantyYears)}`;
+  const level = levelWith(saver, savers);
+  const isClosest = saver === best && levelWith(saver, quotes).length === level.length;
+  const [closest, it] = isClosest && level.length > 1 ? [comeClosest(level), nameInText(saver.name)]
+    : [isClosest ? comeClosest([saver]) : `${nameInText(saver.name)} is the closest that lowers your bills.`, 'It'];
   return {
     headline: `${none} ${would} pay for itself before its warranty ends.`,
-    lead: [saver === best ? `${nameInText(saver.name)} comes closest. It ${would} be ${short} short ${after}.`
-      : `${nameInText(saver.name)} is the closest that lowers your bills. It ${would} be ${short} short ${after}.`],
-    featured: saver
+    lead: [`${closest} ${it} ${would} be ${amount(saver)} short ${after}.`],
+    featured: saver, mark: isClosest ? 'Comes closest' : 'Closest that lowers your bills', marked: isClosest ? level : [saver]
   };
 }
 
-function describeBreakEven(quote, several, symbol) {
-  const { kind } = quote.verdict;
-  const figures = quote.strategies[quote.best];
-  const label = several ? `Break-even price for ${nameInText(quote.name)}` : 'Break-even price';
-  if (kind === 'does-not-save') return { label, price: null, text: 'This battery would not pay for itself at any price.' };
-  const difference = money(Math.abs(balance(quote, figures)), symbol);
-  const yours = several ? 'This quote' : 'Your quote';
-  const text = {
-    'pays-back': `Pay less than this and the battery pays for itself within its warranty. ${yours} is ${difference} less.`,
-    'too-close': `${yours} is within 5% of this. Small changes in your use or rates could tip it either way.`,
-    'does-not-pay-back': `The battery would need to cost less than this to pay for itself within its warranty. ${yours} is ${difference} more.`
-  }[kind];
-  return { label, price: money(Math.floor(figures.breakEvenPrice + 1e-6), symbol), text };
-}
-
-function listFigures(quote, { baseline }, symbol) {
-  const figures = quote.strategies[quote.best];
-  const price = ['Price of this quote', money(quote.price, symbol)];
-  if (quote.verdict.kind === 'does-not-save') {
-    return [price, ['Yearly bill without the battery', money(baseline.annualBill, symbol)], ['Yearly bill with it', money(figures.annualBill, symbol)]];
-  }
-  const amount = balance(quote, figures);
-  return [
-    price,
-    ['Saved in the first year', money(figures.annualSavings, symbol)],
-    [`Saved over the ${warrantyAdjective(quote.warrantyYears)} warranty`, money(Math.floor(figures.warrantySavings + 1e-6), symbol)],
-    [amount < 0 ? 'Short when the warranty ends' : 'Ahead when the warranty ends', money(Math.abs(amount), symbol)]
-  ];
-}
-
-// Everything the top of the page says about an answer: { headline, lead, care, breakEven, figures, featured }.
+// Everything the top of the page says about an answer: { headline, lead, care, featured, mark, marked }.
 // `quotes` come from rankQuotes(), and `result` and `plan` from and for calculate().
 export function describeAnswer(quotes, result, plan, currencyId, { tried = false } = {}) {
   const { symbol } = currencyOf(currencyId);
   const several = quotes.length > 1;
-  const { headline, lead, featured } = several ? describeSeveral(quotes, result, plan, symbol) : describeOne(quotes[0], result, plan, symbol, tried);
+  const { headline, lead, featured, mark = null, marked = [] } = several ? describeSeveral(quotes, result, plan, symbol) : describeOne(quotes[0], result, plan, symbol, tried);
   if (result.strategies.length > 1) {
     lead.push(featured.verdict.kind === 'does-not-save' ? `That is the same whichever way ${several ? 'they are' : 'it is'} run.`
       : `This is with ${several ? nameInText(featured.name) : 'the battery'} ${WAYS[featured.best].how}.`);
   }
   if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? nameInText(featured.name) : undefined));
+  return { headline, lead: lead.join(' '), featured, mark, marked, care: featured.verdict.reasons.map(careText) };
+}
+
+const kwhOf = ({ capacity }) => `${capacity}\u00A0kWh`;
+const kwOf = ({ power }) => `${power}\u00A0kW`;
+
+// The card of one of several quotes: how long it takes to pay back, what is left after its own warranty, what it is and
+// what it saves.
+export function describeCard(quote, symbol) {
+  const { annualSavings, payback: years } = quote.strategies[quote.best];
+  const saved = shownDollars(annualSavings);
+  const saving = saved === 0 ? `changing your bills by less than ${symbol}1` : saved > 0 ? `saving ${money(saved, symbol)}` : `adding ${money(-saved, symbol)} to your bills`;
   return {
-    headline, lead: lead.join(' '), featured, care: featured.verdict.reasons.map(careText),
-    breakEven: describeBreakEven(featured, several, symbol), figures: listFigures(featured, result, symbol)
+    time: paybackShort({ payback: years }), toDo: years === null ? 'pays for itself' : 'to pay for itself',
+    left: balanceText(quote, quote.strategies[quote.best], symbol), after: `after ${warranty(quote.warrantyYears)}`,
+    about: `${kwhOf(quote)}, ${kwOf(quote)}. ${money(quote.price, symbol)}, ${saving} in the first year.`
   };
 }
 
@@ -207,15 +210,39 @@ const CHANGES = {
   '0 -1': (x, y) => `leaves the price the same and takes about ${y} a year off the savings.`
 };
 
-function describeStep(from, to, symbol) {
-  const change = (amountOf) => shownDollars(amountOf(to)) - shownDollars(amountOf(from));
-  const price = change((quote) => quote.price);
-  const savings = change((quote) => quote.strategies[quote.best].annualSavings);
-  const words = CHANGES[`${Math.sign(price)} ${Math.sign(savings)}`](money(Math.abs(price), symbol), money(Math.abs(savings), symbol));
-  return `Going from ${nameInText(from.name)} to ${nameInText(to.name)} ${words}`;
+// What is left with the second quote against the first, after each one's own warranty. `isSame` is whether that is one time.
+function describeLeft(from, to, isSame, symbol) {
+  const more = leftOf(to) - leftOf(from);
+  const when = isSame ? `When the ${warrantyAdjective(to.warrantyYears)} warranty ends` : 'When each warranty ends';
+  const than = `${more === 0 ? 'as' : 'than'} with ${nameInText(from.name)}`;
+  return more === 0 ? `${when}, that leaves you as well off ${than}.` : `${when}, that leaves you ${money(Math.abs(more), symbol)} ${more > 0 ? 'better' : 'worse'} off ${than}.`;
 }
 
-// What each bigger battery adds, one sentence for each step up in capacity, or null if there is only one capacity.
+// Going from one size to the next: { title, text, costs, saves, savesLabel, notes }. `costs` and `saves` are changes in
+// whole dollars of the price and of what is saved over the warranty of each.
+function describeStep(from, to, symbol) {
+  const change = (amountOf) => shownDollars(amountOf(to)) - shownDollars(amountOf(from));
+  const best = (quote) => quote.strategies[quote.best];
+  const price = change((quote) => quote.price);
+  const savings = change((quote) => best(quote).annualSavings);
+  const words = CHANGES[`${Math.sign(price)} ${Math.sign(savings)}`](money(Math.abs(price), symbol), money(Math.abs(savings), symbol));
+  const isSame = from.warrantyYears === to.warrantyYears;
+  const higher = (a, b) => (a > b ? 'higher' : 'lower');
+  return {
+    title: `From ${from.capacity} to ${kwhOf(to)}`, text: `Going from ${nameInText(from.name)} to ${nameInText(to.name)} ${words}`,
+    costs: price, saves: leftOf(to) - leftOf(from) + price, savesLabel: isSame ? `Saves over ${warranty(to.warrantyYears)}` : 'Saves over its own warranty',
+    notes: [
+      describeLeft(from, to, isSame, symbol),
+      from.power !== to.power && `Its power limit is also ${higher(to.power, from.power)}: ${kwOf(to)}, not ${kwOf(from)}.`,
+      !isSame && `Its warranty is also ${to.warrantyYears > from.warrantyYears ? 'longer' : 'shorter'}: ${warranty(to.warrantyYears)}, not ${warranty(from.warrantyYears)}.`
+    ].filter(Boolean)
+  };
+}
+
+// The bars of a step say how much more or less, as "$500 less" or "The same".
+export const changeText = (amount, symbol) => (amount === 0 ? 'The same' : `${money(Math.abs(amount), symbol)} ${amount > 0 ? 'more' : 'less'}`);
+
+// What each bigger battery adds, one step for each step up in capacity, or null if there is only one capacity.
 // `leftOut` has a sentence for each capacity that several quotes share, as only the first ranked is compared.
 export function describeBigger(quotes, symbol) {
   const sizes = new Map(); // from capacity to its quotes, in ranked order
@@ -230,32 +257,4 @@ export function describeBigger(quotes, symbol) {
       return `${list(others.map(nameOf))} ${have} the same usable capacity as ${nameOf(first)}, which ranks higher in the table, so ${are} left out here.`;
     })
   };
-}
-
-// The payback ruler: years on one shared scale. `until` is where the savings reach the price, or null if that
-// is never, or more than 25 years away and after the warranty. Such a row is open: its bar has no end.
-// `key` lists what the bars use, as [class, name].
-export function describeRuler(quotes) {
-  if (quotes.length === 1 && quotes[0].verdict.kind === 'does-not-save') return null;
-  const rows = quotes.map((quote) => {
-    const { payback: years } = quote.strategies[quote.best];
-    const { warrantyYears } = quote;
-    const inTime = years !== null && years <= warrantyYears;
-    const [paid, said] = years === null ? ['Never paid back', 'never paid back']
-      : inTime ? [`Paid back, ${payback(years)}`, `paid back in ${payback(years)}`]
-        : [`Would take ${payback(years)}`, `would take ${payback(years)} to pay back`];
-    return {
-      name: quote.name, warranty: warrantyYears, until: inTime || years <= 25 ? years : null, paid, ends: `Warranty ends, ${warranty(warrantyYears)}`,
-      label: `${quote.named ? quote.name : 'This battery'}: ${said}. Warranty ends at ${warranty(warrantyYears)}.`
-    };
-  });
-  const last = Math.max(...rows.map((row) => Math.max(row.warranty, row.until ?? 25)));
-  const isOpen = rows.some(({ until }) => until === null);
-  const key = [
-    ['paid', 'Paying off the price'],
-    rows.some((row) => row.until !== null && row.until < row.warranty) && ['ahead', 'Ahead'],
-    (isOpen || rows.some((row) => row.until > row.warranty)) && ['still-paying', 'Still paying after the warranty'],
-    ['post', 'Warranty ends']
-  ].filter(Boolean);
-  return { rows, years: Math.ceil(last) + (isOpen ? 2 : 1), isOpen, key };
 }

@@ -1,10 +1,11 @@
 // The bar at the top of every screen. `app` is described in main.js.
 
 import { el, jumpTo } from './dom.js';
+import { button } from './forms.js';
 import { meterInShort } from './meter-entry.js';
 import { STEPS } from './page-state.js';
 import { planInShort } from './plan-entry.js';
-import { quotesInShort } from './quote-entry.js';
+import { MOST_QUOTES, quotesInShort } from './quote-entry.js';
 
 const NAMES = { meter: ['1. Meter data', 'Meter'], plan: ['2. Plan', 'Plan'], quotes: ['3. Quote', 'Quote'] };
 
@@ -29,11 +30,12 @@ function stepButton(app, step) {
 }
 
 export function barContents(app) {
-  const { state: { typed, screen }, derived: { shown } } = app;
+  const { state: { typed, screen, quotes: { list } }, derived: { shown } } = app;
   const isUntouched = shown === 'start' && !typed;
   return [
     el('p', { class: 'site' }, 'Home Battery Simulator'),
     isUntouched ? el('a', { href: '#leaves-out', click: (event) => { event.preventDefault(); jumpTo('leaves-out-title'); } }, 'What this leaves out')
-      : el('nav', { 'aria-label': screen === 'answer' ? 'Your details' : 'Steps' }, STEPS.map((step) => stepButton(app, step)))
+      : el('nav', { 'aria-label': screen === 'answer' ? 'Your details' : 'Steps' }, STEPS.map((step) => stepButton(app, step)),
+        shown === 'answer' && list.length > 1 && list.length < MOST_QUOTES && button('Add another quote', app.addQuote, { id: 'add-quote' }))
   ];
 }

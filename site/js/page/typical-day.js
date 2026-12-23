@@ -2,12 +2,11 @@
 
 import { averageDay } from '../results.js';
 import { DAY, labelParts } from '../time.js';
-import { dayStory, hourStory, hourText, standardNote } from './answer-words.js';
+import { dayStory, hourStory, hourText, standardTime } from './answer-words.js';
 import { el, fill, svg } from './dom.js';
 import { frame, hourNames, line, px, rect, text, textScale, textWidth } from './draw.js';
 import { MONTHS } from './format.js';
 import { disclosure, selectField, table } from './forms.js';
-import { daylightSaving } from './places.js';
 import { centsText } from './plan-entry.js';
 import { highestHours, hourly, ratesThroughDay, startingDays } from './report-data.js';
 import { choice, sectionHead } from './whole-period.js';
@@ -101,9 +100,7 @@ export function daySection(context) {
   const prices = rates && [...new Set(rates.map(({ rate }) => rate))];
   const { bands, rate: highest, name } = highestHours(plan, months, days);
   const { year } = labelParts((period.first + period.count - 1) * DAY);
-  const ahead = plan.clock === 'standard' ? daylightSaving(zone, year) : 0; // minutes
-  const [clockNote, wallNote] = ahead > 0 ? standardNote(ahead) : [];
-  const nameOf = (hour) => `${hourText(hour)}${ahead > 0 ? ', standard time' : ''}`;
+  const { note, about, label, hourHead, nameOf, onWall } = standardTime(plan, zone, year);
   const charges = period.gridCharge.some((value) => value > 0);
   const sends = period.without.export.some((value) => value > 0);
   const hourNow = () => view.hour ?? busiestHour(hours);
@@ -119,7 +116,7 @@ export function daySection(context) {
     const rate = rateAt(hour);
     const known = hours.home[hour] !== null;
     return [
-      el('h3', null, nameOf(hour)), ahead > 0 && el('p', { class: 'on-wall' }, `During daylight saving, this is ${hourText(hour, ahead)} on the clock on the wall.`),
+      el('h3', null, nameOf(hour)), onWall(hour) && el('p', { class: 'on-wall' }, onWall(hour)),
       el('dl', { class: 'flows' }, rows.map(([field, name]) => el('div', null, el('dt', null, el('i', { class: `swatch ${looks[field] ?? field}`, 'aria-hidden': 'true' }), name), el('dd', null, amount(hours[field][hour]))))),
       el('p', { class: 'after' }, known && hourStory({ supplied: hours.supplied[hour], stored: hours.stored[hour], charged: hours.charged[hour], rate, feedIn: plan.exportRate, currency }),
         rate !== null && ` Power costs ${centsText(rate, currency.id)} a kWh then.`)
@@ -146,12 +143,12 @@ export function daySection(context) {
 
   return el('section', { id: 'day', class: 'part', 'aria-labelledby': 'day-title' },
     sectionHead({
-      id: 'day', title: `A typical ${DAY_NAMES[days]}${which} with the battery`, about: [forName(), el('p', null, none ? 'There is no data for this choice.' : `${dayStory(hours)}${ahead > 0 ? ' These hours are in standard time.' : ''}`)]
+      id: 'day', title: `A typical ${DAY_NAMES[days]}${which} with the battery`, about: [forName(), el('p', null, none ? 'There is no data for this choice.' : `${dayStory(hours)}${about}`)]
     }, choice('Time of year', [['year', 'All year'], ...seasons.map(({ id, name }) => [id, name])], view.month === null ? season?.id ?? 'year' : null, (id) => app.look({ season: id, month: null }))),
     !none && el('div', { class: 'beside-panel' },
-      el('div', { class: 'card wide' }, ahead > 0 && el('p', { class: 'care' }, el('strong', null, clockNote), ` ${wallNote}`),
+      el('div', { class: 'card wide' }, note && el('p', { class: 'care' }, el('strong', null, note[0]), ` ${note[1]}`),
         el('div', {
-          id: 'day-chart', class: 'chart day-chart', role: 'img', 'aria-label': `Average power coming from and going to the grid in each hour, and what the battery supplies and stores. ${ahead > 0 ? `${clockNote} ` : ''}The figures are in the table below.`,
+          id: 'day-chart', class: 'chart day-chart', role: 'img', 'aria-label': `Average power coming from and going to the grid in each hour, and what the battery supplies and stores. ${label}The figures are in the table below.`,
           pointermove: point, pointerdown: point,
           draw: (node, width) => drawTypical(node, width, { hours, hour: hourNow(), bands, name: `${name}, ${centsText(highest, currency.id)}` })
         }),
@@ -160,7 +157,7 @@ export function daySection(context) {
         }),
         !isEven && el('p', { class: 'small muted' }, 'Your rates are not the same on all of these days, so the hours of the highest rate are not marked.'),
         disclosure('day-table', 'Show as a table', table({
-          label: 'Average kWh in each hour', stacked: false, head: [ahead > 0 ? 'Hour, standard time' : 'Hour', ...rows.map(([, name]) => name)],
+          label: 'Average kWh in each hour', stacked: false, head: [hourHead, ...rows.map(([, name]) => name)],
           rows: hours.home.map((_, hour) => [hourText(hour), ...rows.map(([field]) => amount(hours[field][hour]))])
         }))),
       el('div', { class: 'panel', id: 'day-panel' }, panel())),

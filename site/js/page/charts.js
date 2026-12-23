@@ -3,34 +3,7 @@
 import { svg } from './dom.js';
 import { frame, line, px, rect, text, textWidth } from './draw.js';
 import { money, MONTHS, percent, shortMonth } from './format.js';
-import { axisYears, rulerBar, ticks } from './report-data.js';
-
-const RULER_BAR = 18; // px
-
-function rulerShapes(row, years, width, top) {
-  const { end, paid, ahead, still, isOpen } = rulerBar(row, years, width);
-  const shapes = [rect(0, top, paid, RULER_BAR, 'paid')];
-  if (ahead) shapes.push(rect(ahead[0], top, ahead[1] - ahead[0], RULER_BAR, 'ahead'));
-  if (isOpen) {
-    const lines = [top + 1, top + RULER_BAR - 1].map((y) => still && `M${px(still[0])} ${y}H${px(still[1])}`);
-    if (still) shapes.push(svg('path', { d: lines.join(''), class: 'still-paying' }));
-    shapes.push(svg('path', { d: `M${px(width - 9)} ${top + 1}v16l9 -8z`, class: 'onward' }));
-  } else if (still) shapes.push(rect(still[0], top + 1, still[1] - still[0], RULER_BAR - 2, 'still-paying'));
-  shapes.push(rect(Math.min(end - 1.5, width - 3), top - 8, 3, RULER_BAR + 16, 'post'));
-  return shapes;
-}
-
-export function drawRulerRow(node, width, row, years) {
-  frame(node, width, RULER_BAR + 18, rulerShapes(row, years, width, 9));
-}
-
-export function drawRulerAxis(node, width, ruler) {
-  const names = axisYears(ruler, width).map((year) => {
-    const at = (year / ruler.years) * width;
-    return text(Math.min(at, width), 14, at > width - 12 ? 'end' : 'middle', String(year));
-  });
-  frame(node, width, 20, text(0, 14, 'start', '0 years'), names);
-}
+import { ticks } from './report-data.js';
 
 // The names of the months: short names, first letters, or only every third where even those would touch.
 function monthName(m, pitch) {
