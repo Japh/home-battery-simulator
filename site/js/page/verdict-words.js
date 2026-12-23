@@ -83,22 +83,27 @@ function howLong({ payback: years }) {
 // "in less than a year", "in about 8.5 years" or "in more than 25 years"
 const inAbout = ({ payback: years }) => `in ${years < 0.95 || years > 25 ? '' : 'about '}${payback(years)}`;
 
-function describeOne(quote, result, plan) {
+// `tried` is for a price other than the quoted one.
+function describeOne(quote, result, plan, symbol, tried) {
   const { kind, doubtful } = quote.verdict;
   const figures = quote.strategies[quote.best];
   const would = doubtful ? 'would probably' : 'would';
   const term = `its ${warrantyAdjective(quote.warrantyYears)} warranty`;
-  const headline = {
-    'pays-back': `This battery ${would} pay for itself ${inAbout(figures)}, before ${term} ends.`,
-    'too-close': doubtful ? 'Too close to call, and some of your data is missing or estimated.'
-      : `Too close to call. This battery would roughly break even over ${term}.`,
-    'does-not-pay-back': `This battery ${would} not pay for itself before ${term} ends.`,
+  const left = money(Math.abs(balance(quote, figures)), symbol);
+  const words = {
+    'pays-back': `This battery ${would} pay for itself ${inAbout(figures)}.`,
+    'too-close': tried ? 'It is too close to call.' : 'Too close to call.',
+    'does-not-pay-back': `This battery ${would} not pay for itself before its warranty ends.`,
     'does-not-save': `This battery ${would} not lower your bills.`
   }[kind];
-  const { how } = WAYS[quote.best];
-  const lead = [quote.named ? `${nameInText(quote.name)}, ${how}.` : `${capitalise(how)}.`];
-  if (kind === 'does-not-pay-back') lead.push(howLong(figures));
-  if (kind === 'does-not-save') lead.push(whyNothingSaved(result, plan));
+  const headline = tried ? `At ${money(quote.price, symbol)}, ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
+  const lead = {
+    'pays-back': () => [`That is before ${term} ends, leaving you about ${left} ahead.`],
+    'too-close': () => [`It ${would} roughly break even over ${term}.`],
+    'does-not-pay-back': () => [howLong(figures), `When ${term} ends, you ${would} be about ${left} short.`],
+    'does-not-save': () => [whyNothingSaved(result, plan)]
+  }[kind]();
+  if (quote.best !== 'any' && kind !== 'does-not-save') lead.push(`This is with the battery ${WAYS[quote.best].how}.`);
   return { headline, lead, featured: quote };
 }
 
@@ -174,10 +179,10 @@ function listFigures(quote, { baseline }, symbol) {
 
 // Everything the top of the page says about an answer: { headline, lead, care, breakEven, figures, featured }.
 // `quotes` come from rankQuotes(), and `result` and `plan` from and for calculate().
-export function describeAnswer(quotes, result, plan, currencyId) {
+export function describeAnswer(quotes, result, plan, currencyId, { tried = false } = {}) {
   const { symbol } = currencyOf(currencyId);
   const several = quotes.length > 1;
-  const { headline, lead, featured } = several ? describeSeveral(quotes, result, plan, symbol) : describeOne(quotes[0], result, plan);
+  const { headline, lead, featured } = several ? describeSeveral(quotes, result, plan, symbol) : describeOne(quotes[0], result, plan, symbol, tried);
   if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? nameInText(featured.name) : undefined));
   return {
     headline, lead: lead.join(' '), featured, care: featured.verdict.reasons.map(careText),

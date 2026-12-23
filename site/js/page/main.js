@@ -6,6 +6,7 @@ import { exampleNem12 } from '../example.js';
 import { parseNem12 } from '../nem12.js';
 import { createAnnouncer } from './announce.js';
 import { createBackground } from './background.js';
+import { createCloseUps, shownQuote } from './close-ups.js';
 import { deriveConverter } from './converter.js';
 import { fill, focusOn } from './dom.js';
 import { drawCharts, watchCharts } from './draw.js';
@@ -17,6 +18,7 @@ import { createLane, STALE } from './lane.js';
 import { derive, exampleState, newState, shownProblem } from './page-state.js';
 import { fillInTimes, REPLACED, undoFileTimes, useFileTimes, warningNews } from './plan-times.js';
 import { noticeFinished } from './quote-entry.js';
+import { refreshPrices } from './report.js';
 import { SCREENS } from './screens.js';
 import { createTrail } from './trail.js';
 import { describeAnswer, rankQuotes } from './verdict-words.js';
@@ -43,8 +45,8 @@ let shownReport = [];
 // The report takes a while to build, so it is only built again if something in it changed.
 function isReportNew() {
   const { state, derived } = app;
-  const { hour, stripMonth, ...view } = state.view;
-  const now = [derived.shown, derived.answer, derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, JSON.stringify(view)];
+  const { hour, week, price, stripMonth, ...view } = state.view; // changes of these are shown by their own part
+  const now = [derived.shown, derived.answer, app.closeUp(), derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, JSON.stringify(view)];
   const isNew = now.length !== shownReport.length || now.some((value, i) => value !== shownReport[i]);
   shownReport = now;
   return isNew;
@@ -189,6 +191,11 @@ app.answer = () => {
   return worded;
 };
 
+const closeUps = createCloseUps(createLane(createWorker), () => render());
+
+// The details behind the charts of the quote that is shown, or null if they are not there yet. See close-ups.js.
+app.closeUp = () => (app.derived.shown === 'answer' ? closeUps(app.derived.answer, shownQuote(app.answer(), app.state.view)) : null);
+
 // ---- Entries
 
 app.problem = (id) => shownProblem(app.state, app.derived, id);
@@ -203,7 +210,7 @@ app.edit = (change, touched = null) => {
   if (quotes.removed === removed) quotes.removed = null;
   if (plan.undo === undo) plan.undo = null;
   app.state.typed = true;
-  app.state.view.hour = null;
+  Object.assign(app.state.view, { hour: null, price: null });
   if (touched) app.state.touched.add(touched);
   render();
   noticeFinished(quotes, app.derived.quotes.problems);
@@ -230,6 +237,15 @@ app.remove = (focusId, name, change) => {
 app.look = (changes) => {
   Object.assign(app.state.view, changes);
   render();
+};
+
+// Shows the answer at another price, or at the quoted one for null. Only what depends on the price is drawn again.
+app.tryPrice = (value) => {
+  const { state: { view }, derived: { answer } } = app;
+  view.price = value === null ? null : { key: answer.key, value };
+  fill(byId('top-contents'), SCREENS.answer.top(app));
+  drawCharts(byId('top'));
+  refreshPrices(app);
 };
 
 app.setPlace = (place, zone) => {

@@ -5,7 +5,7 @@ import { InputError } from './errors.js';
 import { createSchedule, findZone } from './plan.js';
 import { DAY, labelParts, toLabel } from './time.js';
 
-const DAYS_IN_YEAR = 365.25;
+export const DAYS_IN_YEAR = 365.25;
 const DAYS_IN_MONTH = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const THIN_DAYS = 7; // a month with less data than this is thin
 const ROUNDING = 1e-6; // dollars; smaller differences between bills are only rounding
@@ -37,15 +37,7 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
       const difference = baseline.annualBill - figures.annualBill;
       const annualSavings = Math.abs(difference) < ROUNDING ? 0 : difference;
       figures.energy.losses = figures.energy.delivered / efficiency - figures.energy.delivered;
-      const warrantySavings = annualSavings * yearsOfSavings(quote.warrantyYears, wear);
-      strategies[strategy] = {
-        ...figures,
-        annualSavings,
-        payback: payback(quote.price, annualSavings, wear),
-        warrantySavings,
-        gain: warrantySavings - quote.price,
-        breakEvenPrice: warrantySavings > 0 ? warrantySavings : null
-      };
+      strategies[strategy] = { ...figures, annualSavings, ...worthOf(quote, annualSavings, wear) };
       if (best === null || annualSavings > strategies[best].annualSavings + ROUNDING) best = strategy;
     }
     const { id, name, price, capacity, power, warrantyYears } = quote;
@@ -77,8 +69,31 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
   };
 }
 
+// What a battery's savings amount to at a price.
+function worthOf({ price, warrantyYears }, annualSavings, wear) {
+  const warrantySavings = savedAfter(warrantyYears, annualSavings, wear);
+  return {
+    payback: payback(price, annualSavings, wear),
+    warrantySavings,
+    gain: warrantySavings - price,
+    breakEvenPrice: warrantySavings > 0 ? warrantySavings : null
+  };
+}
+
+// One of the quotes that calculate() returned, as it would be at another price. The price changes neither the bills nor
+// which strategy saves the most.
+export function atPrice(quote, price, wear) {
+  requireNumber(price, isNotNegative, { field: 'price', quoteId: quote.id });
+  const strategies = Object.fromEntries(Object.entries(quote.strategies).map(([strategy, figures]) =>
+    [strategy, { ...figures, ...worthOf({ ...quote, price }, figures.annualSavings, wear) }]));
+  return { ...quote, price, strategies };
+}
+
+// Total savings after some years.
+export const savedAfter = (years, annualSavings, wear) => annualSavings * yearsOfSavings(years, wear);
+
 // The local month of each interval, and how much data each month has.
-function readCalendar(readings, zone) {
+export function readCalendar(readings, zone) {
   const { start, minutes } = readings;
   const monthIndex = new Uint8Array(start.length); // 0 for January
   const minutesOfData = new Array(12).fill(0);
@@ -154,7 +169,8 @@ function annualFigures(flows, rate, schedule, { monthIndex, daysOfData }) {
 
 const sum = (list) => list.reduce((total, value) => total + value, 0);
 
-function annualTotal(totals, daysOfData) {
+// What monthly totals come to in a typical year.
+export function annualTotal(totals, daysOfData) {
   const daily = dailyAverages(totals, daysOfData);
   if (!daily) return (sum(totals) * DAYS_IN_YEAR) / sum(daysOfData);
   return sum(daily.map((average, m) => average * DAYS_IN_MONTH[m]));
@@ -205,28 +221,56 @@ function payback(price, annualSavings, wear) {
 // flows. `months` lists the months to include, or is null for all of them. `clock` is 'local' or
 // 'standard'; the plan's own clock lines the hours up with its periods.
 export function typicalDay(readings, flows, zone, { months = null, days = 'all', clock = 'local' } = {}) {
+  const source = flows ?? readings;
+  return averageDay(dayTable(readings, { import: source.import, export: source.export }, zone, clock), { months, days });
+}
+
+const KINDS = 2; // of days: Monday to Friday, and weekends
+
+// What averageDay() needs for any choice of months and days: the kWh of each series, a list with a value for each
+// interval, in every slot of the day, by month and kind of day.
+export function dayTable(readings, series, zone, clock = 'local') {
   const { toLocal, toStandard } = findZone(zone);
   const toClock = clock === 'standard' ? toStandard : toLocal;
-  const source = flows ?? readings;
   const slotMinutes = readings.minutes.reduce((longest, minutes) => Math.max(longest, minutes), 30);
-  const slots = Array.from({ length: DAY / slotMinutes }, () => ({ import: 0, export: 0, minutes: 0 }));
+  const slots = DAY / slotMinutes;
+  const names = Object.keys(series);
+  const minutes = new Float64Array(12 * KINDS * slots);
+  const sums = Object.fromEntries(names.map((name) => [name, new Float64Array(minutes.length)]));
+  let day = null;
+  let first = 0; // the first slot of that day's month and kind
   for (let i = 0; i < readings.start.length; i++) {
     const length = readings.minutes[i];
     const end = readings.start[i] + length;
     // An interval that spans two slots is shared between them by time.
     for (let at = readings.start[i]; at < end;) {
-      const { month, weekday, minuteOfDay } = labelParts(toClock(at));
+      const label = toClock(at);
+      if (Math.floor(label / DAY) !== day) {
+        day = Math.floor(label / DAY);
+        const { month, weekday } = labelParts(label);
+        first = ((month - 1) * KINDS + (weekday === 0 || weekday === 6 ? 1 : 0)) * slots;
+      }
+      const minuteOfDay = label - day * DAY;
       const part = Math.min(end - at, slotMinutes - (minuteOfDay % slotMinutes));
       at += part;
-      if (months !== null && !months.includes(month)) continue;
-      const isWeekend = weekday === 0 || weekday === 6;
-      if (days !== 'all' && isWeekend !== (days === 'weekends')) continue;
-      const slot = slots[Math.floor(minuteOfDay / slotMinutes)];
-      slot.import += (source.import[i] * part) / length;
-      slot.export += (source.export[i] * part) / length;
-      slot.minutes += part;
+      const slot = first + Math.floor(minuteOfDay / slotMinutes);
+      for (const name of names) sums[name][slot] += (series[name][i] * part) / length;
+      minutes[slot] += part;
     }
   }
-  const averages = (flow) => slots.map((slot) => (slot.minutes === 0 ? null : (slot[flow] * 60) / slot.minutes));
-  return { slotMinutes, import: averages('import'), export: averages('export') };
+  return { slotMinutes, minutes, sums };
+}
+
+// { slotMinutes, ... } with the average kW of each series through the day, null where there is no data.
+export function averageDay({ slotMinutes, minutes, sums }, { months = null, days = 'all' } = {}) {
+  const slots = DAY / slotMinutes;
+  const rows = [];
+  for (let month = 1; month <= 12; month++) {
+    if (months !== null && !months.includes(month)) continue;
+    if (days !== 'weekends') rows.push((month - 1) * KINDS * slots);
+    if (days !== 'weekdays') rows.push(((month - 1) * KINDS + 1) * slots);
+  }
+  const total = (list, slot) => rows.reduce((all, row) => all + list[row + slot], 0);
+  const averages = (list) => Array.from({ length: slots }, (_, slot) => (total(minutes, slot) === 0 ? null : (total(list, slot) * 60) / total(minutes, slot)));
+  return { slotMinutes, ...Object.fromEntries(Object.entries(sums).map(([name, list]) => [name, averages(list)])) };
 }

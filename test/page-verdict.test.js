@@ -23,13 +23,15 @@ function say(list, { quality, plan = planOf(0.3) } = {}) {
 
 test('one quote, every verdict', () => {
   const pays = say([[6100, 7044.9, 8.5]]);
-  assert.equal(pays.headline, 'This battery would pay for itself in about 8.5 years, before its 10-year warranty ends.');
+  assert.equal(pays.headline, 'This battery would pay for itself in about 8.5 years.');
+  assert.equal(pays.lead, 'That is before its 10-year warranty ends, leaving you about $944 ahead.');
   assert.equal(pays.breakEven.price, '$7,044');
   assert.match(pays.breakEven.text, /Your quote is \$944 less\.$/);
-  assert.match(say([[7000, 7044, 9.9]]).headline, /^Too close to call\. This battery would roughly break even over its 10-year/);
+  const close = say([[7000, 7044, 9.9]]);
+  assert.deepEqual([close.headline, close.lead], ['Too close to call.', 'It would roughly break even over its 10-year warranty.']);
   const not = say([[9999, 4740, 21.4]]);
-  assert.equal(not.headline, 'This battery would not pay for itself before its 10-year warranty ends.');
-  assert.match(not.lead, /It would take about 21\.4 years\.$/);
+  assert.equal(not.headline, 'This battery would not pay for itself before its warranty ends.');
+  assert.equal(not.lead, 'It would take about 21.4 years. When its 10-year warranty ends, you would be about $5,259 short.');
   assert.deepEqual(not.figures.at(-1), ['Short when the warranty ends', '$5,259']);
   const none = say([[5000, -50, null]]);
   assert.equal(none.headline, 'This battery would not lower your bills.');
@@ -45,7 +47,27 @@ test('doubtful data softens the headline and says why', () => {
   const { headline, care } = say([[6100, 7044, 8.5]], { quality: POOR });
   assert.match(headline, /would probably pay for itself/);
   assert.deepEqual(care, ['5% of readings are missing.']);
-  assert.match(say([[7000, 7044, 9.9]], { quality: POOR }).headline, /some of your data is missing or estimated/);
+  const close = say([[7000, 7044, 9.9]], { quality: POOR });
+  assert.equal(close.lead, 'It would probably roughly break even over its 10-year warranty.');
+  assert.deepEqual(close.care, ['5% of readings are missing.']);
+});
+
+test('a price that is being tried is named in the headline', () => {
+  const at = (...quote) => {
+    const result = resultOf([quote]);
+    return plain(describeAnswer(rankQuotes(result), result, planOf(0.3), 'pound', { tried: true }).headline);
+  };
+  assert.equal(at(4000, 7044, 5.4), 'At £4,000, this battery would pay for itself in about 5.4 years.');
+  assert.equal(at(7000, 7044, 9.9), 'At £7,000, it is too close to call.');
+  assert.equal(at(9999, 4740, 21.4), 'At £9,999, this battery would not pay for itself before its warranty ends.');
+});
+
+test('a way to run the battery other than the usual is part of the answer', () => {
+  const result = resultOf([[6100, 7044, 8.5]]);
+  for (const quote of result.quotes) Object.assign(quote, { best: 'highest', strategies: { highest: quote.strategies.any } });
+  const { lead } = describeAnswer(rankQuotes(result), result, planOf(0.3), 'dollar');
+  assert.ok(lead.endsWith(`This is with the battery ${WAYS.highest.how}.`));
+  assert.doesNotMatch(say([[6100, 7044, 8.5]]).lead, /This is with/);
 });
 
 test('several quotes', () => {
@@ -113,7 +135,8 @@ test('the advice about grid charging names the battery it is about', () => {
 
 test('payback after 25 years but within the warranty', () => {
   const long = [[6000, 6500, 27, 'Quote 1', 30]];
-  assert.equal(say(long).headline, 'This battery would pay for itself in more than 25 years, before its 30-year warranty ends.');
+  assert.equal(say(long).headline, 'This battery would pay for itself in more than 25 years.');
+  assert.match(say(long).lead, /^That is before its 30-year warranty ends/);
   const { rows: [row], years } = describeRuler(rankQuotes(resultOf(long)));
   assert.equal(row.until, 27);
   assert.equal(plain(row.paid), 'Paid back, more than 25 years');
@@ -160,8 +183,9 @@ test('any quote name reads well in every sentence of the answer', () => {
     assert.equal(say([[7000, 7044, 9.9, name], [12000, 7445, 17.7]]).headline, `Neither of your two quotes clearly pays for itself. ${inText} comes closest.`);
     starts(say([[12000, 7445, 17.7, name], [14000, 7445, 19]]).lead, `${inText} comes closest. It would be`);
     starts(say([[...never, 'Other'], [12000, 7445, 17.7, name]]).lead, `${inText} is the closest that lowers your bills. It would be`);
-    // Alone, a name nobody chose is not mentioned.
-    assert.equal(say([[...pays, name]]).lead, name === 'Quote 1' ? 'Set to use stored power any time.' : `${inText}, set to use stored power any time.`);
+    // Alone, there is no other to tell it from.
+    const { featured, ...words } = say([[...pays, name]]);
+    assert.ok(featured.name === name && !JSON.stringify(words).includes(name));
     // On its own as a label, a name has no marks.
     const [row] = describeRuler(rankQuotes(resultOf([[...pays, name], [12000, 7445, 17.7, 'Other']]))).rows;
     assert.equal(row.name, name);

@@ -2,6 +2,7 @@
 
 import { convertAurora, isAurora } from '../aurora.js';
 import { convert, suggestMapping } from '../convert.js';
+import { examineBattery } from '../detail.js';
 import { InputError } from '../errors.js';
 import { looksLikeNem12, parseNem12 } from '../nem12.js';
 import { calculate } from '../results.js';
@@ -47,7 +48,7 @@ function convertTable({ id, table, mapping, aurora, dates }) {
   return { ...result, data, ...describeConversion(data, result, mapping.clock.zone) };
 }
 
-export const JOBS = new Map([['read', read], ['convert', convertTable], ['calculate', calculate]]);
+export const JOBS = new Map([['read', read], ['convert', convertTable], ['calculate', calculate], ['examine', examineBattery]]);
 
 // Does one job and replies with its number and { result }, or { error } as plain data, since the details of an
 // error are lost if it is sent as it is.

@@ -1,33 +1,32 @@
 // The small calculations behind the report's tables and charts.
 
-import { runBattery } from '../battery.js';
 import { createSchedule } from '../plan.js';
-import { monthStart, typicalDay } from '../results.js';
+import { monthStart } from '../results.js';
 import { DAY, timeZone, toLabel } from '../time.js';
-import { capitalise, clockTime, date, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent, shownDollars } from './format.js';
+import { capitalise, date, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent } from './format.js';
 import { colourStep } from './plan-entry.js';
 import { lengthsOf, periodLabels, PLAUSIBLE } from './meter-entry.js';
 import { calculationIssueText, converterIssueText, dataIssueText, SET_ONE_ASIDE } from './words.js';
 
 const DAY_CHOICES = { all: [0, 1, 2, 3, 4, 5, 6], weekdays: [1, 2, 3, 4, 5], weekends: [0, 6] };
 
-// kWh in each hour of the day, from average kW in slots of 30 or 60 minutes. null where there is no data.
-export function hourly({ slotMinutes, import: bought, export: sent }) {
+// kWh in each hour of the day, from lists of average kW in slots of 30 or 60 minutes. null where there is no data.
+export function hourly({ slotMinutes, ...lists }) {
   const each = 60 / slotMinutes;
   const join = (slots) => Array.from({ length: 24 }, (_, hour) => {
     const parts = slots.slice(hour * each, (hour + 1) * each);
     return parts.includes(null) ? null : parts.reduce((sum, value) => sum + value, 0) / each;
   });
-  return { import: join(bought), export: join(sent) };
+  return Object.fromEntries(Object.entries(lists).map(([name, slots]) => [name, join(slots)]));
 }
 
 // The rates of the chosen months and days as { from, to, rate, step }, or null if they are not all alike.
-// `month` is 1 to 12, or null for the whole year.
-export function ratesThroughDay(plan, month, days) {
+// `months` is one from 1 to 12, a list of them, or null for the whole year.
+export function ratesThroughDay(plan, months, days) {
   const schedule = createSchedule(plan, 'UTC'); // so that instants are the plan's own clock times
   const edges = [...new Set([0, ...plan.periods.flatMap(({ from, to }) => [from, to % 1440])])].sort((a, b) => a - b);
   let same = null;
-  for (const one of month === null ? MONTHS.map((_, m) => m + 1) : [month]) {
+  for (const one of months === null ? MONTHS.map((_, m) => m + 1) : [months].flat()) {
     for (const weekday of DAY_CHOICES[days]) {
       const eighth = toLabel(2023, one, 8); // a whole week with no part carried over from the month before
       const midnight = eighth + ((weekday - new Date(eighth * 60000).getUTCDay() + 7) % 7) * 1440;
@@ -54,41 +53,12 @@ export function startingDays(plan) {
   return ratesThroughDay(plan, null, 'all') === null && ratesThroughDay(plan, null, 'weekdays') !== null ? 'weekdays' : 'all';
 }
 
-const known = new WeakMap(); // answer -> Map of what was worked out for it
-
-function once(answer, key, work) {
-  if (!known.has(answer)) known.set(answer, new Map());
-  const results = known.get(answer);
-  if (!results.has(key)) results.set(key, work());
-  return results.get(key);
-}
-
-const flowsOf = (answer, quote) => once(answer, `flows ${quote.id}`, () => {
-  const { exam, plan, efficiency } = answer.inputs;
-  return runBattery(exam.readings, createSchedule(plan, exam.zone), quote, quote.best, efficiency);
-});
-
-// kWh in each hour with and without the battery: { without, withBattery, rates, peak }. `flow` is 'import' or
-// 'export', and `peak` the hour in which the battery makes the most difference.
-export function dayFigures(answer, quote, { month, days, flow }) {
-  const { exam: { readings, zone }, plan } = answer.inputs;
-  const options = { months: month === null ? null : [month], days, clock: plan.clock };
-  const without = once(answer, `day ${month} ${days}`, () => hourly(typicalDay(readings, null, zone, options)))[flow];
-  const withBattery = once(answer, `day ${month} ${days} ${quote.id}`, () => hourly(typicalDay(readings, flowsOf(answer, quote), zone, options)))[flow];
-  let peak = 0;
-  const difference = (hour) => Math.abs((without[hour] ?? 0) - (withBattery[hour] ?? 0));
-  for (let hour = 1; hour < 24; hour++) if (difference(hour) > difference(peak)) peak = hour;
-  return { without, withBattery, rates: ratesThroughDay(plan, month, days), peak };
-}
-
-export const hourText = (hour) => `${clockTime(hour * 60)} to ${clockTime((hour + 1) * 60)}`;
-
-// The reading of one hour, for the text under the chart. `rateName` turns a rate into text.
-export function describeHour({ without, withBattery, rates }, hour, flow, rateName) {
-  if (without[hour] === null) return `${hourText(hour)}: no data.`;
-  const at = rates?.find(({ from, to }) => from <= hour * 60 && to >= (hour + 1) * 60);
-  const verb = flow === 'import' ? 'bought' : 'sent';
-  return `${hourText(hour)}${at ? `, at ${rateName(at.rate)}` : ''}: ${without[hour].toFixed(2)} kWh ${verb} without the battery, ${withBattery[hour].toFixed(2)} kWh with it.`;
+// What to call the highest rate, and the hours it applies in: { rate, hours }.
+export function peakName({ baseRate, periods }) {
+  const highest = Math.max(baseRate, ...periods.map(({ rate }) => rate));
+  const names = [...new Set(periods.filter(({ rate }) => rate === highest).map(({ name }) => name))];
+  const isKnown = baseRate < highest && names.length === 1;
+  return { rate: isKnown ? names[0] : 'Highest rate', hours: isKnown && /peak/i.test(names[0]) && !/off|non/i.test(names[0]) ? 'Peak hours' : 'Highest rate' };
 }
 
 // { month, without, withBattery, saved, estimated } for each calendar month.
@@ -99,23 +69,15 @@ export function monthlySavings({ baseline, estimatedMonths }, { monthlyBills }) 
   }));
 }
 
-// Is any bill, with or without the battery, below zero in the whole dollars shown?
-export const hasCredit = (months) => months.some(({ without, withBattery }) => shownDollars(Math.min(without, withBattery)) < 0);
-
-// How much less, or more, power is bought from the grid with the battery.
-export function lessBought({ baseline }, { energy }) {
-  if (baseline.energy.import === 0) return 'With this battery you would still have bought no power from the grid.';
-  const change = 1 - energy.import / baseline.energy.import;
-  if (Math.abs(change) < 0.005) return 'With this battery you would have bought about the same amount of power from the grid.';
-  return `With this battery you would have bought ${percent(Math.abs(change))} ${change > 0 ? 'less' : 'more'} power from the grid.`;
-}
-
 const READING_NAMES = { 5: '5-minute readings', 15: '15-minute readings', 30: 'half-hour readings', 60: 'hourly readings' };
+
+const knownLengths = new WeakMap(); // as going through many years of readings takes a while
 
 // Sentences about how complete the data is.
 export function describeQuality(exam) {
   const { missingMinutes, periodMinutes, intervals, estimatedIntervals } = exam.quality;
-  const lengths = lengthsOf(exam.readings);
+  if (!knownLengths.has(exam.readings)) knownLengths.set(exam.readings, lengthsOf(exam.readings));
+  const lengths = knownLengths.get(exam.readings);
   const period = dateRange(...periodLabels(exam));
   const present = missingMinutes === 0
     ? `All ${groupDigits(intervals)} ${lengths.length === 1 ? READING_NAMES[lengths[0]] : 'readings'} from ${period} are present.`

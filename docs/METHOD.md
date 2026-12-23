@@ -145,9 +145,27 @@ Annual bill = annual energy cost + supply charge x 365.25. The bill for month `m
 
 This assumes missing readings are spread evenly through each month.
 
+### The bill by part
+
+The cost of each named rate, the cost at all other times, the solar credit and the supply charge. Periods with the same name are one part, and a part is left out if its hours never occur in the readings. Each part except the supply charge is made annual on its own with the rule above, so the parts add up to the annual bill, without and with the battery. The page shows whole dollars and says so if those do not add up.
+
 ### Typical day and real months
 
 The typical day shows average import and export by time of day, in slots of 30 minutes or the longest interval length, whichever is longer. Real months show what the meter recorded in each month, for comparing with bills. A real month is shown as complete if nothing is missing except up to two hours where the file starts or ends, because the file's days may be on another clock than the home's. In both, an interval that spans two slots or two months is shared between them by time. Bills use the month in which an interval starts.
+
+A typical day can be of the whole year, a month, a season or only some days of the week. The seasons are December to February and June to August. Which one is summer comes from the home's time zone: every zone in Australia is in the south, and elsewhere the half of the year with daylight saving is summer. If the zone does not tell, the page names the months.
+
+### Every day of the period
+
+Days, and the times within them, are on the home's own clock (section 1). An interval that runs past the end of a slot or a day is shared by time.
+
+- The picture of the whole period has a cell for each slot of each day, in slots as in the typical day. When clocks go forward the skipped cells stay empty, and when they go back a cell has the readings of both hours and shows their average power. A cell with no readings in the period is marked, so that it is not taken for one without power.
+- A first or last day with two hours or less of the period in it is not drawn, because the file's days may be on another clock than the home's.
+- With more days than fit on the screen, neighbouring days are averaged. Missing readings are not counted in the average.
+
+What the battery **saved in some days** is the interval cost of those days without the battery minus the cost with it, from the readings, the rates and the state of the battery at the time. The supply charge is the same in both. Nothing is taken off for wear and nothing is filled in, so all the days add up to the saving over the period itself. The annual saving weighs the same amounts by month, as above, so the two can differ a little even for a file of one whole year.
+
+The **week it saves most** and the **week it saves least** are the seven days in a row with the highest and the lowest amount. Only days with all their readings count, except for up to two hours where the file starts or ends. If there are no seven such days in a row, no week is picked.
 
 ## 8. Payback
 
@@ -159,6 +177,8 @@ The typical day shows average import and export by time of day, in slots of 30 m
 - **Break-even price** = savings over the warranty, or none if that is 0 or less.
 
 Interest, price rises and any value after the warranty are left out.
+
+**Another price.** The page can show the answer at a price other than the quoted one. The price changes only the payback and the gain or loss, and with them the verdict. The battery is not run again, as the price does not change the bills or which way of running it saves the most.
 
 ## 9. Verdict
 

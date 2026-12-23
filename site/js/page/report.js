@@ -1,30 +1,38 @@
 // What is below the top of an answer, or of the screens in place of it. `app` is described in main.js.
 
-import { drawBill, drawCoverage, drawDay, drawMonths, hourAt } from './charts.js';
+import { billSection, monthsSection, waysSection } from './bill-parts.js';
+import { drawCoverage } from './charts.js';
+import { shownQuote } from './close-ups.js';
 import { printedDetails } from './details.js';
-import { el, unbroken } from './dom.js';
+import { el, fill, unbroken } from './dom.js';
+import { drawCharts } from './draw.js';
 import { currencyOf, dateTime, groupDigits, money, MONTHS, percent } from './format.js';
 import { bullets, disclosure, section, selectField, table } from './forms.js';
 import { leavesOutList } from './leaves-out.js';
 import { longestGaps, monthShares } from './meter-entry.js';
-import { centsText } from './plan-entry.js';
+import { answerAt, triedPrice } from './price-range.js';
 import { assumptions, quoteTexts } from './quote-entry.js';
-import {
-  billMonths, dataNotes, dayFigures, describeHour, describePoorMonths, describeQuality, gapLength, hasCredit, hourText, isWholeMonth, lessBought, monthlySavings, startingDays
-} from './report-data.js';
+import { billMonths, dataNotes, describePoorMonths, describeQuality, gapLength, isWholeMonth } from './report-data.js';
+import { seasonsOf } from './seasons.js';
 import { timeZone } from '../time.js';
-import { askInstaller, balanceText, describeBigger, describeWay, KIND_NAMES, oneWayText, paybackShort, WAYS } from './verdict-words.js';
+import { daySection } from './typical-day.js';
+import { balanceText, describeBigger, KIND_NAMES, paybackShort } from './verdict-words.js';
+import { daysSection, yearSection } from './whole-period.js';
 
 const CARD = { kind: 'card' };
 
-const leavesOut = () => section('leaves-out', 'What this leaves out', CARD, el('p', null, 'Any of these could change the answer.'), leavesOutList());
+const block = (id, title, ...contents) => el('section', { id, 'aria-labelledby': `${id}-title` }, el('h2', { id: `${id}-title`, tabindex: '-1' }, title), contents);
+
+const leavesOut = () => block('leaves-out', 'What this leaves out',
+  el('p', { class: 'screen-only' }, 'Any of these could change the answer: demand charges, rates that change with use or the wholesale price, virtual power plant payments, new solar panels and backup power.'),
+  disclosure('leaves-out-all', 'See the full list', leavesOutList()),
+  el('div', { class: 'print-only' }, el('p', null, 'Any of these could change the answer.'), leavesOutList()));
 
 function assumes({ state, derived }) {
   const { efficiency, wear } = assumptions(state.quotes);
-  return section('assumes', 'What this assumes', CARD, bullets([
-    'Your future use and solar are like the past.', 'Your rates stay the same.', `The battery returns ${efficiency} of the power put into it.`,
-    `Savings fall by ${wear} each year as the battery wears.`, ...(derived.meter.exam?.quality?.missingMinutes > 0 ? ['Missing readings are spread evenly through each month.'] : [])
-  ]));
+  return block('assumes', 'What this assumes', el('p', null, 'Your use, solar and rates stay the same.',
+    ` The battery returns ${efficiency} of the power put into it, and savings ${wear === '0%' ? 'do not fall as it wears' : `fall by ${wear} each year as it wears`}.`,
+    derived.meter.exam?.quality?.missingMinutes > 0 && ' Missing readings are spread evenly through each month.'));
 }
 
 function comparison(app, { quotes, words }, symbol, chosen) {
@@ -54,124 +62,6 @@ function comparison(app, { quotes, words }, symbol, chosen) {
     }));
 }
 
-function yearlyBill(app, { result }, symbol, quote, forName) {
-  const figures = quote.strategies[quote.best];
-  const bills = [result.baseline.annualBill, figures.annualBill];
-  const scale = { low: Math.min(...bills, 0), high: Math.max(...bills, 0), symbol };
-  const bar = (name, value, kind) => [el('dt', null, name), el('dd', null,
-    el('div', { class: 'chart', role: 'img', 'aria-label': money(value, symbol), draw: (node, width) => drawBill(node, width, { value, name: kind, ...scale }) }))];
-  const separate = app.derived.meter.separate > 0 || app.state.file.converted?.separateRows > 0;
-  return section('bill', 'Your yearly bill', CARD, forName(), el('p', null, lessBought(result, figures)),
-    el('dl', { class: 'bills' }, bar('Without battery', bills[0], 'without'), bar('With battery', bills[1], 'with')),
-    el('p', { class: 'small muted' }, `Includes the daily supply charge. Uses the rates you entered, not the rates you paid at the time.${separate ? ' Leaves out your separately metered circuits.' : ''}`));
-}
-
-function ways({ result, inputs: { plan } }, symbol, quote, forName) {
-  if (result.strategies.length === 1) {
-    return section('ways', 'Ways to run the battery', CARD, forName(), el('p', null, oneWayText(plan)));
-  }
-  return section('ways', 'Ways to run the battery', CARD, forName(),
-    el('p', null, 'Many batteries let you choose how they run. The answer uses the way that saves the most.'),
-    table({
-      label: 'Ways to run the battery', head: ['Way to run it', 'Yearly bill', 'Saves in year 1', 'Payback', 'At end of warranty'],
-      rows: result.strategies.map((way) => {
-        const figures = quote.strategies[way];
-        const best = way === quote.best && figures.annualSavings > 0;
-        return {
-          best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && [' ', el('span', { class: 'tag' }, 'Saves most')]), el('span', { class: 'about' }, describeWay(way, result.baseline))],
-            money(figures.annualBill, symbol), money(figures.annualSavings, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
-        };
-      })
-    }),
-    quote.best === 'grid' && el('p', null, askInstaller()),
-    el('p', { class: 'small muted' }, 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. A smarter schedule could save more.'));
-}
-
-function months({ state: { view: { monthly } }, look }, { result }, symbol, quote, forName) {
-  const figures = quote.strategies[quote.best];
-  const list = monthlySavings(result, figures);
-  if (list[0].without === null) return null;
-  const estimated = list.some((month) => month.estimated);
-  const isBills = monthly === 'bills';
-  return section('months', 'Bills and savings through the year', CARD, forName(),
-    el('div', { class: 'filters' }, selectField({
-      id: 'months-show', label: 'Show', value: monthly, options: [['bills', 'Bills'], ['savings', 'Savings']], change: (value) => look({ monthly: value })
-    })),
-    el('p', null, isBills ? `Your bill in each month of a typical year, including the daily supply charge.${hasCredit(list) ? ` A bill below ${symbol}0 is a credit.` : ''}`
-      : 'Savings in each month of a typical year, before wear.'),
-    isBills && el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch without' }), 'Without battery'), el('span', null, el('i', { class: 'swatch with' }), 'With battery')),
-    el('div', {
-      class: 'chart', role: 'img', 'aria-label': `${isBills ? 'Bills in each month, with and without the battery' : 'Savings in each month'}. The figures are in the table below.`,
-      draw: (node, width) => drawMonths(node, width, list, symbol, monthly)
-    }),
-    estimated && el('p', { class: 'small muted' }, 'Months with a dashed outline are estimated from the months on either side.'),
-    disclosure('months-table', 'Show as a table', table({
-      label: 'Bills and savings in each month', stacked: false, head: ['Month', 'Bill without', 'Bill with', 'Saved'],
-      rows: list.map(({ month, without, withBattery, saved, estimated: isEstimated }) =>
-        [`${MONTHS[month - 1]}${isEstimated ? ' (estimated)' : ''}`, money(without, symbol), money(withBattery, symbol), money(saved, symbol)]),
-      foot: ['Total', money(result.baseline.annualBill, symbol), money(figures.annualBill, symbol), money(figures.annualSavings, symbol)]
-    })));
-}
-
-function typicalDay(app, answer, quote, forName) {
-  const { view, plan: { currency } } = app.state;
-  const { plan } = answer.inputs;
-  const days = view.days ?? startingDays(plan);
-  const { month, flow } = view;
-  const figures = dayFigures(answer, quote, { month, days, flow });
-  const rateName = (rate) => centsText(rate, currency);
-  const words = (hour) => describeHour(figures, hour, flow, rateName);
-  const verb = flow === 'import' ? 'bought' : 'sent';
-  const hour = view.hour ?? figures.peak;
-
-  // Moving through the hours changes only the chart, not the rest of the page.
-  function show(node, next) {
-    if (next === view.hour) return;
-    view.hour = next;
-    node.setAttribute('aria-valuenow', String(next));
-    node.setAttribute('aria-valuetext', words(next));
-    document.getElementById('day-readout').textContent = words(next);
-    node.handlers.draw(node, node.clientWidth);
-  }
-  const KEYS = { ArrowLeft: (at) => at - 1, ArrowDown: (at) => at - 1, ArrowRight: (at) => at + 1, ArrowUp: (at) => at + 1, PageDown: (at) => at - 3, PageUp: (at) => at + 3, Home: () => 0, End: () => 23 };
-  const point = (event) => show(event.currentTarget, hourAt(event.currentTarget, event.clientX));
-
-  const none = figures.without.every((value) => value === null);
-  return section('day', 'A typical day', CARD, forName(), el('p', null, `Average power ${flow === 'import' ? 'bought from' : 'sent to'} the grid in each hour.`),
-    el('div', { class: 'filters' },
-      selectField({
-        id: 'day-month', label: 'Time of year', value: month ?? 0, options: [[0, 'All year'], ...MONTHS.map((name, m) => [m + 1, name])],
-        change: (value) => app.look({ month: Number(value) || null, hour: null })
-      }),
-      selectField({
-        id: 'day-days', label: 'Days', value: days, options: [['all', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekends', 'Saturday and Sunday']],
-        change: (value) => app.look({ days: value, hour: null })
-      }),
-      selectField({
-        id: 'day-flow', label: 'Show', value: flow, options: [['import', 'Power bought'], ['export', 'Power sent']],
-        change: (value) => app.look({ flow: value, hour: null })
-      })),
-    none ? el('p', null, 'There is no data for this choice.') : [
-      el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch dashes' }), 'Without battery'), el('span', null, el('i', { class: 'swatch solid' }), 'With battery')),
-      el('p', { class: 'small muted' }, `kWh ${verb}`),
-      el('div', {
-        id: 'day-chart', class: 'chart day-chart', tabindex: '0', role: 'slider', 'aria-label': 'Hour of the day', 'aria-valuemin': '0', 'aria-valuemax': '23',
-        'aria-valuenow': String(hour), 'aria-valuetext': words(hour), pointermove: point, pointerdown: point,
-        keydown(event) {
-          if (!Object.hasOwn(KEYS, event.key)) return;
-          event.preventDefault();
-          show(event.currentTarget, Math.min(23, Math.max(0, KEYS[event.key](view.hour ?? figures.peak))));
-        },
-        draw: (node, width) => drawDay(node, width, { figures, hour: view.hour ?? figures.peak, rateName })
-      }),
-      el('p', { class: 'readout', id: 'day-readout' }, words(hour)),
-      disclosure('day-table', 'Show as a table', table({
-        label: `Average kWh ${verb} in each hour`, stacked: false, head: ['Hour', 'Without battery', 'With battery'],
-        rows: figures.without.map((value, at) => [hourText(at), value === null ? 'No data' : value.toFixed(2), value === null ? 'No data' : figures.withBattery[at].toFixed(2)])
-      }))
-    ]);
-}
-
 function coverage(exam) {
   const shares = monthShares(exam);
   const poor = describePoorMonths(shares);
@@ -197,24 +87,60 @@ const actualMonths = (exam) => disclosure('real-months', 'Compare with your bill
 function quality(app, { quotes, result }) {
   const { exam } = app.derived.meter;
   const notes = dataNotes(app.derived.meter, app.state.file.data.issues, result.issues, app.state.file.converted?.warnings);
-  return section('quality', 'How good is your data?', CARD,
-    el('p', null, el('strong', null, quotes[0].verdict.doubtful ? 'Good enough for a rough answer.' : 'Good enough for an answer.'), ` ${describeQuality(exam)}`),
-    notes.length > 0 && bullets(notes), exam.coverage.missingMinutes > 0 && coverage(exam), actualMonths(exam));
+  return block('quality', quotes[0].verdict.doubtful ? 'Good enough data for a rough answer' : 'Good data for an answer',
+    el('p', null, describeQuality(exam)), notes.length > 0 && bullets(notes), actualMonths(exam));
 }
 
 const figuresOf = ({ figures }) => el('dl', { class: 'figures' }, figures.map(([name, value]) => el('div', null, el('dt', null, unbroken(name)), el('dd', null, value))));
 
+const remembered = new WeakMap(); // the details of a battery -> what was worked out from them for the page
+
+// What the sections of an answer need: `quote` and its `figures`, `details` from examineBattery(), and once(), which keeps
+// what it is given as long as the details.
+function contextOf(app) {
+  const answer = app.answer();
+  const quote = shownQuote(answer, app.state.view);
+  const { details = null, failed = false } = app.closeUp() ?? {};
+  if (details && !remembered.has(details)) remembered.set(details, new Map());
+  const memory = remembered.get(details);
+  const { inputs } = app.derived.answer;
+  const id = app.state.plan.currency;
+  return {
+    app, answer, quote, details, failed, inputs, result: answer.result, figures: quote.strategies[quote.best],
+    currency: { id, symbol: currencyOf(id).symbol }, seasons: seasonsOf(inputs.exam.zone),
+    forName: () => answer.quotes.length > 1 && el('p', { class: 'muted' }, unbroken(quoteTexts(quote.name).figures)),
+    once(key, work) {
+      if (!memory.has(key)) memory.set(key, work());
+      return memory.get(key);
+    }
+  };
+}
+
+function ways(context) {
+  const { app, inputs, answer, quote } = context;
+  const tried = answer.quotes.length === 1 ? triedPrice(app) : null;
+  return waysSection(context, tried === null ? quote : answerAt(answer, inputs, tried).quotes[0], tried !== null);
+}
+
+// Brings the figures below the top that depend on the price up to date, while a price is being tried.
+export function refreshPrices(app) {
+  const old = document.getElementById('ways');
+  const fresh = ways(contextOf(app));
+  fill(old, [...fresh.childNodes]);
+  drawCharts(old);
+}
+
 function answerReport(app) {
-  const { currency } = app.state.plan;
-  const { symbol } = currencyOf(currency);
-  const answer = { ...app.answer(), inputs: app.derived.answer.inputs };
-  const { quotes, words } = answer;
-  const quote = quotes.find(({ id }) => id === app.state.view.quoteId) ?? words.featured;
-  const several = quotes.length > 1;
-  const forName = () => several && el('p', { class: 'muted' }, unbroken(quoteTexts(quote.name).figures));
+  const context = contextOf(app);
+  const { answer, quote, details, failed, currency: { symbol }, inputs: { exam } } = context;
+  const several = answer.quotes.length > 1;
   return [
-    figuresOf(words), printedDetails(app), several && comparison(app, answer, symbol, quote), yearlyBill(app, answer, symbol, quote, forName), ways(answer, symbol, quote, forName),
-    months(app, answer, symbol, quote, forName), typicalDay(app, app.derived.answer, quote, forName), quality(app, answer)
+    several && figuresOf(answer.words), printedDetails(app), several && comparison(app, answer, symbol, quote),
+    details ? [yearSection(context), daysSection(context), daySection(context)]
+      : el('section', { id: 'close-ups', class: 'pending' }, el('p', null, failed ? 'Something went wrong drawing the charts of every day. The answer above is not affected.' : 'Drawing every day in your file.')),
+    details && el('div', { class: 'halves wide-gap' }, billSection(context), monthsSection(context)),
+    ways(context),
+    exam.coverage.missingMinutes > 0 && section('missing', 'Where readings are missing', CARD, coverage(exam))
   ];
 }
 
@@ -233,5 +159,6 @@ function cannotReport({ state, derived: { meter } }) {
 export function reportContents(app) {
   const { shown } = app.derived;
   return el('div', { class: 'page report' },
-    shown === 'answer' && answerReport(app), shown === 'cannot' && [printedDetails(app), cannotReport(app)], leavesOut(), assumes(app));
+    shown === 'answer' && answerReport(app), shown === 'cannot' && [printedDetails(app), cannotReport(app)],
+    el('div', { class: `ending${shown === 'answer' ? ' three' : ''}` }, shown === 'answer' && quality(app, app.answer()), assumes(app), leavesOut()));
 }

@@ -1,0 +1,104 @@
+// The yearly bill by part, the savings of each month and the ways to run the battery. `context` is described in report.js.
+
+import { spread, addsUp, billTitle, describeMonths, partName } from './answer-words.js';
+import { drawMonths } from './charts.js';
+import { el } from './dom.js';
+import { frame, rect } from './draw.js';
+import { money, MONTHS } from './format.js';
+import { bullets, disclosure, table } from './forms.js';
+import { centsText } from './plan-entry.js';
+import { monthlySavings } from './report-data.js';
+import { askInstaller, balanceText, describeWay, oneWayText, paybackShort, WAYS } from './verdict-words.js';
+import { sectionHead } from './whole-period.js';
+
+const heading = (id, title) => el('h2', { id: `${id}-title`, tabindex: '-1' }, title);
+
+// ---- The bill
+
+const BARS = { rate: ['bought-before', 'is-bought'], other: ['bought-before', 'is-bought'], supply: ['bought-before', 'is-bought'], credit: ['sent-before', 'sent-after'] };
+
+function drawPart(node, width, { kind, without, with: withIt }, most) {
+  const long = (value) => (most === 0 ? 0 : (Math.abs(value) / most) * width);
+  frame(node, width, 21, rect(0, 0, long(without), 9, BARS[kind][0], { rx: 2 }), rect(0, 12, long(withIt), 9, BARS[kind][1], { rx: 2 }));
+}
+
+export function billSection({ app, details: { parts }, result, figures, inputs: { plan }, currency: { id, symbol }, forName }) {
+  const bills = { without: result.baseline.annualBill, with: figures.annualBill };
+  const shown = parts.filter(({ kind, without, with: withIt }) => kind !== 'credit' || without !== 0 || withIt !== 0);
+  const most = Math.max(...shown.flatMap((part) => [Math.abs(part.without), Math.abs(part.with)]));
+  const isOnly = plan.periods.length === 0;
+  const isSeparate = app.derived.meter.separate > 0 || app.state.file.converted?.separateRows > 0;
+  const cell = (value, isNow) => el('td', { role: 'cell' }, isNow ? el('strong', null, money(value, symbol)) : money(value, symbol));
+  return el('section', { id: 'bill', 'aria-labelledby': 'bill-title' }, heading('bill', billTitle(bills.without, bills.with, symbol)), forName(),
+    el('table', { class: 'bill', role: 'table', 'aria-labelledby': 'bill-title' },
+      el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, ['What you pay for', 'Without', 'With'].map((name) => el('th', { role: 'columnheader', scope: 'col' }, name)))),
+      el('tbody', { role: 'rowgroup' }, shown.map((part) => el('tr', { role: 'row' },
+        el('th', { role: 'rowheader', scope: 'row' }, partName(part, isOnly), part.rate !== null && el('span', { class: 'per' }, ` ${centsText(part.rate, id)} a kWh`),
+          el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawPart(node, width, part, most) })),
+        cell(part.without), cell(part.with, true)))),
+      el('tfoot', { role: 'rowgroup' }, el('tr', { role: 'row' }, el('th', { role: 'rowheader', scope: 'row' }, 'Your yearly bill'), cell(bills.without), cell(bills.with, true)))),
+    el('p', { class: 'small muted' }, 'The paler bar is without the battery. This uses the rates you entered, not the rates you paid at the time.',
+      isSeparate && ' It leaves out your separately metered circuits.', !addsUp(shown, bills) && ' Each amount is rounded, so they may not add up exactly.'));
+}
+
+// ---- Month by month
+
+export function monthsSection({ details: { typical }, result, figures, seasons, currency: { symbol }, forName }) {
+  const list = monthlySavings(result, figures);
+  if (list[0].without === null) return null;
+  const spare = spread(typical, (sums, i) => sums.export[i]).months;
+  const stored = spread(typical, (sums, i) => sums.solarCharge[i]).months;
+  const known = spread({ ...typical, sums: { import: typical.minutes } }, (sums, i) => sums.import[i]).months;
+  const aDay = (months) => months.map((value, m) => (known[m] === 0 ? 0 : (value * 1440) / known[m]));
+  const { title, reason } = describeMonths(list, seasons, { spare: aDay(spare), stored: aDay(stored) });
+  // Bills below zero, or higher with the battery, cannot be stacked.
+  const isStacked = list.every(({ withBattery, saved }) => withBattery >= 0 && saved >= 0);
+  const [low, high] = [Math.min, Math.max].map((pick) => list.find(({ saved }) => saved === pick(...list.map((month) => month.saved))));
+  return el('section', { id: 'months', 'aria-labelledby': 'months-title' }, heading('months', title), forName(),
+    el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch supplied' }), 'Saved'), isStacked && el('span', null, el('i', { class: 'swatch bought' }), 'Bill with the battery')),
+    el('div', {
+      class: 'chart', role: 'img',
+      'aria-label': `Savings in each month of a typical year, from ${money(low.saved, symbol)} in ${MONTHS[low.month - 1]} to ${money(high.saved, symbol)} in ${MONTHS[high.month - 1]}. The figures are in the table below.`,
+      draw: (node, width) => drawMonths(node, width, list, symbol, isStacked ? 'stacked' : 'savings')
+    }),
+    reason && el('p', null, reason),
+    list.some((month) => month.estimated) && el('p', { class: 'small muted' }, 'Months with a dashed outline are estimated from the months on either side.'),
+    disclosure('months-table', 'Show as a table', table({
+      label: 'Bills and savings in each month', stacked: false, head: ['Month', 'Bill without', 'Bill with', 'Saved'],
+      rows: list.map(({ month, without, withBattery, saved, estimated }) =>
+        [`${MONTHS[month - 1]}${estimated ? ' (estimated)' : ''}`, money(without, symbol), money(withBattery, symbol), money(saved, symbol)]),
+      foot: ['Total', money(result.baseline.annualBill, symbol), money(figures.annualBill, symbol), money(figures.annualSavings, symbol)]
+    })));
+}
+
+// ---- Ways to run it
+
+function drawSaved(node, width, saved, most, name) {
+  frame(node, width, 22, rect(0, 0, most > 0 ? (Math.max(saved, 0) / most) * width : 0, 22, name, { rx: 4 }));
+}
+
+// `quote` may be at a price that is being tried, and `tried` says so.
+export function waysSection({ result, inputs: { plan }, currency: { symbol }, forName }, quote, tried) {
+  const box = (...contents) => el('section', { id: 'ways', class: 'part', 'aria-labelledby': 'ways-title' }, contents);
+  if (result.strategies.length === 1) return box(heading('ways', 'There is one way to run it'), forName(), el('p', null, oneWayText(plan)));
+  const most = Math.max(...result.strategies.map((way) => quote.strategies[way].annualSavings));
+  const order = [...result.strategies].sort((a, b) => quote.strategies[b].annualSavings - quote.strategies[a].annualSavings || (b === quote.best) - (a === quote.best));
+  return box(sectionHead({
+    id: 'ways', title: 'How you run it matters',
+    about: [forName(), el('p', null, `Many batteries let you choose. ${most > 0 ? 'The answer above uses the way that saves the most.' : 'None of these ways would lower your bill.'}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
+  }),
+    el('div', { class: 'card' }, table({
+      label: 'Ways to run the battery', head: ['Way to run it', 'Saved in the first year', 'Paid back', 'At end of warranty'], textual: [1],
+      rows: order.map((way) => {
+        const figures = quote.strategies[way];
+        const best = way === quote.best && figures.annualSavings > 0;
+        return {
+          best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && el('span', { class: 'plain' }, ' (saves most)')), el('span', { class: 'about' }, describeWay(way, result.baseline))],
+            el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, most, best ? 'is-supplied' : 'is-stored') }), el('strong', null, money(figures.annualSavings, symbol))),
+            paybackShort(figures), balanceText(quote, figures, symbol)]
+        };
+      })
+    })),
+    quote.best === 'grid' && bullets([askInstaller()]),
+    el('p', { class: 'small muted' }, 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. A smarter schedule could save more.'));
+}
