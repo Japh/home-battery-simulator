@@ -102,6 +102,8 @@ So names and prices do not matter, a plan entered the other way round matches, a
 
 The times are only used where the chosen zone has the same offset from UTC as the file's zone on both 1 January and 1 July. A zone has daylight saving if its own two offsets differ.
 
+The two are drawn as bars of one day only if that shows all of the difference: every rate applies all year and pairs with one in the file, no more than two rates differ, and those of one rate differ in the same way on all the days they differ. Otherwise the difference is put in words.
+
 ## 6. Battery
 
 Inputs: usable capacity `C` (kWh), power limit `P` (kW), round-trip efficiency `n` (more than 0, up to 1). The stored level `b` starts at 0 and carries through the whole period, including across gaps. All losses are taken on discharge.
@@ -205,6 +207,10 @@ In this order:
 A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one calendar month is thin, or more than 10% of the intervals used are `estimated`.
 
 Quotes are ranked by gain or loss over their own warranties.
+
+With several quotes, the one put first is the highest ranked that pays back. If none does, it is the highest ranked that is too close to call, then the highest ranked that saves anything. So a quote that is too close to call can rank above the one put first, which is then said. Quotes of the same verdict whose gains or losses, in whole dollars, are within 1 of the first are named with it.
+
+Batteries of different capacity are compared in steps, from each capacity to the next one up, using the highest ranked quote of each capacity. A step gives the change in price, in the first year's savings and in the savings over the warranty, each quote over its own. It also gives any change in the power limit or the warranty.
 
 ## 10. Converter
 

@@ -1,35 +1,23 @@
 // The coloured part at the top of the answer, and of the screens in place of it. `app` is described in main.js.
 
-import { drawRulerAxis, drawRulerRow } from './charts.js';
 import { el, unbroken } from './dom.js';
-import { currencyOf, dateRange, money, payback, shownDollars } from './format.js';
+import { currencyOf, dateRange, money, payback } from './format.js';
 import { button, disclosure, table } from './forms.js';
 import { periodLabels } from './meter-entry.js';
 import { answerAt, pricePoints, triedPrice } from './price-range.js';
 import { cannotRemedy } from './report-data.js';
-import { describeSavings, drawSavings, savingsByYear, savingsLabel } from './savings-chart.js';
+import { describeSavings, drawSavings, savingsByYear, savingsLabel, savingsNote } from './savings-chart.js';
 import { heading } from './step-frame.js';
 import { timesNote } from './times-note.js';
-import { describeRuler, NOT_ADVICE } from './verdict-words.js';
+import { NOT_ADVICE } from './verdict-words.js';
 import { calculationErrorText, cannotSayText } from './words.js';
 
 const lead = (text) => el('p', { class: 'lead' }, unbroken(text));
 
-// How long each of several quotes takes to pay back, on one scale.
-function rulers(found) {
-  const { rows, years, key } = found;
-  return el('div', { class: 'rulers' },
-    rows.map((row) => el('div', { class: 'ruler-row' },
-      el('p', { class: 'ruler-name' }, row.name), el('p', { class: 'ruler-text' }, el('span', null, `${row.paid}.`), ' ', el('span', null, `${row.ends}.`)),
-      el('div', { class: 'chart ruler', role: 'img', 'aria-label': row.label, draw: (node, width) => drawRulerRow(node, width, row, years) }))),
-    el('div', { class: 'chart ruler', 'aria-hidden': 'true', draw: (node, width) => drawRulerAxis(node, width, found) }),
-    el('p', { class: 'key', 'aria-hidden': 'true' }, key.map(([name, text]) => el('span', null, el('i', { class: `swatch ${name}` }), text))));
-}
-
 const care = (words) => words.care.length > 0 && el('p', { class: 'care' }, el('strong', null, 'Treat this with care.'), ` ${words.care.join(' ')}`);
 
 // The slider with other prices. It shows what an answer would be, and changes nothing that was entered.
-function otherPrices(app, quoted, quote, symbol) {
+export function otherPrices(app, quoted, quote, symbol) {
   const { breakEvenPrice } = quoted.strategies[quoted.best];
   if (breakEvenPrice === null) return el('p', { class: 'small' }, 'No price would make this battery pay for itself, so there is no other price to try.');
   const points = pricePoints(quoted.price, breakEvenPrice);
@@ -58,15 +46,13 @@ function otherPrices(app, quoted, quote, symbol) {
     el('p', { class: 'small', id: 'price-tried' }, isTried ? el('strong', null, `This is not your quote, which is ${money(quoted.price, symbol)}.`) : 'This is the price you were quoted.'));
 }
 
-function savingsCard(quote, wear, symbol) {
-  const { annualSavings, payback: until } = quote.strategies[quote.best];
+export function savingsCard(quote, wear, symbol) {
+  const { payback: until } = quote.strategies[quote.best];
   const chart = describeSavings(quote, wear, symbol);
-  const first = annualSavings < 0 ? `${money(-annualSavings, symbol)} added to your bills in the first year` : `${money(annualSavings, symbol)} in the first year`;
-  const then = shownDollars(annualSavings) === 0 ? '.' : wear === 0 ? ', and the same in every other year.' : `, then ${wear > 0.1 ? '' : 'a little '}less each year as the battery wears.`;
   return el('section', { class: 'card', id: 'savings', 'aria-labelledby': 'savings-title' },
     el('h2', { id: 'savings-title', class: 'quiet' }, 'What the battery saves you, added up'),
     el('div', { class: 'chart savings', role: 'img', 'aria-label': savingsLabel(chart, until, symbol), draw: (node, width) => drawSavings(node, width, chart, symbol) }),
-    el('p', { class: 'small muted' }, `${first}${then} ${NOT_ADVICE}`),
+    el('p', { class: 'small muted' }, `${savingsNote(quote, wear, symbol)} ${NOT_ADVICE}`),
     disclosure('savings-table', 'Show as a table', table({
       label: 'Savings by year', stacked: false, head: ['Year', 'Saved in the year', 'Saved so far'], rows: savingsByYear(chart).map(([year, saved, total]) => [String(year), money(saved, symbol), money(total, symbol)])
     })));
@@ -87,14 +73,8 @@ function oneTop(app) {
 export function answerTop(app) {
   const { words, quotes } = app.answer();
   if (quotes.length === 1) return oneTop(app);
-  const { label, price, text } = words.breakEven;
-  return [
-    el('div', { class: 'opening' }, heading(words.headline), lead(words.lead), care(words)),
-    el('div', { class: 'beside' }, timesNote(app, 'answer'),
-      el('div', { class: 'card' }, rulers(describeRuler(quotes)),
-        el('div', { class: 'break-even' }, el('p', null, unbroken(label)), price && el('p', { class: 'price' }, price), el('p', null, text)),
-        el('p', { class: 'small muted' }, NOT_ADVICE)))
-  ];
+  const note = timesNote(app, 'answer');
+  return [el('div', { class: 'opening' }, heading(words.headline), lead(words.lead), care(words)), note && el('div', { class: 'beside' }, note)];
 }
 
 export function cannotTop(app) {

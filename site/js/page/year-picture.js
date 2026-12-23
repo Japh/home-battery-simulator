@@ -7,7 +7,7 @@
 import { cellFlows, KNOWN, NO_READINGS, OUTSIDE } from '../detail.js';
 import { DAY, labelParts, toLabel } from '../time.js';
 import { el, svg } from './dom.js';
-import { colours, frame, px, text, textScale, textWidth } from './draw.js';
+import { colours, frame, px, rect, text, textScale, textWidth } from './draw.js';
 import { clockTime, shortMonth } from './format.js';
 
 const LEFT = 52;
@@ -147,15 +147,36 @@ function stripe(context, node, { columns, why }, slots, box) {
   context.restore();
 }
 
+const PILL = 30; // px
+
+// Which gaps get a label, longest first: those wide enough for it. `gaps` are { from, to, words } with `from` and `to` in days
+// of the picture, and what comes back has them in px.
+export function placeGaps(gaps, count, width) {
+  return gaps.map(({ from, to, words }) => {
+    const [start, end] = [from, to].map((day) => (Math.min(Math.max(day, 0), count) / count) * width);
+    return { start, end, words, size: textWidth(words) * 1.2 + 16 };
+  }).filter(({ start, end, size }) => end - start >= size + 4);
+}
+
+function drawGaps(gaps, count, box) {
+  return placeGaps(gaps, count, box.width).map(({ start, end, words, size }) => {
+    const middle = box.x + (start + end) / 2;
+    const at = box.y + (box.height - PILL) / 2;
+    return [[start, end].map((x) => svg('path', { d: `M${px(box.x + x)} ${box.y}v${box.height}`, class: 'base' })),
+      rect(middle - size / 2, at, size, PILL, 'gap-box', { rx: 8 }), text(middle, at + 20, 'middle', words, 'gap-name')];
+  });
+}
+
 // Draws it into an element of class "chart year-picture". `side` is 'without' or 'with' the battery. With a `wipe` from 0 to 1,
-// that share of the width, from the left, is drawn with the battery and the rest without.
-export function drawYearPicture(node, width, picture, { side = 'without', wipe = null } = {}) {
+// that share of the width, from the left, is drawn with the battery and the rest without. `gaps` are to be labelled, as in placeGaps().
+export function drawYearPicture(node, width, picture, { side = 'without', wipe = null, gaps = [] } = {}) {
   const [top, tall] = [8, width < 480 ? 300 : 400];
   const box = { x: LEFT, y: top, width: width - LEFT, height: tall };
   const [y, height] = [(minute) => top + (minute / DAY) * tall, top + tall + 26];
+  const labels = drawGaps(gaps, picture.count, box);
   frame(node, width, height,
     [0, 6, 12, 18, 24].map((hour) => text(LEFT - 8, y(hour * 60) + 5, 'end', clockTime(hour * 60))),
-    dateMarks(picture.first, picture.count, box.width).map(({ at, name, strong }) => text(LEFT + at, height - 4, 'start', name, strong ? 'strong' : null)));
+    dateMarks(picture.first, picture.count, box.width).map(({ at, name, strong }) => text(LEFT + at, height - 4, 'start', name, strong ? 'strong' : null)), labels);
   const sharp = textScale() * Math.max(window.devicePixelRatio || 1, node.closest('.on-paper') ? 2 : 1);
   const canvas = el('canvas', { width: px(Math.round(width * sharp)), height: px(Math.round(height * sharp)), 'aria-hidden': 'true' });
   const context = canvas.getContext('2d');

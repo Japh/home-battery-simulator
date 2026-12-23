@@ -2,11 +2,12 @@
 // of what someone typed and back, and saying how the two differ. Times that someone typed are only ever replaced
 // by useFileTimes(), and undoFileTimes() brings them back.
 
-import { compareTimes, OFF_PEAK, timesSuitZone, usualName } from '../label-times.js';
+import { compareTimes, OFF_PEAK, PEAK, timesSuitZone, usualName } from '../label-times.js';
 import { DAY } from '../time.js';
 import { clockTime, duration, list } from './format.js';
+import { monthsOf, partsOfDay } from './paint.js';
 import { daylightSaving, hasDaylightSaving } from './places.js';
-import { describeDays, hasHours, sameName, timeFrom } from './plan-entry.js';
+import { describeDays, hasHours, sameName, timeFrom, typeOf } from './plan-entry.js';
 
 const thisYear = () => new Date().getFullYear();
 
@@ -190,6 +191,65 @@ export function describeDifference({ difference, suggested, clocksMove }, zone, 
   }
   if (clocksMove) texts.unshift(`All of these are ${clock}.`);
   return { title, text: 'They differ from the labels in your file, which give:', rates: suggested.rates.map(({ name, times }) => `${name}: ${describeTimes(times)}`), texts };
+}
+
+const DAYS = [1, 2, 3, 4, 5, 6, 0];
+const MOST_DRAWN = 2; // rates
+
+// The file's times as a plan, with the place of each rate as its id.
+const asPlan = ({ rates }) => ({ type: 'times', groups: rates.map(({ times }, id) => ({ id, months: 'all', times: times.map((time) => timeFrom(0, time)) })) });
+
+const hoursOf = (plan, day, id) => partsOfDay(plan, day, 1).filter(({ ids }) => ids.includes(id)).map(({ from, to }) => ({ from, to }));
+
+// The days, in groups with the same hours: [{ days, hours }], where `days` is null for all of them.
+function byHours(valueOf) {
+  const groups = Map.groupBy(DAYS, (day) => JSON.stringify(valueOf(day)));
+  return [...groups].map(([hours, days]) => ({ days: groups.size === 1 ? null : days, hours: JSON.parse(hours) }));
+}
+
+// The rates whose hours differ from the file's, to draw one above the other: [{ name, days, entered, inFile }], with a list of
+// { from, to } of one day each. `days` are those that differ, or null for every day. It is null if two bars could not
+// show all of the difference, or if it is not clear which rate stands for which.
+export function comparedHours(plan, suggested) {
+  if (typeOf(plan) !== 'times' || plan.groups.some((group) => monthsOf(group).length !== 12)) return null;
+  const { found, left } = pairRates(plan, suggested);
+  if (left.length > 0 || found.includes(null)) return null;
+  const file = asPlan(suggested);
+  const rates = [];
+  for (const [i, group] of found.entries()) {
+    const differing = byHours((day) => [hoursOf(plan, day, group.id), hoursOf(file, day, i)]).filter(({ hours: [ours, theirs] }) => JSON.stringify(ours) !== JSON.stringify(theirs));
+    if (differing.length > 1) return null;
+    for (const { days, hours: [entered, inFile] } of differing) rates.push({ name: suggested.rates[i].name, days, entered, inFile });
+  }
+  return rates.length > 0 && rates.length <= MOST_DRAWN ? rates : null;
+}
+
+// The times that came from the file, to draw: [{ name, days, hours }], with `days` as above. null if one bar for each rate
+// could not show them, as those on other days are different.
+export function hoursInPlace(plan) {
+  const rates = plan.groups.map((group) => ({ name: group.name, found: byHours((day) => hoursOf(plan, day, group.id)).filter(({ hours }) => hours.length > 0) }));
+  return rates.length <= MOST_DRAWN && rates.every(({ found }) => found.length === 1) ? rates.map(({ name, found: [one] }) => ({ name, ...one })) : null;
+}
+
+// The words that go with the two bars, for times of `rates` that differ: { title, text, clocks, texts }. `clocks` are what the
+// hours of each are on, or null if both are on the same.
+export function describeBars(rates, plan, { suggested, clocksMove }, zone, year = thisYear()) {
+  const isPeak = rates.every(({ name }) => usualName(name) === PEAK);
+  const nameOf = (clock) => (clock === 'standard' ? 'on standard time' : 'by the clock on the wall');
+  const differs = clocksMove && plan.clock !== suggested.clock;
+  const texts = ['If you have changed plans or are trying another one, leave them as they are.'];
+  if (clocksMove && [plan.clock, suggested.clock].includes('standard')) texts.unshift(`During daylight saving, the clock on the wall is ${duration(daylightSaving(zone, year))} ahead of standard time.`);
+  if (clocksMove && !differs) texts.unshift(`Both ${plan.clock === 'standard' ? 'are' : 'go'} ${nameOf(plan.clock)}${plan.clock === 'standard' ? ' all year' : ''}.`);
+  return {
+    title: isPeak ? 'Check your peak hours first' : 'Check your times first', text: 'They differ from the labels in your file, so this answer could be wrong.',
+    clocks: differs ? { entered: nameOf(plan.clock), inFile: nameOf(suggested.clock) } : null, texts
+  };
+}
+
+// Which clock the times put in place are on, or null where there is only one.
+export function placedClock(plan, zone, year = thisYear()) {
+  if (!hasDaylightSaving(zone, year)) return null;
+  return plan.clock === 'standard' ? 'They are on standard time all year.' : 'They go by the clock on the wall.';
 }
 
 export const MATCH = 'These times match the labels in your file.';

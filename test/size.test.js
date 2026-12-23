@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { typicalNeeds } from '../site/js/size.js';
-import { seasonsOf } from '../site/js/page/places.js';
+import { summerAndWinter } from '../site/js/page/places.js';
 import { describeSize, hoursText, seasonNames } from '../site/js/page/size-words.js';
 import { hourlyReadings, keep, readingsFrom, utc } from './helpers.js';
 
@@ -68,10 +68,10 @@ test('without solar, or without any hour that sends more than it buys, the whole
 test('summer and winter by the clocks of a place, or by the country', () => {
   const [warm, cool] = [[12, 1, 2], [6, 7, 8]];
   for (const zone of ['Australia/Hobart', 'Australia/Brisbane', 'Australia/Perth', 'Australia/Darwin', 'Pacific/Auckland']) {
-    assert.deepEqual(seasonsOf(zone, 2025), { summer: warm, winter: cool, known: true }, zone);
+    assert.deepEqual(summerAndWinter(zone, 2025), { summer: warm, winter: cool, known: true }, zone);
   }
-  for (const zone of ['Europe/London', 'America/New_York', 'Europe/Dublin']) assert.deepEqual(seasonsOf(zone, 2025), { summer: cool, winter: warm, known: true }, zone);
-  for (const zone of ['Asia/Singapore', 'UTC', 'America/Phoenix']) assert.equal(seasonsOf(zone, 2025).known, false, zone);
+  for (const zone of ['Europe/London', 'America/New_York', 'Europe/Dublin']) assert.deepEqual(summerAndWinter(zone, 2025), { summer: cool, winter: warm, known: true }, zone);
+  for (const zone of ['Asia/Singapore', 'UTC', 'America/Phoenix']) assert.equal(summerAndWinter(zone, 2025).known, false, zone);
 });
 
 const names = seasonNames({ ...SOUTH, known: true });

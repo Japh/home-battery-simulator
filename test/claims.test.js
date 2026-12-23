@@ -11,16 +11,18 @@ import { DAY, labelParts, timeZone, toLabel } from '../site/js/time.js';
 import { billTitle, dayStory, describeMonths, describeWeek, hourStory } from '../site/js/page/answer-words.js';
 import { flowsByMonth } from '../site/js/page/bill-parts.js';
 import { MONTHS } from '../site/js/page/format.js';
+import { answerAt } from '../site/js/page/price-range.js';
+import { describeQuoteLines } from '../site/js/page/quotes-chart.js';
 import { highestHours, monthlySavings } from '../site/js/page/report-data.js';
+import { describeSavings, savingsLabel, savingsNote } from '../site/js/page/savings-chart.js';
 import { seasonsOf } from '../site/js/page/seasons.js';
 import { dayHours } from '../site/js/page/typical-day.js';
-import { describeAnswer, rankQuotes, WAYS } from '../site/js/page/verdict-words.js';
+import { describeAnswer, describeBigger, describeCard, rankQuotes, WAYS } from '../site/js/page/verdict-words.js';
 import { describePeriod, monthRows, peakQuarters } from '../site/js/page/whole-period.js';
 import { fullCoverage, period, planOf, readingsFrom } from './helpers.js';
 
 const HOMES = Number(process.env.HOMES ?? 40);
 const FIRST = Number(process.env.FIRST ?? 1);
-const STEP = 30; // minutes; every zone below is a whole number of these from UTC
 const ZONES = ['Australia/Sydney', 'Australia/Hobart', 'Australia/Brisbane', 'Australia/Lord_Howe', 'Europe/London', 'America/New_York', 'Asia/Tokyo', 'UTC'];
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const NEAR = 1e-6;
@@ -64,33 +66,34 @@ function inventHome(seed) {
   const random = randomFrom(seed);
   const { pick, chance, between, whole } = random;
   const zone = pick(ZONES);
+  const step = chance(0.6) ? 30 : pick(zone === 'Australia/Lord_Howe' ? [5, 15] : [5, 15, 60]); // clocks move by half an hour there
   const clock = timeZone(zone);
   const start = clock.fromLocal(toLabel(2023, whole(1, 12), whole(1, 28)))[0];
-  const count = (chance(0.6) ? 365 : whole(20, 430)) * (DAY / STEP);
+  const count = (step < 30 ? whole(20, step * 8) : chance(0.6) ? 365 : whole(20, 430)) * (DAY / step); // short ones take less time to check
   const [base, evening, morning, winterUse] = [between(0, 0.4), between(0, 3), between(0, 1.5), between(0, 2)];
   const [sun, tilt] = [chance(0.2) ? 0 : between(0.2, 6), between(0, 0.9)];
   const isSouth = zone.startsWith('Australia');
   const away = chance(0.3) ? whole(0, 300) : -1; // a fortnight with nothing used
   const [imports, exports] = [[], []];
   for (let i = 0; i < count; i++) {
-    const { month, minuteOfDay } = labelParts(clock.toLocal(start + i * STEP));
+    const { month, minuteOfDay } = labelParts(clock.toLocal(start + i * step));
     const hour = minuteOfDay / 60;
     const summer = Math.cos(((month - 1) / 6) * Math.PI) * (isSouth ? 1 : -1); // 1 in the middle of summer, -1 in winter
-    const day = Math.floor((i * STEP) / DAY);
+    const day = Math.floor((i * step) / DAY);
     const isAway = away >= 0 && day >= away && day < away + 14;
     const need = isAway ? 0 : (base + (hour >= 17 && hour < 22 ? evening : 0) + (hour >= 6 && hour < 9 ? morning : 0)) * (1 + winterUse * (1 - summer) / 2) * between(0.6, 1.4);
     const made = hour > 7 && hour < 17 ? sun * Math.sin(((hour - 7) / 10) * Math.PI) * (1 + tilt * summer) * between(0.1, 1) : 0;
-    imports.push(Math.max(need - made, 0) / 2);
-    exports.push(Math.max(made - need, 0) / 2);
+    imports.push((Math.max(need - made, 0) * step) / 60);
+    exports.push((Math.max(made - need, 0) * step) / 60);
   }
-  let readings = readingsFrom(start, STEP, imports, exports);
+  let readings = readingsFrom(start, step, imports, exports);
   if (chance(0.35)) {
-    const holes = Array.from({ length: whole(1, 3) }, () => { const from = start + whole(0, count - 1) * STEP; return [from, from + whole(1, 48 * 30) * STEP]; });
+    const holes = Array.from({ length: whole(1, 3) }, () => { const from = start + whole(0, count - 1) * step; return [from, from + whole(1, (DAY / step) * 30) * step]; });
     const wanted = (_, i) => i === 0 || i === count - 1 || !holes.some(([from, to]) => readings.start[i] >= from && readings.start[i] < to);
     readings = Object.fromEntries(Object.entries(readings).map(([name, values]) => [name, values.filter(wanted)]));
   }
   return {
-    zone, readings, plan: inventPlan(random), battery: { capacity: pick([0.3, 4, 10, 15, 60]), power: pick([0.5, 3, 8]) },
+    zone, step, readings, plan: inventPlan(random), battery: { capacity: pick([0.3, 4, 10, 15, 60]), power: pick([0.5, 3, 8]) },
     efficiency: pick([0.75, 0.9, 1]), price: pick([500, 6000, 15000])
   };
 }
@@ -127,10 +130,10 @@ function check(text, checks, note) {
 const amountOf = (text) => Number(text.replace(/[^0-9.]/g, ''));
 
 function look(home) {
-  const { zone, readings, plan, battery, efficiency, price } = home;
+  const { zone, step, readings, plan, battery, efficiency, price } = home;
   const coverage = fullCoverage(readings);
   readings.start.forEach((start, i) => {
-    const last = i === 0 ? coverage.start : readings.start[i - 1] + STEP;
+    const last = i === 0 ? coverage.start : readings.start[i - 1] + step;
     if (start > last) coverage.gaps.push({ start: last, end: start });
     coverage.missingMinutes += start - last;
   });
@@ -188,13 +191,13 @@ function checkPeriod({ details, each, seasons }, note) {
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
 
-function checkWeek({ details: { days }, each, coverage, strategy, plan, efficiency, zone }, start, note) {
+function checkWeek({ details: { days }, each, coverage, strategy, plan, efficiency, zone, step }, start, note) {
   const week = daysTogether(days, start);
   const said = describeWeek(week, '$');
   const first = days.first + start;
   const inside = each.filter(({ day }) => day >= first && day < first + week.length);
   if (inside.length === 0) return assert.equal(said.amount, 'No readings', note);
-  if (said.amount === 'No readings') return assert.ok(inside.length <= 2, note);
+  if (said.amount === 'No readings') return assert.ok(inside.length * step <= 60, note);
   const at = each.indexOf(inside[0]);
   const gained = inside.at(-1).held - (each[at - 1]?.held ?? 0);
   const [bought, boughtWith, sent, sentWith, solar, grid, delivered] = ['bought', 'boughtWith', 'sent', 'sentWith', 'solar', 'grid', 'delivered'].map((field) => add(inside, field));
@@ -202,8 +205,8 @@ function checkWeek({ details: { days }, each, coverage, strategy, plan, efficien
   assert.ok(about(amountOf(said.amount), Math.abs(saved), 0.0051), `${note}: ${said.amount} is not ${saved}`);
   if (said.about.startsWith('more than')) assert.ok(saved < 0, note);
   else assert.ok(saved > -0.0051, note);
-  const wanted = (timeZone(zone).fromLocal((first + week.length) * DAY)[0] - timeZone(zone).fromLocal(first * DAY)[0]) / STEP;
-  const isWhole = inside.length >= wanted - (coverage.start > timeZone(zone).fromLocal(first * DAY)[0] || coverage.end < timeZone(zone).fromLocal((first + week.length) * DAY)[0] ? 4 : 0);
+  const wanted = (timeZone(zone).fromLocal((first + week.length) * DAY)[0] - timeZone(zone).fromLocal(first * DAY)[0]) / step;
+  const isWhole = inside.length >= wanted - (coverage.start > timeZone(zone).fromLocal(first * DAY)[0] || coverage.end < timeZone(zone).fromLocal((first + week.length) * DAY)[0] ? 120 / step : 0);
   assert.equal(said.about.includes('in the readings there are'), !isWhole, note);
   const filled = new Set(inside.filter(({ fills }) => fills).map(({ day }) => day)).size;
   check(said.story, [
@@ -249,15 +252,18 @@ function checkPeaks({ plan, zone }, first, note) {
   else assert.equal(name, 'Highest rate');
 }
 
-function checkTypicalDay({ details, plan, each, strategy }, months, days, note) {
+function checkTypicalDay({ details, plan, each, strategy, step }, months, days, note) {
   const chosen = ({ month, weekday }) => (months === null || months.includes(month)) && (days === 'all' || WEEKDAYS.includes(weekday) === (days === 'weekdays'));
   const inside = each.filter(({ parts }) => chosen(parts));
   const hours = dayHours(details.typical, { months, days });
   if (inside.length === 0) return assert.ok(hours.home.every((value) => value === null), note);
   if (hours.home.some((value) => value === null)) return undefined; // the page says there is no data for those hours
-  const slots = Array.from({ length: 48 }, () => []); // by half hour, as gaps can be in one of them
-  for (const one of inside) slots[one.parts.minuteOfDay / STEP].push(one);
-  const average = (field) => Array.from({ length: 24 }, (_, hour) => total([0, 1].map((half) => add(slots[hour * 2 + half], field) / slots[hour * 2 + half].length)));
+  const size = Math.max(step, 30);
+  const parts = Array.from({ length: 60 / size }, (_, i) => i);
+  const slots = Array.from({ length: DAY / size }, () => []); // by half hour if the readings allow it, as gaps can be in one of them
+  for (const one of inside) slots[Math.floor(one.parts.minuteOfDay / size)].push(one);
+  const slotsOf = (hour) => parts.map((i) => slots[hour * parts.length + i]);
+  const average = (field) => Array.from({ length: 24 }, (_, hour) => total(slotsOf(hour).map((list) => (add(list, field) / list.length) * (size / step))));
   const [supplied, solar, grid] = ['delivered', 'solar', 'grid'].map(average);
   const most = (list) => (from, to) => total(list.filter((_, hour) => inHours(from, to)(hour))) >= total(list) * 0.7 - 1e-3;
   check(dayStory(hours), [
@@ -285,7 +291,7 @@ function checkTypicalDay({ details, plan, each, strategy }, months, days, note) 
   if (bands.length > 0 && name !== 'Highest rate') assert.deepEqual([...names], [name], note);
 
   for (let hour = 0; hour < 24; hour++) {
-    const rates = new Set([...slots[hour * 2], ...slots[hour * 2 + 1]].map((one) => one.rate));
+    const rates = new Set(slotsOf(hour).flat().map((one) => one.rate));
     const only = rates.size === 1 ? [...rates][0] : null;
     check(hourStory({ supplied: hours.supplied[hour], stored: hours.stored[hour], charged: hours.charged[hour], rate: only, feedIn: plan.exportRate, currency: { id: 'dollar', symbol: '$' } }), [
       [/The battery avoids about (.+?) of bought power in this hour\./, (text) => about(amountOf(text) / (text.endsWith('c') ? 100 : 1), supplied[hour] * only, 0.0052)],
@@ -298,7 +304,7 @@ function checkTypicalDay({ details, plan, each, strategy }, months, days, note) 
   }
 }
 
-function checkBill({ result, details, each, seasons, plan }, note) {
+function checkBill({ result, details, each, seasons, plan, step }, note) {
   const [quote] = rankQuotes(result);
   const figures = quote.strategies[quote.best];
   const [without, withIt] = [result.baseline.annualBill, figures.annualBill];
@@ -332,27 +338,208 @@ function checkBill({ result, details, each, seasons, plan }, note) {
       const when = title.replace('It saves you less ', '');
       const aDay = (field) => ({ month }) => {
         const inside = each.filter((one) => one.month === month);
-        return inside.length < 48 * 7 ? null : (add(inside, field) * 48) / inside.length;
+        return inside.length < (DAY / step) * 7 ? null : (add(inside, field) * (DAY / step)) / inside.length;
       };
       check(reason, [[/There is less spare solar to store then, so the battery has less to give back\./, () => ['sent', 'solar', 'delivered'].every((field) => compare(when, aDay(field)))]], note);
     }
   }
+}
 
-  if (quote.verdict.kind === 'cannot-say') return;
-  const { lead } = describeAnswer([quote], result, plan, 'dollar');
-  const all = Object.entries(quote.strategies);
-  if (all.length === 1) return assert.doesNotMatch(lead, /set to|whichever/, note);
-  if (quote.verdict.kind === 'does-not-save') {
-    assert.match(lead, /That is the same whichever way it is run\.$/, note);
-    return assert.ok(all.every(([, { annualSavings }]) => annualSavings <= 0), note);
+// ---- The verdict on one quote and on several
+
+function inventQuotes({ pick, chance, between, whole }) {
+  const [price, capacity] = [between(300, 15000), between(1, 20)];
+  const isAlike = chance(0.3); // nearly equal quotes
+  const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta'];
+  return names.slice(0, whole(2, 6)).map((name, i) => ({
+    id: String(i + 1), name,
+    price: isAlike ? Math.round(price) + pick([0, 0, 1, 40]) : pick([Math.round(between(200, 25000)), Math.round(between(100, 4000)), Math.round(between(100, 4000) * 100) / 100]),
+    capacity: isAlike ? Math.round(capacity) + pick([0, 0, 0.1]) : pick([Math.round(between(1, 25)), 5, 10]),
+    power: isAlike ? 5 : pick([3, 5, 7.4]), warrantyYears: isAlike ? 10 : pick([2, 10, 10, 10, 15, 30])
+  }));
+}
+
+const inText = (name) => `“${name}”`;
+const namesIn = (text) => [...text.matchAll(/“(.+?)”/g)].map(([, name]) => name);
+
+function checkVerdicts({ readings, coverage, plan, zone, efficiency }, random, note) {
+  const wear = random.pick([0, 0.025, 0.15]);
+  const result = calculate({ readings, coverage, plan, zone, quotes: inventQuotes(random), efficiency, wear });
+  const savedBy = (annual, years) => { // a year at a time, each with less than the one before
+    let sum = 0;
+    for (let year = 0; year < Math.floor(years); year++) sum += annual * (1 - wear) ** year;
+    return sum + (wear === 0 ? annual * (years % 1) : (annual * (1 - wear) ** Math.floor(years) * (1 - (1 - wear) ** (years % 1))) / wear);
+  };
+  const paidAfter = (annual, price) => { // to the nearest hundredth of a year, or null for never
+    if (annual <= 0) return null;
+    if (wear === 0) return price / annual;
+    let years = 0;
+    while (years <= 400 && savedBy(annual, years) < price) years += 0.01;
+    return years > 400 ? null : years;
+  };
+  const facts = new Map(result.quotes.map((quote) => {
+    const annual = quote.strategies[quote.best].annualSavings;
+    const { price, warrantyYears } = quote;
+    return [quote.name, { quote, annual, paid: paidAfter(annual, price), gain: savedBy(annual, warrantyYears) - price, left: Math.floor(savedBy(annual, warrantyYears) + NEAR) - Math.round(price) }];
+  }));
+  const all = [...facts.values()];
+  const doubtful = rankQuotes(result)[0].verdict.doubtful;
+  const isClose = ({ gain, quote }) => Math.abs(gain) <= 0.05 * quote.price;
+  const clearlyPays = (one) => one.gain > 0 && !isClose(one);
+  const saves = ({ annual }) => annual > 0;
+  const nearly = (a, b) => Math.abs(a - b) <= 1;
+  const isMost = (one, list) => list.every((other) => one.gain >= other.gain - 0.01);
+  const isTime = ({ paid }, text) => {
+    if (/more than 25/.test(text)) return paid === null || paid > 24.99;
+    return paid !== null && (/less than a year/.test(text) ? paid < 0.96 : about(Number(text.match(/[\d.]+/)[0]), paid, 0.071));
+  };
+  const isTerm = ({ quote }, years) => quote.warrantyYears === Number(years);
+  const isLeft = ({ left }, amount, way) => about(amountOf(amount), Math.abs(left), 0.01) && (way === 'short') === (left < 0);
+  const would = doubtful ? 'would probably' : 'would';
+  const TIME = '((?:about )?[\\d.]+ years?|less than a year|more than 25 years)';
+  const pattern = (text) => new RegExp(text.replaceAll('WOULD', would).replaceAll('TIME', TIME));
+  const said = (one) => [
+    [pattern('When its (\\S+)-year warranty ends, you WOULD be about (\\S+) short\\.'), (years, amount) => isTerm(one, years) && isLeft(one, amount, 'short')],
+    [pattern('That is before its (\\S+)-year warranty ends, leaving you about (\\S+) ahead\\.'), (years, amount) => isTerm(one, years) && one.paid < one.quote.warrantyYears && isLeft(one, amount, 'ahead')],
+    [pattern('It WOULD roughly break even over its (\\S+)-year warranty\\.'), (years) => isTerm(one, years) && isClose(one)],
+    [pattern('It would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears],
+    [/Its savings shrink as it wears and would never add up to its price\./, () => wear > 0 && one.paid === null && one.annual > 0],
+    // Why nothing is saved.
+    [/(?:Your plan has one rate|Your rates change with the season but not within a day), and your home sends no spare solar to the grid\. That leaves nothing for a battery to save\./, () => result.strategies.length === 1 && result.baseline.energy.export === 0 && all.every(({ annual }) => annual <= 0)],
+    [/You are paid as much for spare solar as you pay for power, so storing it does not help\./, () => plan.exportRate >= Math.max(plan.baseRate, ...plan.periods.map(({ rate }) => rate)) && result.baseline.energy.export > 0],
+    [/What the battery gives back is worth no more than what goes into it\./, () => one.annual <= 0],
+    // How it is run.
+    [/That is the same whichever way (?:it is|they are) run\./, () => Object.values(one.quote.strategies).every(({ annualSavings }) => annualSavings <= 0)],
+    [/This is with (?:the battery|“\w+”) (set to .+?)\./, (how) => { const [way] = Object.entries(WAYS).find(([, words]) => words.how === how); return one.quote.strategies[way].annualSavings >= Math.max(...Object.values(one.quote.strategies).map(({ annualSavings }) => annualSavings)) - NEAR; }],
+    [/Ask the installer whether (?:this battery|“\w+”) and your plan allow charging from the grid\./, () => one.quote.best === 'grid']
+  ];
+  const headlines = (one) => [
+    [pattern('This battery WOULD pay for itself in TIME\\.'), (time) => clearlyPays(one) && isTime(one, time)], [/Too close to call\./, () => isClose(one)],
+    [pattern('This battery WOULD not pay for itself before its warranty ends\\.'), () => one.gain < 0 && !isClose(one)], [pattern('This battery WOULD not lower your bills\\.'), () => !saves(one)]
+  ];
+
+  // Each on its own, at its price and at another.
+  const answer = { result, currency: 'dollar' };
+  for (const { quote } of all) {
+    const [own, tried] = [null, random.pick([1, 700, 5000, 40000])].map((price) => answerAt(answer, { plan, wear }, price, quote));
+    const one = facts.get(quote.name);
+    check(own.words.headline, headlines(one), note);
+    check(own.words.lead, said(one), note);
+    assert.equal(/set to|whichever/.test(own.words.lead), result.strategies.length > 1, note);
+    const { price } = tried.quotes[0];
+    const other = { ...one, paid: paidAfter(one.annual, price), gain: one.gain + quote.price - price, left: Math.floor(savedBy(one.annual, quote.warrantyYears) + NEAR) - price, quote: { ...quote, price } };
+    const [, at, rest] = tried.words.headline.match(/^At (\S+), (.+)$/);
+    assert.equal(amountOf(at), price, note);
+    check(rest.replace(/^./, (first) => first.toUpperCase()).replace('It is too', 'Too'), headlines(other), note);
+    check(tried.words.lead, said(other), note);
+
+    // Beside the chart of its savings.
+    check(savingsNote(quote, wear, '$'), [
+      [/(\S+) (in|added to your bills in) the first year(\.|, and the same in every other year\.|, then (?:a little )?less each year as the battery wears\.)/, (amount, way, then) =>
+        about(amountOf(amount), Math.abs(one.annual), 0.51) && (way === 'in' ? one.annual >= 0 : one.annual < 0)
+        && (then === '.' ? Math.abs(one.annual) < 0.51 : then.includes('same') ? wear === 0 : then.includes('a little') ? wear > 0 && wear <= 0.1 : wear > 0.1)]
+    ], note);
+    check(savingsLabel(describeSavings(quote, wear, '$'), quote.strategies[quote.best].payback, '$'), [
+      [/What the battery saves, added up year by year\./, () => true],
+      [pattern('They reach the price of (\\S+) after TIME\\.'), (amount, time) => about(amountOf(amount), quote.price, 0.51) && isTime(one, time)],
+      [pattern('They would take TIME to reach the price of (\\S+)\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears],
+      [/They never reach the price of (\S+)\./, () => one.paid === null],
+      [/When the warranty ends after ([\d.]+) years, you are (\S+) (ahead|short)\./, (years, amount, way) => isTerm(one, years) && isLeft(one, amount, way)]
+    ], note);
+
+    // Its card.
+    const card = describeCard(quote, '$');
+    if (card.time === 'Never') assert.ok(one.paid === null && card.toDo === 'pays for itself', note);
+    else assert.ok(isTime(one, plain(card.time).toLowerCase()), `${note}: ${card.time} for ${one.paid}`);
+    check(`${card.left} ${card.after}. ${card.about}`, [
+      [/(\S+) (ahead|short) after ([\d.]+) years\./, (amount, way, years) => isTerm(one, years) && isLeft(one, amount, way)],
+      [/(\S+) kWh, (\S+) kW\./, (size, power) => Number(size) === quote.capacity && Number(power) === quote.power],
+      [/(\S+), (saving|adding|changing) (.+?) in the first year\./, (price, way, amount) => about(amountOf(price), quote.price, 0.51)
+        && (way === 'changing' ? Math.abs(one.annual) < 1 : about(amountOf(amount), Math.abs(one.annual), 0.51) && (way === 'saving') === (one.annual > 0))]
+    ], note);
   }
-  const named = Object.keys(WAYS).filter((way) => lead.includes(`This is with the battery ${WAYS[way].how}.`));
-  assert.equal(named.length, 1, note);
-  assert.equal(quote.strategies[named[0]].annualSavings, Math.max(...all.map(([, one]) => one.annualSavings)), note);
+
+  // Together.
+  const quotes = rankQuotes(result);
+  const { headline, lead, featured, mark, marked } = describeAnswer(quotes, result, plan, 'dollar');
+  const first = facts.get(featured.name);
+  const count = ['', '', 'two', 'three', 'four', 'five', 'six'][all.length];
+  const none = all.length === 2 ? 'Neither of your two quotes' : `None of your ${count} quotes`;
+  const areLevel = (text, list) => { const some = namesIn(text).map((name) => facts.get(name)); return some.includes(first) && some.every((one) => list.includes(one) && nearly(one.left, first.left)) && list.every((one) => some.includes(one) || !nearly(one.left, first.left)); };
+  const closest = [/((?:“\w+”(?:, | and )?)+) comes? closest\./, (names) => {
+    const same = all.some(isClose) ? all.filter(isClose) : all;
+    return isMost(first, same) && areLevel(names, same);
+  }];
+  const payText = [pattern('“(\\w+)” WOULD pay for itself in TIME, before its (\\S+)-year warranty ends\\.'), (name, time, years) => name === featured.name && clearlyPays(first) && isTime(first, time) && isTerm(first, years)];
+  check(headline, [
+    [/Of your (\w+) quotes, “(\w+)” comes out furthest ahead\./, (many, name) => many === count && name === featured.name && all.every((one) => one === first || (first.gain > one.gain && !nearly(first.left, one.left)))],
+    [/((?:“\w+”(?:, | and )?)+) come out furthest ahead, with almost nothing between them\./, (names) => isMost(first, all) && areLevel(names, all) && namesIn(names).length > 1],
+    payText,
+    [new RegExp(`${none} clearly pays for itself\\.`), () => !all.some(clearlyPays) && all.some(isClose)], closest,
+    [pattern(`${none} WOULD lower your bills\\.`), () => !all.some(saves)],
+    [pattern(`${none} WOULD pay for itself before its warranty ends\\.`), () => all.every((one) => one.gain < 0 && !isClose(one))]
+  ], note);
+  const it = `(?:It|${inText(featured.name)})`;
+  check(lead, [
+    [pattern(`${it} WOULD pay for itself in TIME, before its (\\S+)-year warranty ends, leaving you about (\\S+) ahead\\.`), (time, years, amount) => clearlyPays(first) && isTime(first, time) && isTerm(first, years) && isLeft(first, amount, 'ahead')],
+    [/((?:“\w+”(?:, | and )?)+) comes? out (further|at least as far) ahead in dollars, but (?:it is|they are) too close to call\./, (names, how) => {
+      const above = namesIn(names).map((name) => facts.get(name));
+      return above.every((one) => isClose(one) && one.gain >= first.gain - 0.01 && (how !== 'further' || one.left > first.left)) && all.every((one) => above.includes(one) || one.gain <= first.gain + 0.01);
+    }],
+    [pattern(`${it} WOULD roughly break even over its (\\S+)-year warranty\\.`), (years) => isClose(first) && isTerm(first, years)],
+    closest, [/“(\w+)” is the closest that lowers your bills\./, (name) => name === featured.name && isMost(first, all.filter(saves)) && all.some((one) => !saves(one) && one.gain >= first.gain - 1)],
+    [pattern(`${it} WOULD be (\\S+) short after ([\\d.]+) years\\.`), (amount, years) => isLeft(first, amount, 'short') && isTerm(first, years)],
+    ...said(first)
+  ], note);
+  assert.ok(marked.every(({ name }) => nearly(facts.get(name).left, first.left)) && (marked.includes(featured) || mark === null), note);
+  assert.equal(mark === null, !all.some(saves), note);
+
+  // On one chart, and one size against the next.
+  const lines = describeQuoteLines(result.quotes, wear, '$');
+  assert.equal(lines.shared !== null, new Set(all.map(({ quote }) => quote.warrantyYears)).size === 1, note);
+  for (const { name, words, left, paid } of lines.lines) {
+    const one = facts.get(name);
+    check(`${words}.`, [
+      [pattern('Pays for itself in TIME\\.'), (time) => isTime(one, time) && one.paid <= one.quote.warrantyYears + 0.01], [pattern('Would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears - 0.01],
+      [/Never pays for itself\./, () => one.paid === null]
+    ], note);
+    assert.ok(about(left(one.quote.warrantyYears), one.gain, 0.01) && (paid === null || about(left(paid), 0, 0.01)), note);
+  }
+  const bigger = describeBigger(quotes, '$');
+  assert.equal(bigger === null, new Set(all.map(({ quote }) => quote.capacity)).size === 1, note);
+  for (const { title, text, costs, saves: more, savesLabel, notes } of bigger?.steps ?? []) {
+    const [from, to] = namesIn(text).map((name) => facts.get(name));
+    assert.ok(from.quote.capacity < to.quote.capacity && all.every(({ quote: { capacity } }) => capacity <= from.quote.capacity || capacity >= to.quote.capacity), note);
+    assert.equal(plain(title), `From ${from.quote.capacity} to ${to.quote.capacity} kWh`, note);
+    assert.ok(about(costs, to.quote.price - from.quote.price, 1.01), note);
+    assert.ok(about(more, to.gain + to.quote.price - from.gain - from.quote.price, 1.01), note);
+    const isSame = from.quote.warrantyYears === to.quote.warrantyYears;
+    assert.equal(plain(savesLabel), isSame ? `Saves over ${to.quote.warrantyYears} years` : 'Saves over its own warranty', note);
+    const [price, year] = [to.quote.price - from.quote.price, to.annual - from.annual];
+    const up = (amount, change) => change > 0 && about(amountOf(amount), change, 1.01);
+    const none_ = (change) => Math.abs(change) < 1.01;
+    check(text.replace(/^Going from “\w+” to “\w+” /, ''), [
+      [/adds (\S+) to the price and about (\S+) a year to the savings\./, (x, y) => up(x, price) && up(y, year)], [/adds (\S+) to the price and nothing to the savings\./, (x) => up(x, price) && none_(year)],
+      [/adds (\S+) to the price and takes about (\S+) a year off the savings\./, (x, y) => up(x, price) && up(y, -year)], [/takes (\S+) off the price and adds about (\S+) a year to the savings\./, (x, y) => up(x, -price) && up(y, year)],
+      [/takes (\S+) off the price and leaves the savings the same\./, (x) => up(x, -price) && none_(year)], [/takes (\S+) off the price and about (\S+) a year off the savings\./, (x, y) => up(x, -price) && up(y, -year)],
+      [/leaves the price the same and adds about (\S+) a year to the savings\./, (y) => none_(price) && up(y, year)], [/changes neither the price nor the savings\./, () => none_(price) && none_(year)],
+      [/leaves the price the same and takes about (\S+) a year off the savings\./, (y) => none_(price) && up(y, -year)]
+    ], note);
+    check(notes.join(' '), [
+      [/When (the (\S+)-year|each) warranty ends, that leaves you (.+?) off (?:than|as) with “(\w+)”\./, (which, years, how, name) => {
+        const change = to.left - from.left;
+        return name === from.quote.name && (which === 'each') === !isSame && (which === 'each' || isTerm(to, years))
+          && (how === 'as well' ? change === 0 : how.endsWith('better') === (change > 0) && amountOf(how) === Math.abs(change));
+      }],
+      [/Its power limit is also (higher|lower): (\S+) kW, not (\S+) kW\./, (way, now, was) => Number(now) === to.quote.power && Number(was) === from.quote.power && (way === 'higher') === (to.quote.power > from.quote.power)],
+      [/Its warranty is also (longer|shorter): (\S+) years, not (\S+) years\./, (way, now, was) => isTerm(to, now) && isTerm(from, was) && (way === 'longer') === (Number(now) > Number(was))]
+    ], note);
+    assert.equal(notes.length, 1 + (from.quote.power !== to.quote.power) + !isSame, note);
+  }
 }
 
 // A month is marked in the table unless all its hours have readings, but for up to two where the file starts or ends.
-function checkMonthTable({ details, readings, zone, coverage }, note) {
+function checkMonthTable({ details, readings, zone, coverage, step }, note) {
   const { toLocal, fromLocal } = timeZone(zone);
   const counts = new Map();
   for (const start of readings.start) { const { year, month } = labelParts(toLocal(start)); const key = `${MONTHS[month - 1]} ${year}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
@@ -361,8 +548,8 @@ function checkMonthTable({ details, readings, zone, coverage }, note) {
     const [word, year] = key.split(' ');
     const month = MONTHS.indexOf(word) + 1;
     const [from, to] = [fromLocal(toLabel(Number(year), month, 1))[0], fromLocal(toLabel(Number(year), month + 1, 1))[0]];
-    const [inPeriod, whole] = [(Math.min(to, coverage.end) - Math.max(from, coverage.start)) / STEP, (to - from) / STEP];
-    assert.equal(mark, counts.get(key) < inPeriod ? 'part missing' : inPeriod < whole - 4 ? 'part' : undefined, `${note}: ${name}`);
+    const [inPeriod, whole] = [(Math.min(to, coverage.end) - Math.max(from, coverage.start)) / step, (to - from) / step];
+    assert.equal(mark, counts.get(key) < inPeriod ? 'part missing' : inPeriod < whole - 120 / step ? 'part' : undefined, `${note}: ${name}`);
   }
 }
 
@@ -373,6 +560,7 @@ test('what is said beside the charts is true of any home', () => {
     const note = `home ${seed}`;
     checkPeriod(home, note);
     checkBill(home, note);
+    if (home.result && rankQuotes(home.result)[0].verdict.kind !== 'cannot-say') checkVerdicts(home, randomFrom(seed * 7919), note);
     checkMonthTable(home, note);
     for (let start = 0; start < days.count; start += 11) {
       checkWeek(home, start, `${note}, day ${start}`);

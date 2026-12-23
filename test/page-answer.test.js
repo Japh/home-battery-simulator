@@ -5,19 +5,20 @@ import { averageDay, calculate } from '../site/js/results.js';
 import { createSchedule } from '../site/js/plan.js';
 import { DAY, timeZone, toLabel } from '../site/js/time.js';
 import {
-  addsUp, billTitle, boughtByHour, boughtNote, byMonth, dayStory, describeMonths, describeWeek, exactMoney, hourStory, hourText, partName, periodTitle, sentNote, standardNote, weekName
+  addsUp, billTitle, boughtByHour, boughtNote, byMonth, dayStory, describeMonths, describeWeek, exactMoney, hourStory, hourText, partName, periodTitle, sentNote, standardTime, weekName
 } from '../site/js/page/answer-words.js';
 import { runs, steps } from '../site/js/page/chart-parts.js';
 import { createCloseUps, shownQuote } from '../site/js/page/close-ups.js';
 import { STALE } from '../site/js/page/lane.js';
 import { answerAt, pricePoints, triedPrice } from '../site/js/page/price-range.js';
+import { describeQuoteLines, layOutQuotes, quoteLinesLabel, quotesByYear, spread } from '../site/js/page/quotes-chart.js';
 import { highestHours, monthlySavings, nameHours } from '../site/js/page/report-data.js';
 import { describeSavings, layOut, savingsByYear, savingsLabel, yearMarks } from '../site/js/page/savings-chart.js';
 import { hemisphereOf, seasonsOf } from '../site/js/page/seasons.js';
 import { busiestHour, dayHours, placeNames } from '../site/js/page/typical-day.js';
 import { describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
 import { flowsByMonth } from '../site/js/page/bill-parts.js';
-import { describePeriod, gatherDays, markAt, monthRows, peakQuarters, weekHours } from '../site/js/page/whole-period.js';
+import { describePeriod, gatherDays, markAt, monthRows, peakQuarters, weekHours, weekKey } from '../site/js/page/whole-period.js';
 import { dateMarks, gatherColumns, hasGaps } from '../site/js/page/year-picture.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom } from './helpers.js';
 
@@ -71,6 +72,16 @@ test('the answer at another price has the figures of a quote at that price, and 
   }
 });
 
+test('one of several quotes at another price is described alone', () => {
+  const quotes = [quoteAt(6100), { ...quoteAt(2600), id: '2', name: 'Other', capacity: 3 }];
+  const result = calculate({ readings: YEAR, coverage: fullCoverage(YEAR), plan: TWO_RATES, zone: 'UTC', quotes, efficiency: 0.88, wear: 0.025 });
+  const at = (price) => answerAt({ result, currency: 'dollar' }, { plan: TWO_RATES, wear: 0.025 }, price, { id: '2' });
+  assert.deepEqual(at(1500).quotes.map(({ id, price }) => [id, price]), [['2', 1500]]);
+  assert.match(at(1500).words.headline, /^At \$1,500, this battery would/);
+  assert.doesNotMatch(at(null).words.headline, /^At/); // at its own price
+  assert.equal(at(null).quotes[0].price, 2600);
+});
+
 test('a price that is being tried ends with the answer that it belongs to', () => {
   const app = (key, price) => ({ state: { view: { price } }, derived: { answer: key && { key } } });
   assert.equal(triedPrice(app('a', { key: 'a', value: 5000 })), 5000);
@@ -109,6 +120,54 @@ test('no label of the savings chart covers another or leaves the chart, for any 
     }
   }
   assert.deepEqual(bad.slice(0, 5), [], `${bad.length} bad`);
+});
+
+test('nothing written on the chart of several quotes covers a line or anything else, for nearly equal and very different ones', () => {
+  const sets = [
+    [[6100, 787, 10], [6100, 787, 10]], [[6100, 787, 10], [6105, 787, 10], [6110, 788, 10], [6120, 789, 10], [6130, 790, 10], [6140, 791, 10]],
+    [[300, 20, 1], [6100, 787, 10], [15000, 800, 15], [90000, 900, 10], [2500, 1200, 30], [7000, -40, 12]], [[1, 0, 1], [1234567, 0, 30]], [[5000, 2500, 25], [5000, 2400, 25], [90, 5, 2]]
+  ];
+  for (const set of sets) {
+    const chart = describeQuoteLines(set.map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` })), 0.025, '$');
+    for (const width of [230, 288, 340, 619, 620, 700, 1180]) {
+      const at = layOutQuotes(chart, width, '$');
+      const about = `${width}px, ${JSON.stringify(set)}`;
+      const boxes = [...at.labels].sort((a, b) => a.y - b.y);
+      assert.ok(at.to - at.from > width * 0.4, about);
+      assert.equal(at.end !== null, chart.shared !== null, about);
+      if (at.end !== null) assert.ok(at.end - 50 > at.from && at.end + 50 < at.to, about);
+      boxes.forEach((box, i) => {
+        assert.ok(box.x > at.to && box.x + box.width <= width + 0.01 && box.y >= 0 && box.y + box.height <= at.bottom + 26, about); // beside the lines, and in the chart
+        assert.ok(i === 0 || box.y >= boxes[i - 1].y + boxes[i - 1].height - 0.01, about);
+      });
+      for (const { left } of chart.lines) for (const year of [0, chart.years / 2, chart.years]) assert.ok(at.y(left(year)) >= 26 && at.y(left(year)) <= at.bottom, about);
+      assert.ok(at.marks.some(({ name }) => name === 'Even') && at.marks.every(({ at: y }) => y >= 26 && y <= at.bottom), about);
+      at.marks.slice(1).forEach(({ at: y }, i) => assert.ok(at.marks[i].at - y > 16, about));
+    }
+  }
+});
+
+test('there are no words over the end of the warranties without room for them', () => {
+  const quotes = [6100, 9000].map((price, i) => ({ ...savingQuote(price, 787), id: String(i), name: `Quote ${i + 1}` }));
+  assert.equal(layOutQuotes(describeQuoteLines(quotes, 0.025, '$'), 180, '$').end, null); // a phone with large text
+});
+
+test('labels are moved apart as little as they have to be, in order', () => {
+  assert.deepEqual(spread([50, 10, 100], 20, 0, 200), [40, 0, 90]);
+  assert.deepEqual(spread([50, 50, 50], 20, 0, 200), [40, 60, 80]);
+  assert.deepEqual(spread([198, 199, 10], 20, 0, 200), [160, 180, 0]);
+});
+
+test('each of several quotes is judged at the end of its own warranty', () => {
+  const of = (...list) => describeQuoteLines(list.map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` })), 0.025, '$');
+  assert.equal(of([6100, 787, 10], [9000, 900, 10]).shared, 10);
+  const mixed = of([6100, 787, 10], [9000, 900, 15], [9000, 0, 5]);
+  assert.equal(mixed.shared, null);
+  assert.deepEqual(mixed.lines.map(({ letter, words }) => [letter, plain(words)]), [['A', 'Pays for itself in 8.5 years'], ['B', 'Pays for itself in 11.4 years'], ['C', 'Never pays for itself']]);
+  assert.match(plain(quoteLinesLabel(mixed)), /Quote 1: pays for itself in 8\.5 years, and \$\d+ ahead when its warranty ends after 10 years\. Quote 2: .* after 15 years\. Quote 3: never pays for itself, and \$9,000 short when its warranty ends after 5 years\.$/);
+  const [first, last] = [quotesByYear(mixed)[0], quotesByYear(mixed).at(-1)];
+  assert.deepEqual([first, last[0]], [[0, -6100, -9000, -9000], mixed.years]);
+  assert.equal(plain(of([9000, 600, 10], [6100, 787, 10]).lines[0].short), 'Would take 18.6 years');
 });
 
 test('the savings chart ends after the warranty, and after payback if that is soon enough to show', () => {
@@ -448,10 +507,25 @@ test('the hours that are marked have the name and the price that they have in th
   assert.deepEqual([names(1).name, names(7).name, names(7).bands.length, names(4).bands.length], ['Peak hours', 'Highest rate', 7, 0]);
 });
 
-test('standard time is named with how far the clock on the wall is ahead', () => {
-  assert.deepEqual(standardNote(60).map(plain), ['Hours are in standard time, like your plan.', 'During daylight saving, the clock on the wall is 1 hour ahead.']);
-  assert.match(standardNote(30)[1], /30 minutes ahead/);
+test('a plan on standard time has notes with how far the clock on the wall is ahead, and any other has none', () => {
+  const said = (clock, zone) => {
+    const { note, about, label, hourHead, nameOf, onWall } = standardTime({ clock }, zone, 2025);
+    return [note?.map(plain) ?? null, about, label, hourHead, plain(nameOf(18)), onWall(23) && plain(onWall(23))];
+  };
+  assert.deepEqual(said('standard', 'Australia/Hobart'), [
+    ['Hours are in standard time, like your plan.', 'During daylight saving, the clock on the wall is 1 hour ahead.'], ' These hours are in standard time.', 'Hours are in standard time, like your plan. ',
+    'Hour, standard time', '6 pm to 7 pm, standard time', 'During daylight saving, this is 12 am to 1 am on the clock on the wall.'
+  ]);
+  assert.match(said('standard', 'Australia/Lord_Howe')[0][1], /30 minutes ahead/);
+  for (const [clock, zone] of [['local', 'Australia/Hobart'], ['standard', 'Australia/Brisbane']]) assert.deepEqual(said(clock, zone), [null, '', '', 'Hour', '6 pm to 7 pm', null]);
   assert.deepEqual([hourText(18, 60), hourText(23, 60), hourText(18, 30)].map(plain), ['7 pm to 8 pm', '12 am to 1 am', '6:30 pm to 7:30 pm']);
+});
+
+test('a chosen week belongs to its file and to the choices about it', () => {
+  const [exam, other] = [{ key: 'a' }, { key: 'b' }];
+  assert.equal(weekKey({ id: 1 }, exam), weekKey({ id: 1 }, exam));
+  assert.notEqual(weekKey({ id: 1 }, exam), weekKey({ id: 2 }, exam)); // two files with the same choices
+  assert.notEqual(weekKey({ id: 1 }, exam), weekKey({ id: 1 }, other));
 });
 
 // ---- The bill and the months
@@ -490,6 +564,14 @@ test('the heading of the months is true for the savings', () => {
   assert.equal(say(new Array(12).fill(0.001)).title, 'It saves you nothing in any month');
   assert.equal(say(new Array(12).fill(0.45)).title, 'It changes your bill by less than $1 in every month'); // $5 a year
   assert.equal(say(new Array(12).fill(-3)).title, 'What it does to your bill each month');
+  // It is less by more than 15% of the average month.
+  const winterAt = (amount) => [60, 60, 60, 60, 60, amount, amount, amount, 60, 60, 60, 60];
+  const cut = (share) => (share * 60 * 9) / (12 - 3 * share); // winter months at this share of the average of all twelve
+  assert.equal(say(winterAt(cut(0.845))).title, 'It saves you less in winter');
+  assert.equal(say(winterAt(cut(0.855))).title, 'What it saves you each month');
+  const lit = winterAt(cut(0.845));
+  assert.notEqual(say(dip, lit).reason, null);
+  assert.equal(say(dip, winterAt(cut(0.855))).reason, null);
   // A month outside the season is lower than the season.
   assert.equal(say([67, 66, 74, 5, 67, 37, 48, 63, 64, 78, 73, 69]).title, 'What it saves you each month');
   // A battery that gives back as much as ever has another reason.

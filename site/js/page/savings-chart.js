@@ -3,7 +3,7 @@
 import { savedAfter } from '../results.js';
 import { svg } from './dom.js';
 import { frame, line, px, rect, text } from './draw.js';
-import { money, payback, warranty } from './format.js';
+import { money, payback, shownDollars, warranty } from './format.js';
 import { balanceText } from './verdict-words.js';
 
 const boxWidth = (content) => content.length * 8; // of bold text at 14px, a little generous
@@ -26,6 +26,14 @@ export function savingsLabel({ price, warrantyYears, paid, ends }, until, symbol
   const reach = paid !== null ? `They reach the price of ${money(price, symbol)} after ${payback(paid)}.`
     : until === null ? `They never reach the price of ${money(price, symbol)}.` : `They would take ${payback(until)} to reach the price of ${money(price, symbol)}.`;
   return `What the battery saves, added up year by year. ${reach} When the warranty ends after ${warranty(warrantyYears)}, you are ${ends}.`;
+}
+
+// What is saved in the first year, and how that goes on.
+export function savingsNote(quote, wear, symbol) {
+  const { annualSavings } = quote.strategies[quote.best];
+  const first = annualSavings < 0 ? `${money(-annualSavings, symbol)} added to your bills in the first year` : `${money(annualSavings, symbol)} in the first year`;
+  if (shownDollars(annualSavings) === 0) return `${first}.`;
+  return `${first}${wear === 0 ? ', and the same in every other year.' : `, then ${wear > 0.1 ? '' : 'a little '}less each year as the battery wears.`}`;
 }
 
 const overlap = (a, b) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);

@@ -4,7 +4,8 @@ import { exampleNem12 } from '../site/js/example.js';
 import { parseNem12 } from '../site/js/nem12.js';
 import { addGroup, checkPlanEntry, newPlan, newTime, summarisePlan, timeFrom } from '../site/js/page/plan-entry.js';
 import { derive, exampleState, keepPrevious, newState, setAside, startReading, takeFile } from '../site/js/page/page-state.js';
-import { describeDifference, fillInTimes, labelsText, markTyped, sourceText, undoFileTimes, useFileTimes, warningNews } from '../site/js/page/plan-times.js';
+import { comparedHours, describeBars, describeDifference, fillInTimes, hoursInPlace, placedClock, labelsText, markTyped, sourceText, undoFileTimes, useFileTimes, warningNews } from '../site/js/page/plan-times.js';
+import { placeHours } from '../site/js/page/times-note.js';
 import { calculate } from '../site/js/results.js';
 import { channelLine, dates, dayLine, parse } from './nem12-data.js';
 
@@ -482,6 +483,83 @@ test('off-peak never gets the hours of the peak, whatever the file calls its rat
       state.plan.groups[0].name = name;
       assert.equal(take(state, suggested), true);
       assert.deepEqual(ratesOf(state.plan), [[high, '', 'weekdays 15:00-20:00']], `${name}, ${low}`);
+    }
+  }
+});
+
+test('two bars are drawn only if they can show all of the difference', () => {
+  const compare = (suggested, from, to, rest = {}, change = () => {}) => {
+    const state = newState(HOBART);
+    typeTimes(state.plan, from, to, { clock: 'standard', ...rest });
+    change(state.plan);
+    takeFile(state, fileWith(suggested));
+    return comparedHours(state.plan, suggested);
+  };
+  const hours = (...list) => list.map(([from, to]) => ({ from: from * 60, to: to * 60 }));
+  const weekdays = [1, 2, 3, 4, 5];
+  assert.deepEqual(compare(PEAK, '16:00', '21:00'), [{ name: 'Peak', days: weekdays, entered: hours([16, 21]), inFile: hours([15, 20]) }]);
+  // Only the weekends differ, and there the file has none.
+  assert.deepEqual(compare(PEAK, '15:00', '20:00', { days: 'every' }), [{ name: 'Peak', days: [6, 0], entered: hours([15, 20]), inFile: [] }]);
+  assert.equal(compare(PEAK, '16:00', '21:00', { days: 'every' }), null); // both do, in two ways
+  // Every day alike, with a rate that runs over midnight.
+  const night = labels([{ name: 'Peak', times: [at(EVERY_DAY, 7, 22)] }]);
+  assert.deepEqual(compare(night, '20:00', '06:00', { days: 'every' }), [{ name: 'Peak', days: null, entered: hours([0, 6], [20, 24]), inFile: hours([7, 22]) }]);
+  assert.equal(compare(PEAK, '20:00', '06:00'), null); // Monday and Saturday have a part each
+  // The names have to say which rate is which, and all of them have to be in both.
+  assert.equal(compare(PEAK, '16:00', '21:00', {}, (plan) => { plan.groups[0].name = 'Night'; }), null);
+  assert.equal(compare(THREE, '16:00', '21:00'), null);
+  assert.equal(compare(PEAK, '16:00', '21:00', {}, (plan) => { plan.groups.push({ ...plan.groups[0], id: 90, name: 'Shoulder', times: [timeFrom(91, at(EVERY_DAY, 7, 9))] }); }), null);
+  // A bar is one day of any month.
+  assert.equal(compare(PEAK, '16:00', '21:00', {}, (plan) => { Object.assign(plan.groups[0], { months: 'some', chosenMonths: [1, 2] }); }), null);
+  assert.equal(compare(PEAK, '15:00', '20:00'), null);
+});
+
+test('the words beside the bars say which clock each is on', () => {
+  const drawn = (plan, suggested, clocksMove = true, name = 'Peak') => JSON.parse(JSON.stringify(describeBars([{ name }], plan, { suggested, clocksMove }, HOBART, YEAR)).replaceAll('\u00A0', ' '));
+  const leave = 'If you have changed plans or are trying another one, leave them as they are.';
+  const ahead = 'During daylight saving, the clock on the wall is 1 hour ahead of standard time.';
+  const both = drawn({ clock: 'local' }, PEAK);
+  assert.deepEqual(both, {
+    title: 'Check your peak hours first', text: 'They differ from the labels in your file, so this answer could be wrong.',
+    clocks: { entered: 'by the clock on the wall', inFile: 'on standard time' }, texts: [ahead, leave]
+  });
+  assert.deepEqual([drawn({ clock: 'standard' }, PEAK).clocks, drawn({ clock: 'standard' }, PEAK).texts], [null, ['Both are on standard time all year.', ahead, leave]]);
+  assert.deepEqual(drawn({ clock: 'local' }, LOCAL).texts, ['Both go by the clock on the wall.', leave]);
+  assert.deepEqual([drawn({ clock: 'local' }, QUEENSLAND, false).clocks, drawn({ clock: 'local' }, QUEENSLAND, false).texts], [null, [leave]]);
+  assert.equal(drawn({ clock: 'local' }, PEAK, true, 'Shoulder').title, 'Check your times first');
+});
+
+test('the times put in place are drawn with their days, if each rate has the same hours on all of them', () => {
+  const placed = (suggested) => {
+    const state = newState(HOBART);
+    typeTimes(state.plan, '16:00', '21:00', { clock: 'local' });
+    take(state, suggested);
+    useFileTimes(state, YEAR);
+    return hoursInPlace(state.plan);
+  };
+  assert.deepEqual([['standard', HOBART], ['local', HOBART], ['local', 'Australia/Brisbane']].map(([clock, zone]) => placedClock({ clock }, zone, YEAR)), ['They are on standard time all year.', 'They go by the clock on the wall.', null]);
+  assert.deepEqual(placed(PEAK), [{ name: 'Peak', days: [1, 2, 3, 4, 5], hours: [{ from: 900, to: 1200 }] }]);
+  assert.deepEqual(placed(THREE).map(({ name, days }) => [name, days]), [['Peak', [1, 2, 3, 4, 5]], ['Shoulder', null]]);
+  assert.equal(placed(labels([{ name: 'Peak', times: [at(WEEKDAYS, 15, 20), at([0, 6], 9, 12)] }])), null);
+});
+
+test('the hours on a bar are in it or beside it, and left out together if there is no room for one', () => {
+  const at_ = (...list) => list.map(([from, to]) => ({ from: from * 60, to: to * 60 }));
+  const wide = placeHours(at_([15, 21]), 460);
+  assert.deepEqual([wide[0].isInside, plain(wide[0].words)], [true, '3 to 9 pm']);
+  assert.deepEqual(placeHours(at_([15, 16]), 300).map(({ anchor, isInside }) => [anchor, isInside]), [['end', false]]);
+  assert.deepEqual(placeHours(at_([0, 1]), 300).map(({ anchor }) => anchor), ['start']);
+  assert.equal(placeHours(at_([7, 9], [10, 11], [12, 13], [14, 15]), 200), null);
+  for (const width of [150, 200, 300, 460]) {
+    for (const hours of [at_([0, 6], [20, 24]), at_([7, 9], [17, 20]), at_([7, 9], [10, 12]), at_([1, 2], [22, 23])]) {
+      let last = 0;
+      for (const [i, { at: x, anchor, words, isInside }] of (placeHours(hours, width) ?? []).entries()) {
+        const size = words.length * 7.2 * 1.2;
+        const start = anchor === 'start' ? x : anchor === 'end' ? x - size : x - size / 2;
+        assert.ok(start >= last - 0.01 && start + size <= width + 0.01, `${width} ${words}`);
+        last = start + size;
+        if (!isInside) assert.ok(hours.every(({ from, to }, k) => (k === i ? true : start >= (to / 1440) * width || start + size <= (from / 1440) * width)), `${width} ${words}`);
+      }
     }
   }
 });

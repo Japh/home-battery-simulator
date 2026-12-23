@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clockTime, date, dateRange, middleCut, money, monthRange, payback, percent, shownDollars } from '../site/js/page/format.js';
-import { axisYears, billMonths, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, monthlySavings, ratesThroughDay, rulerBar, startingDays, ticks } from '../site/js/page/report-data.js';
+import { billMonths, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, monthlySavings, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
 import { calculate } from '../site/js/results.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
 
@@ -164,38 +164,3 @@ test('monthly bills add up to the yearly ones, with credits and an estimated mon
   assert.deepEqual(months.filter(({ estimated }) => estimated).map(({ month }) => month), [6]);
 });
 
-test('every part of a ruler bar that is in the key can be seen', () => {
-  const bar = (warranty, until, years, width) => rulerBar({ warranty, until }, years, width);
-  for (const width of [288, 700]) {
-    const ahead = bar(10, 9.99, 27, width);
-    assert.ok(ahead.end - 1.5 - ahead.ahead[0] >= 2 && ahead.paid + 3 === ahead.ahead[0], 'ahead, beside the post');
-    const late = bar(10, 10.01, 27, width);
-    assert.ok(late.still[1] - late.still[0] >= 4, 'still paying');
-    // An open bar has room for lines and an arrowhead even after the longest warranty.
-    const open = bar(30, null, 32, width);
-    assert.ok(open.isOpen && open.still[0] < open.still[1]);
-    assert.equal(open.still[1], width - 12);
-  }
-  // With no room for the lines there is only the arrowhead, clear of the post.
-  for (let width = 60; width <= 700; width += 5) {
-    for (const warranty of [10, 25, 30]) {
-      const { end, still } = bar(warranty, null, Math.max(warranty, 25) + 2, width);
-      assert.ok(end + 1.5 < width - 9, `post at ${width}`);
-      if (still) assert.ok(still[0] < still[1] && still[0] > end + 1.5, `lines at ${width}`);
-    }
-  }
-  assert.equal(bar(30, null, 32, 160).still, null);
-  assert.deepEqual(bar(10, 5, 20, 400), { end: 200, paid: 100, ahead: [103, 200], still: null, isOpen: false });
-  assert.deepEqual(bar(10, 15, 20, 400), { end: 200, paid: 200, ahead: null, still: [202, 299], isOpen: false });
-  assert.deepEqual(bar(10, 10, 20, 400), { end: 200, paid: 200, ahead: null, still: null, isOpen: false });
-});
-
-test('years are named every 5 under a bar with no end', () => {
-  const years = (count, isOpen, width) => axisYears({ years: count, isOpen }, width);
-  for (const width of [460, 600, 1150]) assert.deepEqual(years(27, true, width), [5, 10, 15, 20, 25]);
-  assert.deepEqual(years(32, true, 700), [5, 10, 15, 20, 25, 30]);
-  // On a phone, 5 would touch "0 years".
-  for (const width of [288, 328]) assert.deepEqual(years(27, true, width), [10, 15, 20, 25]);
-  assert.deepEqual(years(11, false, 700), [2, 4, 6, 8, 10]);
-  assert.deepEqual(years(11, false, 328), [5, 10]);
-});

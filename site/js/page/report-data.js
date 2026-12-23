@@ -198,36 +198,6 @@ export function describePoorMonths(shares) {
   return `${list([`${first.name} has ${percent(first.share)} of its readings`, ...rest.map(({ name, share }) => `${name} ${percent(share)}`)])}.`;
 }
 
-// Where the parts of one bar of the payback ruler start and end, in px. The parts are at least wide enough to be seen
-// beside the post at the end of the warranty. A row that is open has no end, and leaves room for an arrowhead.
-export function rulerBar({ warranty, until }, years, width) {
-  const x = (year) => (year / years) * width;
-  if (until === null) {
-    const last = Math.min(x(warranty), width - 13); // the post stays clear of the arrowhead, which is 9 wide
-    return { end: last, paid: last, ahead: null, still: last + 2 < width - 12 ? [last + 2, width - 12] : null, isOpen: true };
-  }
-  const end = x(warranty);
-  const paid = until < warranty ? Math.max(Math.min(x(until), end - 6.5), 0) : end;
-  return {
-    end, paid, ahead: until < warranty ? [paid + 3, end] : null, still: until > warranty ? [end + 2, Math.max(x(until) - 1, end + 6)] : null, isOpen: false
-  };
-}
-
-// The years to name under the ruler, as many as fit after "0 years": every 5 if a bar is open or there is little room.
-export function axisYears({ years, isOpen }, width) {
-  const step = isOpen || width < 500 ? 5 : 2;
-  const named = [];
-  let taken = 70; // the right-hand edge of the last name
-  for (let year = step; year <= years; year += step) {
-    const at = (year / years) * width;
-    const start = at > width - 12 ? Math.min(at, width) - 18 : at - 9;
-    if (start < taken) continue;
-    taken = start + 26;
-    named.push(year);
-  }
-  return named;
-}
-
 // Round numbers for an axis that covers the values and 0: about `count` steps.
 export function ticks(low, high, count = 4) {
   const [from, to] = [Math.min(low, 0), Math.max(high, 0)];

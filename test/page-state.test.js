@@ -5,7 +5,7 @@ import { parseNem12 } from '../site/js/nem12.js';
 import { chooseNmi, chooseRole } from '../site/js/page/meter-entry.js';
 import { addQuote, noticeFinished, startJudging } from '../site/js/page/quote-entry.js';
 import { cannotRemedy, dataNotes } from '../site/js/page/report-data.js';
-import { derive, exampleState, keepPrevious, newState, shownProblem, startReading, takeFile } from '../site/js/page/page-state.js';
+import { derive, exampleState, keepPrevious, newState, shownProblem, startReading } from '../site/js/page/page-state.js';
 import { busiestHours } from '../site/js/page/meter-entry.js';
 import { calculate } from '../site/js/results.js';
 import { channelLine, dates, dayLine, parse } from './nem12-data.js';

@@ -3,12 +3,14 @@
 import { billSection, monthsSection, waysSection } from './bill-parts.js';
 import { drawCoverage } from './charts.js';
 import { shownQuote } from './close-ups.js';
+import { chosenQuote, comparison } from './compare.js';
 import { printedDetails } from './details.js';
 import { el, fill, unbroken } from './dom.js';
 import { drawCharts } from './draw.js';
-import { currencyOf, dateTime, groupDigits, money, MONTHS, percent } from './format.js';
-import { bullets, disclosure, section, selectField, table } from './forms.js';
+import { currencyOf, dateTime, groupDigits, MONTHS, percent } from './format.js';
+import { bullets, disclosure, section, table } from './forms.js';
 import { leavesOutList } from './leaves-out.js';
+import { missingReport, whyNothingShown } from './missing.js';
 import { longestGaps, monthShares } from './meter-entry.js';
 import { answerAt, triedPrice } from './price-range.js';
 import { assumptions, quoteTexts } from './quote-entry.js';
@@ -16,7 +18,6 @@ import { billMonths, dataNotes, describePoorMonths, describeQuality, gapLength, 
 import { seasonsOf } from './seasons.js';
 import { timeZone } from '../time.js';
 import { daySection } from './typical-day.js';
-import { balanceText, describeBigger, KIND_NAMES, paybackShort } from './verdict-words.js';
 import { daysSection, yearSection } from './whole-period.js';
 
 const CARD = { kind: 'card' };
@@ -33,34 +34,6 @@ function assumes({ state, derived }) {
   return block('assumes', 'What this assumes', el('p', null, 'Your use, solar and rates stay the same.',
     ` The battery returns ${efficiency} of the power put into it, and savings ${wear === '0%' ? 'do not fall as it wears' : `fall by ${wear} each year as it wears`}.`,
     derived.meter.exam?.quality?.missingMinutes > 0 && ' Missing readings are spread evenly through each month.'));
-}
-
-function comparison(app, { quotes, words }, symbol, chosen) {
-  const warranties = new Set(quotes.map(({ warrantyYears }) => warrantyYears));
-  const bigger = describeBigger(quotes, symbol);
-  return section('compared', 'Your quotes compared', CARD,
-    el('p', null, `Each battery is judged over its own warranty.${warranties.size > 1 ? ' A longer warranty gives a battery more time to pay for itself.' : ''}`),
-    table({
-      label: 'Your quotes compared', head: ['Quote', 'Price', 'Break-even price', 'Saves in year 1', 'Payback', 'At end of warranty'],
-      rows: quotes.map((quote) => {
-        const figures = quote.strategies[quote.best];
-        const saves = quote.verdict.kind !== 'does-not-save';
-        return {
-          best: quote === words.featured && saves, // the one the headline is about
-          cells: [[el('span', { class: 'name' }, unbroken(quote.name)), el('span', { class: 'about' }, KIND_NAMES[quote.verdict.kind])], money(quote.price, symbol),
-            saves ? money(Math.floor(figures.breakEvenPrice + 1e-6), symbol) : 'None', money(figures.annualSavings, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
-        };
-      })
-    }),
-    bigger && [
-      el('h3', null, 'What a bigger battery adds'), el('p', null, 'From the smallest usable capacity to the largest. Savings are for the first year.'),
-      bullets(bigger.steps), bigger.leftOut.map((text) => el('p', { class: 'small muted' }, unbroken(text)))
-    ],
-    el('div', { class: 'screen-only' }, selectField({
-      id: 'details-for', label: 'Show details for', value: chosen.id, options: quotes.map(({ id, name }) => [id, name]),
-      change: (quoteId) => app.look({ quoteId })
-    })),
-    el('p', { class: 'print-only' }, 'The details that follow are for ', el('strong', null, chosen.name), '.'));
 }
 
 function coverage(exam) {
@@ -92,8 +65,6 @@ function quality(app, { quotes, result }) {
     el('p', null, describeQuality(exam)), notes.length > 0 && bullets(notes), actualMonths(exam));
 }
 
-const figuresOf = ({ figures }) => el('dl', { class: 'figures' }, figures.map(([name, value]) => el('div', null, el('dt', null, unbroken(name)), el('dd', null, value))));
-
 const remembered = new WeakMap(); // the details of a battery -> what was worked out from them for the page
 
 // What the sections of an answer need: `quote` and its `figures`, `details` from examineBattery(), and once(), which keeps
@@ -119,24 +90,26 @@ function contextOf(app) {
 
 function ways(context) {
   const { app, inputs, answer, quote } = context;
-  const tried = answer.quotes.length === 1 ? triedPrice(app) : null;
-  return waysSection(context, tried === null ? quote : answerAt(answer, inputs, tried).quotes[0], tried !== null);
+  const tried = triedPrice(app);
+  return waysSection(context, tried === null ? quote : answerAt(answer, inputs, tried, quote).quotes[0], tried !== null);
 }
 
 // Brings the figures below the top that depend on the price up to date, while a price is being tried.
 export function refreshPrices(app) {
-  const old = document.getElementById('ways');
-  const fresh = ways(contextOf(app));
-  fill(old, [...fresh.childNodes]);
-  drawCharts(old);
+  const context = contextOf(app);
+  for (const fresh of [ways(context), context.answer.quotes.length > 1 && chosenQuote(context)].filter(Boolean)) {
+    const old = document.getElementById(fresh.id);
+    fill(old, [...fresh.childNodes]);
+    drawCharts(old);
+  }
 }
 
 function answerReport(app) {
   const context = contextOf(app);
-  const { answer, quote, details, failed, currency: { symbol }, inputs: { exam } } = context;
+  const { answer, details, failed, currency: { symbol }, inputs: { exam } } = context;
   const several = answer.quotes.length > 1;
   return [
-    several && figuresOf(answer.words), printedDetails(app), several && comparison(app, answer, symbol, quote),
+    several && comparison(app, answer, symbol), printedDetails(app), several && chosenQuote(context),
     details ? [yearSection(context), daysSection(context), daySection(context)]
       : el('section', { id: 'close-ups', class: 'pending' }, el('p', null, failed ? 'Something went wrong drawing the charts of every day. The answer above is not affected.' : 'Drawing every day in your file.')),
     details && el('div', { class: 'halves wide-gap' }, billSection(context), monthsSection(context)),
@@ -145,16 +118,12 @@ function answerReport(app) {
   ];
 }
 
-function cannotReport({ state, derived: { meter } }) {
+function cannotReport(app) {
+  const { state, derived: { meter } } = app;
   const { exam } = meter;
   const notes = dataNotes(meter, state.file.data.issues, [], state.file.converted?.warnings);
   const known = notes.length > 0 && section('notes', 'About your file', CARD, bullets(notes));
-  if (exam.exportMissing) return known;
-  return [
-    section('missing', 'What is missing', CARD, coverage(exam)), known,
-    section('why', 'Why there are no savings shown', CARD,
-      el('p', null, 'A missing reading could be a day of heavy use or a day away from home. With this many missing, any figure here could be badly wrong.'))
-  ];
+  return [missingReport(exam), known, section('why', 'Why there are no savings shown', {}, whyNothingShown(exam.cannot).map((text) => el('p', null, text)))];
 }
 
 export function reportContents(app) {

@@ -66,6 +66,8 @@
   --battery-light: #8FD9C3;
   --battery-faint: #BFE9DC;
   --third: #A85B00;
+  /* Several quotes on one chart, in the order they were entered. Each also has its own dashes and letter. */
+  --quote-1: #0B8A6A; --quote-2: #312E8A; --quote-3: #B85F00; --quote-4: #A43CA9; --quote-5: #6C121E; --quote-6: #2A63EC;
   --supply: #7C81A3;
   --plot: #F4F6FB;
   --track: #DEE3F1;
@@ -109,6 +111,7 @@
     --battery-light: #23786A;
     --battery-faint: #1D514C;
     --third: #F2AE68;
+    --quote-1: #2CC79F; --quote-2: #8C92F2; --quote-3: #F2AE68; --quote-4: #AB596C; --quote-5: #B0F234; --quote-6: #668122;
     --supply: #8A8FB8;
     --plot: #25274F;
     --track: #262858;

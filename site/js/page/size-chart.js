@@ -6,7 +6,7 @@ import { el, svg, unbroken } from './dom.js';
 import { frame, line, rect, text, textWidth } from './draw.js';
 import { capitalise, currencyOf, kwh, list } from './format.js';
 import { bullets, disclosure, section, table } from './forms.js';
-import { seasonsOf } from './places.js';
+import { summerAndWinter } from './places.js';
 import { quoteName } from './quote-entry.js';
 import { describeSize, hoursText, seasonNames } from './size-words.js';
 
@@ -20,7 +20,7 @@ const dayWidth = (words) => textWidth(words) * 1.25; // it is larger than other 
 const known = new WeakMap(); // readings -> { zone, needs }
 
 function needsOf({ readings, zone }) {
-  if (known.get(readings)?.zone !== zone) known.set(readings, { zone, needs: typicalNeeds(readings, zone, seasonsOf(zone)) });
+  if (known.get(readings)?.zone !== zone) known.set(readings, { zone, needs: typicalNeeds(readings, zone, summerAndWinter(zone)) });
   return known.get(readings).needs;
 }
 
@@ -109,7 +109,7 @@ export function sizeCard(app) {
   if (!exam?.readings) return card(el('p', null, 'This compares the battery with a typical day in summer and in winter. It needs your meter data.'));
 
   const needs = needsOf(exam);
-  const names = seasonNames(seasonsOf(exam.zone));
+  const names = seasonNames(summerAndWinter(exam.zone));
   const read = ({ capacity }) => checkAmount(capacity, 'capacity', '', currencyOf(plan.currency)).value;
   const entered = quotes.list.map((quote, index) => ({ name: quoteName(quote, index), short: shorten(quoteName(quote, index)), capacity: read(quote) }));
   const seasons = ['summer', 'winter'].filter((season) => needs[season]).map((season) => ({ day: names[season].day, short: names[season].short, inIt: names[season].inIt, needs: needs[season] }));

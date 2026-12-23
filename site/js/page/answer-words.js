@@ -3,6 +3,7 @@
 import { DAY, labelParts } from '../time.js';
 import { clockTime, dateRange, duration, groupDigits, MONTHS, money, numberWord, percent, shortMonth, shownDollars } from './format.js';
 import { busiestHours, hoursText } from './meter-entry.js';
+import { daylightSaving } from './places.js';
 import { centsText } from './plan-entry.js';
 
 const sum = (list) => list.reduce((total, value) => total + value, 0);
@@ -100,8 +101,17 @@ export function describeWeek(week, symbol) {
 // ---- A typical day
 
 // A typical day is on the plan's clock, so that its hours line up with the rates. Where the clocks move and the plan stays on
-// standard time, `ahead` is how many minutes the clock on the wall is ahead in daylight saving.
-export const standardNote = (ahead) => ['Hours are in standard time, like your plan.', `During daylight saving, the clock on the wall is ${duration(ahead)} ahead.`];
+// standard time, `ahead` is how many minutes the clock on the wall is ahead in daylight saving, and the rest is what to say
+// about it, or '' and null where there is nothing to say.
+export function standardTime({ clock }, zone, year) {
+  const ahead = clock === 'standard' ? daylightSaving(zone, year) : 0;
+  if (ahead === 0) return { note: null, about: '', label: '', hourHead: 'Hour', nameOf: hourText, onWall: () => null };
+  const note = ['Hours are in standard time, like your plan.', `During daylight saving, the clock on the wall is ${duration(ahead)} ahead.`];
+  return {
+    note, about: ' These hours are in standard time.', label: `${note[0]} `, hourHead: 'Hour, standard time', nameOf: (hour) => `${hourText(hour)}, standard time`,
+    onWall: (hour) => `During daylight saving, this is ${hourText(hour, ahead)} on the clock on the wall.`
+  };
+}
 
 const MUCH = 0.05; // kWh in an hour, or it is not worth a sentence
 
