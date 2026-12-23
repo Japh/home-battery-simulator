@@ -80,7 +80,7 @@ h1, h2, h3, p, ul, ol, dl, dd, fieldset, legend { margin: 0; padding: 0; }
 fieldset { border: 0; min-width: 0; }
 ul { padding-left: 1.25rem; }
 li + li { margin-top: 6px; }
-p, li, dt, dd, label, legend, h2, h3, summary { overflow-wrap: anywhere; }
+p, li, dt, dd, label, legend, h2, h3, summary, .hint { overflow-wrap: anywhere; }
 p, li { max-width: 68ch; }
 h2, h3, legend.heading { font-family: var(--display); font-weight: 700; text-wrap: balance; }
 h2 { font-size: 1.5rem; line-height: 1.25; }
@@ -127,6 +127,8 @@ a { color: var(--accent); text-underline-offset: .15em; }
 .band .button:hover { text-decoration: underline; }
 .fine { margin-top: 24px; color: var(--band-muted); font-size: .875rem; }
 .care { margin-top: 20px; padding-left: 16px; border-left: 4px solid var(--ahead); }
+.care > * + * { margin-top: 8px; }
+.band .care .buttons { margin-top: 12px; }
 
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; max-width: 900px; margin-top: 28px; list-style: none; }
 .steps li { margin: 0; padding-top: 12px; border-top: 3px solid var(--band-line); }
@@ -160,6 +162,7 @@ a { color: var(--accent); text-underline-offset: .15em; }
 .step-head { display: flex; gap: 16px; align-items: start; justify-content: space-between; margin-bottom: 12px; }
 .step-head .button { flex: none; margin-top: -9px; }
 .report > section + section { margin-top: 48px; padding-top: 32px; border-top: 1px solid var(--line); }
+.report section { container: tables / inline-size; }
 .report section > * + * { margin-top: 16px; }
 .report section > h2 + p, .report section > h2 + p + p { margin-top: 8px; }
 .report section > h3 { margin-top: 32px; }
@@ -332,6 +335,11 @@ tfoot > tr > * { font-weight: 600; }
   .band .buttons .button, .check .buttons .button:not(.link) { width: 100%; }
   .check { padding: 16px; }
   .questions .pair { grid-template-columns: minmax(0, 1fr); }
+  .step { container: tables / inline-size; }
+}
+
+/* A table with too little room, beside the steps or on a phone, turns into rows. */
+@container tables (max-width: 43em) {
   table.stacked, .stacked tbody, .stacked tr, .stacked th, .stacked td { display: block; width: 100%; }
   .stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .stacked tr { padding: 12px 0; border-bottom: 1px solid var(--line); }

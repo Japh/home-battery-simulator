@@ -19,8 +19,8 @@ const CLEAN = 0.8; // of a cell's readings have the same label
 const CHANGED_WEEKS = 4; // on one weekday
 const CHANGED_DAYS = 7; // over the weekdays that have the same hours
 const NAME_LENGTH = 30;
-const USUAL_NAMES = [[/(off|non)[^a-z0-9]*peak/i, 'Off-peak'], [/shoulder/i, 'Shoulder'], [/peak/i, 'Peak']];
-const [OFF_PEAK, SHOULDER, PEAK] = USUAL_NAMES.map(([, name]) => name);
+const USUAL_NAMES = [[/(off|non|out[^a-z0-9]*of|outside)[^a-z0-9]*peak/i, 'Off-peak'], [/shoulder/i, 'Shoulder'], [/peak/i, 'Peak']];
+export const [OFF_PEAK, SHOULDER, PEAK] = USUAL_NAMES.map(([, name]) => name);
 
 const START = 'HBSIM times 1'; // the 1 is the version of what follows
 const MAX_TEXT = 240; // characters, the most that NEM12 allows in a reason description
@@ -150,7 +150,7 @@ const cut = (text, length) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, 
 // Without what would break a NEM12 field or the text below, or cannot be seen.
 const cleanName = (text) => cut(text.replace(/[\p{Cc}\p{Cf}\p{Cs}\s",;|]+/gu, ' ').trim(), NAME_LENGTH);
 
-const usualName = (text) => USUAL_NAMES.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+export const usualName = (text) => USUAL_NAMES.find(([pattern]) => pattern.test(text))?.[1] ?? null;
 
 // A name for each label: a usual one if only one label would get it, otherwise the label as written. '' if
 // nothing is left of it.

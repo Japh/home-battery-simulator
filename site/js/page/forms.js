@@ -1,10 +1,10 @@
 // The fields and boxes that the steps and the converter are made of.
 
-import { el } from './dom.js';
+import { el, unbroken } from './dom.js';
 
 const describedBy = (...ids) => ids.filter(Boolean).join(' ') || null;
 
-const errorText = (id, error) => error && el('p', { class: 'error', id: `${id}-error` }, el('span', null, error));
+const errorText = (id, error) => error && el('p', { class: 'error', id: `${id}-error` }, el('span', null, unbroken(error)));
 const hintText = (id, hint) => hint && el('span', { class: 'hint', id: `${id}-hint` }, hint);
 
 export function textField({ id, label, hint, value, unit, before, error, note, wide = false, most = 20, input, change, type = 'text', numeric = true }) {
@@ -70,14 +70,14 @@ export function tickField({ id, label, checked, error, change }) {
 }
 
 export const button = (text, click, { kind = '', id = null, ...rest } = {}) =>
-  el('button', { type: 'button', class: `button ${kind}`.trim(), id, click, ...rest }, text);
+  el('button', { type: 'button', class: `button ${kind}`.trim(), id, click, ...rest }, el('span', null, unbroken(text)));
 
 export const disclosure = (id, summary, ...children) => el('details', { id }, el('summary', null, summary), el('div', { class: 'inside' }, children));
 
 // Label and value rows.
-export const facts = (rows) => el('dl', { class: 'facts' }, rows.map(([name, value]) => el('div', null, el('dt', null, name), el('dd', null, value))));
+export const facts = (rows) => el('dl', { class: 'facts' }, rows.map(([name, value]) => el('div', null, el('dt', null, unbroken(name)), el('dd', null, value))));
 
-export const bullets = (items) => el('ul', null, items.map((item) => el('li', null, item)));
+export const bullets = (items) => el('ul', null, items.map((item) => el('li', null, unbroken(item))));
 
 // Tables turn into stacked rows on small screens, which removes their meaning unless the roles are written out.
 // The first cell of each row is its heading. `stacked` is false for tables that scroll sideways instead.

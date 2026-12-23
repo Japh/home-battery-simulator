@@ -1,7 +1,7 @@
 // The right-hand side: help before there is an answer, and the report after. `app` is described in main.js.
 
 import { drawBill, drawCoverage, drawDay, drawMonths, hourAt } from './charts.js';
-import { el } from './dom.js';
+import { el, unbroken } from './dom.js';
 import { currencyOf, dateTime, groupDigits, money, MONTHS, percent } from './format.js';
 import { bullets, disclosure, selectField, table } from './forms.js';
 import { longestGaps, monthShares } from './meter-entry.js';
@@ -54,14 +54,14 @@ function comparison(app, { quotes, words }, symbol, chosen) {
         const saves = quote.verdict.kind !== 'does-not-save';
         return {
           best: quote === words.featured && saves, // the one the headline is about
-          cells: [[el('span', { class: 'name' }, quote.name), el('span', { class: 'about' }, KIND_NAMES[quote.verdict.kind])], money(quote.price, symbol),
+          cells: [[el('span', { class: 'name' }, unbroken(quote.name)), el('span', { class: 'about' }, KIND_NAMES[quote.verdict.kind])], money(quote.price, symbol),
             saves ? money(Math.floor(figures.breakEvenPrice + 1e-6), symbol) : 'None', money(figures.annualSavings, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
         };
       })
     }),
     bigger && [
       el('h3', null, 'What a bigger battery adds'), el('p', null, 'From the smallest usable capacity to the largest. Savings are for the first year.'),
-      bullets(bigger.steps), bigger.leftOut.map((text) => el('p', { class: 'small muted' }, text))
+      bullets(bigger.steps), bigger.leftOut.map((text) => el('p', { class: 'small muted' }, unbroken(text)))
     ],
     selectField({
       id: 'details-for', label: 'Show details for', value: chosen.id, options: quotes.map(({ id, name }) => [id, name]),
@@ -224,7 +224,7 @@ function answerReport(app) {
   const { quotes, words } = answer;
   const quote = quotes.find(({ id }) => id === app.state.view.quoteId) ?? words.featured;
   const several = quotes.length > 1;
-  const forName = () => several && el('p', { class: 'muted' }, quoteTexts(quote.name).figures);
+  const forName = () => several && el('p', { class: 'muted' }, unbroken(quoteTexts(quote.name).figures));
   return [
     several && comparison(app, answer, symbol, quote), yearlyBill(app, answer, symbol, quote, forName), ways(answer, symbol, quote, forName),
     months(app, answer, symbol, quote, forName), typicalDay(app, app.derived.answer, quote, forName), quality(app, answer)

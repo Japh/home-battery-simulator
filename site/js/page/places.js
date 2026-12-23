@@ -35,10 +35,13 @@ export function allZones(current) {
   return [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', current])].sort();
 }
 
-export function hasDaylightSaving(zone, year) {
+// How far daylight saving moves the clocks, in minutes. 0 without it.
+export function daylightSaving(zone, year) {
   const { offsetAt } = timeZone(zone);
-  return offsetAt(toLabel(year, 1, 1)) !== offsetAt(toLabel(year, 7, 1));
+  return Math.abs(offsetAt(toLabel(year, 1, 1)) - offsetAt(toLabel(year, 7, 1)));
 }
+
+export const hasDaylightSaving = (zone, year) => daylightSaving(zone, year) !== 0;
 
 // "UTC+9:30"
 export function offsetText(minutes) {

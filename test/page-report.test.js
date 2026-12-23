@@ -180,6 +180,15 @@ test('every part of a ruler bar that is in the key can be seen', () => {
     assert.ok(open.isOpen && open.still[0] < open.still[1]);
     assert.equal(open.still[1], width - 12);
   }
+  // With no room for the lines there is only the arrowhead, clear of the post.
+  for (let width = 60; width <= 700; width += 5) {
+    for (const warranty of [10, 25, 30]) {
+      const { end, still } = bar(warranty, null, Math.max(warranty, 25) + 2, width);
+      assert.ok(end + 1.5 < width - 9, `post at ${width}`);
+      if (still) assert.ok(still[0] < still[1] && still[0] > end + 1.5, `lines at ${width}`);
+    }
+  }
+  assert.equal(bar(30, null, 32, 160).still, null);
   assert.deepEqual(bar(10, 5, 20, 400), { end: 200, paid: 100, ahead: [103, 200], still: null, isOpen: false });
   assert.deepEqual(bar(10, 15, 20, 400), { end: 200, paid: 200, ahead: null, still: [202, 299], isOpen: false });
   assert.deepEqual(bar(10, 10, 20, 400), { end: 200, paid: 200, ahead: null, still: null, isOpen: false });

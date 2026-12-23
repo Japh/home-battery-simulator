@@ -84,7 +84,7 @@ export function fill(parent, ...children) {
 
 // Keeps "10-year" and "Quote 1" on one line, but not a long number in a name someone typed.
 export function unbroken(text) {
-  return text.split(/(\d{1,2}(?:\.\d{1,2})?-year|Quote \d{1,3}\b)/).map((part, i) => (i % 2 ? el('span', { class: 'nowrap' }, part) : part));
+  return text.split(/(\d{1,2}(?:\.\d{1,2})?-year|\bquote \d{1,3}\b)/i).map((part, i) => (i % 2 ? el('span', { class: 'nowrap' }, part) : part));
 }
 
 // Moves the focus to a field, or into a group of them, opening whatever hides it.

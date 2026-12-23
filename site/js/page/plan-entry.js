@@ -15,12 +15,17 @@ const DAY_SETS = { every: EVERY_DAY, weekdays: [1, 2, 3, 4, 5], weekend: [0, 6] 
 export const newTime = (id) => ({ id, days: 'every', chosen: [], from: '', to: '' });
 const newGroup = (id, name) => ({ id, name, rate: '', times: [newTime(id + 1)], months: 'all', chosenMonths: [] });
 
-// `next` is the next unused id.
+// `clock` is 'local', 'standard' or null while nobody has said. `next` is the next unused id. The last three are
+// for plan-times.js: `timesFrom` says who gave the times, null, 'file' or 'person', `filled` is what was used from
+// a file, and `undo` is what the person's own times were while that can be undone.
 export function newPlan() {
-  return { type: null, rate: '', groups: [newGroup(1, 'Peak')], other: '', clock: 'local', feedIn: '', supply: '', currency: 'dollar', next: 3 };
+  return {
+    type: null, rate: '', groups: [newGroup(1, 'Peak')], other: '', clock: null, feedIn: '', supply: '', currency: 'dollar', next: 3,
+    timesFrom: null, filled: null, undo: null
+  };
 }
 
-const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function addGroup(plan) {
   const isFree = (name) => !plan.groups.some((group) => sameName(group.name, name));
@@ -46,6 +51,13 @@ export function readTimeField(text) {
   return hours === undefined ? null : Number(hours) * 60 + Number(minutes);
 }
 
+// The fields for a time in a plan, as { days, from, to }.
+export function timeFrom(id, { days, from, to }) {
+  const set = Object.keys(DAY_SETS).find((name) => DAY_SETS[name].join() === days.join());
+  const text = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return { ...newTime(id), days: set ?? 'choose', chosen: set ? [] : [...days], from: text(from), to: text(to) };
+}
+
 const endOf = (time) => readTimeField(time.to) || (readTimeField(time.to) === 0 ? DAY : null);
 
 export function describeDays(days) {
@@ -67,9 +79,10 @@ export function describeMonths(months, name = (month) => MONTHS[month - 1]) {
   }));
 }
 
-// Everything typed, checked. `sendsPower` is false for a home without solar, which has no feed-in rate.
+// Everything typed, checked. `sendsPower` is false for a home without solar, which has no feed-in rate, and
+// `clocksMove` is true where there is daylight saving. Elsewhere there is only one clock.
 // { problems, notes, plan }: plan is what calculate() takes, or null if there are problems.
-export function checkPlanEntry(entry, { sendsPower = true } = {}) {
+export function checkPlanEntry(entry, { sendsPower = true, clocksMove = false } = {}) {
   const currency = currencyOf(entry.currency);
   const problems = [];
   const notes = new Map();
@@ -120,11 +133,12 @@ export function checkPlanEntry(entry, { sendsPower = true } = {}) {
     });
     for (const { id, text, link } of findOverlaps(periods, owners)) add(id, text, link);
     baseRate = amount('plan-other', entry.other, 'rate', 'rate for all other times');
+    if (clocksMove && entry.clock === null) add('plan-clock', 'Say whether these times move with daylight saving.', 'Say whether the times move with daylight saving');
   }
   const exportRate = sendsPower ? amount('plan-feed-in', entry.feedIn, 'feedIn', 'feed-in rate') : 0;
   const supplyPerDay = amount('plan-supply', entry.supply, 'supply', 'daily supply charge');
   const plan = problems.length > 0 ? null
-    : { clock: entry.type === 'flat' ? 'local' : entry.clock, baseRate, periods, exportRate, supplyPerDay };
+    : { clock: entry.type === 'times' && clocksMove ? entry.clock : 'local', baseRate, periods, exportRate, supplyPerDay };
   return { problems, notes, plan };
 }
 
@@ -256,7 +270,7 @@ function partsOfDay(rates, other, day, month) {
 }
 
 // Label and value rows for the collapsed step.
-export function summarisePlan(entry, { sendsPower }) {
+export function summarisePlan(entry, { sendsPower, clocksMove = false }) {
   const rate = (text, kind) => rateText(text, kind, entry.currency) ?? '';
   const rows = [];
   if (entry.type === 'flat') {
@@ -271,6 +285,7 @@ export function summarisePlan(entry, { sendsPower }) {
       rows.push([group.times.length > 1 ? name + season : `${name}, ${when}${season}`, rate(group.rate, 'rate')]);
     });
     rows.push(['All other times', rate(entry.other, 'rate')]);
+    if (clocksMove) rows.push(['Daylight saving', entry.clock === 'local' ? 'Times move with it' : 'Standard time all year']);
   }
   if (sendsPower) rows.push(['Feed-in rate', rate(entry.feedIn, 'feedIn')]);
   rows.push(['Supply charge', `${rate(entry.supply, 'supply')} a day`]);

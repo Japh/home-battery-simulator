@@ -225,8 +225,11 @@ export function describePoorMonths(shares) {
 // beside the post at the end of the warranty. A row that is open has no end, and leaves room for an arrowhead.
 export function rulerBar({ warranty, until }, years, width) {
   const x = (year) => (year / years) * width;
+  if (until === null) {
+    const last = Math.min(x(warranty), width - 13); // the post stays clear of the arrowhead, which is 9 wide
+    return { end: last, paid: last, ahead: null, still: last + 2 < width - 12 ? [last + 2, width - 12] : null, isOpen: true };
+  }
   const end = x(warranty);
-  if (until === null) return { end, paid: end, ahead: null, still: [end + 2, width - 12], isOpen: true };
   const paid = until < warranty ? Math.max(Math.min(x(until), end - 6.5), 0) : end;
   return {
     end, paid, ahead: until < warranty ? [paid + 3, end] : null, still: until > warranty ? [end + 2, Math.max(x(until) - 1, end + 6)] : null, isOpen: false

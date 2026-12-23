@@ -1,6 +1,6 @@
 // Step 3: the battery quotes. `app` is described in main.js.
 
-import { el } from './dom.js';
+import { el, unbroken } from './dom.js';
 import { currencyOf } from './format.js';
 import { button, disclosure, facts, textField } from './forms.js';
 import { addQuote, ASSUMED, assumptions, isNamed, MOST_QUOTES, NAME_LENGTH, nameInText, quoteName, quoteTexts, removeQuote, summariseQuotes, undoRemove } from './quote-entry.js';
@@ -49,7 +49,7 @@ export function quotesForm(app) {
   return el('div', { class: 'stack' },
     el('p', { class: 'small muted' }, 'If a quote has several batteries, enter the whole system: the total usable capacity, and the continuous power of all of it together. Power does not always rise with each battery, because some share one inverter.'),
     quotes.list.map((quote, index) => quoteFields(app, quote, index)),
-    removed && el('p', null, texts.removed, ' ', button('Undo', () => {
+    removed && el('p', null, unbroken(texts.removed), ' ', button('Undo', () => {
       app.edit(() => undoRemove(quotes));
       app.focus(`quote-${removed.quote.id}-price`);
     }, { kind: 'link', id: 'quotes-undo', 'aria-label': texts.undo })),

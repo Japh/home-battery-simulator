@@ -4,8 +4,9 @@
 // entries on the page, so an answer to earlier entries can never look current.
 
 import { checkMeterEntry, newChoices } from './meter-entry.js';
-import { startPlace } from './places.js';
+import { hasDaylightSaving, startPlace } from './places.js';
 import { checkPlanEntry, newPlan } from './plan-entry.js';
+import { compareWithFile, timesInFile } from './plan-times.js';
 import { checkQuoteEntry, newQuoteOf, newQuotes } from './quote-entry.js';
 
 export function newState(browserZone) {
@@ -40,7 +41,7 @@ export function exampleState(data) {
   state.example = true;
   state.asked = true;
   state.file = { ...EXAMPLE_FILE, data };
-  Object.assign(state.plan, { type: 'times', other: '27', feedIn: '5', supply: '110' });
+  Object.assign(state.plan, { type: 'times', other: '27', clock: 'local', feedIn: '5', supply: '110' });
   const [peak] = state.plan.groups;
   peak.rate = '44';
   Object.assign(peak.times[0], { from: '15:00', to: '21:00' });
@@ -60,6 +61,7 @@ export function startReading(state, name, browserZone) {
 // Puts the current file away, to be able to go back to it.
 export function setAside(state) {
   const { place, zone } = state.meter;
+  state.plan.undo = null; // it was about this file
   Object.assign(state, { previous: { file: state.file, meter: state.meter }, file: null, meter: { ...newChoices(), place, zone } });
 }
 
@@ -91,10 +93,13 @@ function kindOf(state, { problems, cannot, answer, key }) {
 }
 
 // Everything that follows from the entries. `inputs` is what an answer needs, or null if there cannot be one.
-export function derive(state) {
+export function derive(state, year = new Date().getFullYear()) {
   const meter = checkMeterEntry(state.file, state.meter);
   if (state.refused) meter.problems = [{ id: 'choose-file', text: 'Choose a different file.', link: 'Choose a different file' }];
-  const plan = checkPlanEntry(state.plan, { sendsPower: meter.sendsPower });
+  const clocksMove = hasDaylightSaving(state.meter.zone, year);
+  const plan = checkPlanEntry(state.plan, { sendsPower: meter.sendsPower, clocksMove });
+  const suggested = timesInFile(state, year);
+  const times = { clocksMove, suggested, difference: compareWithFile(plan.plan, suggested, year) };
   const quotes = checkQuoteEntry(state.quotes, state.plan.currency);
   const problems = [...meter.problems, ...plan.problems, ...quotes.problems];
   const cannot = meter.exam?.cannot ?? null;
@@ -106,7 +111,7 @@ export function derive(state) {
     key = JSON.stringify([state.file.id, meter.exam.key, inputs.plan, inputs.quotes, inputs.efficiency, inputs.wear]);
   }
   const answer = key !== null && state.answer?.key === key ? state.answer : null;
-  const derived = { meter, plan, quotes, problems, cannot, inputs, key, answer };
+  const derived = { meter, plan, times, quotes, problems, cannot, inputs, key, answer };
   return { ...derived, kind: kindOf(state, derived) };
 }
 

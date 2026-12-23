@@ -15,6 +15,7 @@ import { button } from './forms.js';
 import { createLane, STALE } from './lane.js';
 import { describeReadings } from './meter-entry.js';
 import { derive, exampleState, keepPrevious, newState, setAside, shownProblem, startReading, takeFile } from './page-state.js';
+import { fillInTimes, REPLACED, undoFileTimes, useFileTimes, warningNews } from './plan-times.js';
 import { noticeFinished, startJudging } from './quote-entry.js';
 import { reportContents } from './report.js';
 import { meterForm, meterSummary } from './step-meter.js';
@@ -115,28 +116,41 @@ function render() {
 
 // ---- Announcements for screen readers
 
-let announceTimer = null;
+let sayTimer = null;
+let changeTimer = null; // until what an edit changed is announced
 let isWaiting = false; // to announce an answer that is not there yet
+let saidWarning = null; // the difference from the file's times that was announced last
 
-function announce(text) {
-  clearTimeout(announceTimer);
-  isWaiting = false;
+function say(text) {
+  clearTimeout(sayTimer);
   byId('status').textContent = '';
-  announceTimer = setTimeout(() => { byId('status').textContent = text; }, 50);
+  sayTimer = setTimeout(() => { byId('status').textContent = text; }, 50);
 }
 
-function announceBand() {
-  const { kind } = app.derived;
-  isWaiting = kind === 'working';
+// Says this instead of what the last edit changed. After app.edit(), say() leaves that to follow.
+function announce(text) {
+  clearTimeout(changeTimer);
+  isWaiting = false;
+  say(text);
+}
+
+// What the band says, once an answer was asked for, and any new warning about the plan's times.
+function announceChange() {
+  const { state: { asked }, derived: { kind, times: { difference } } } = app;
+  isWaiting = asked && kind === 'working';
   if (isWaiting) return;
-  announce(kind === 'answer' ? `Answer updated. ${byId('headline').textContent}` : byId('headline').textContent);
+  const headline = byId('headline').textContent;
+  const news = warningNews(difference, saidWarning);
+  saidWarning = difference;
+  const texts = [kind === 'answer' && 'Answer updated.', (asked || kind === 'cannot') && headline, news].filter(Boolean);
+  if (texts.length > 0) announce(texts.join(' '));
 }
 
 function announceSoon() {
-  if (!app.state.asked && app.derived.kind !== 'cannot') return;
-  clearTimeout(announceTimer);
+  clearTimeout(sayTimer);
+  clearTimeout(changeTimer);
   byId('status').textContent = ''; // it may be about an earlier answer
-  announceTimer = setTimeout(announceBand, ANNOUNCE_DELAY);
+  changeTimer = setTimeout(announceChange, ANNOUNCE_DELAY);
 }
 
 // ---- Working out the answer
@@ -158,7 +172,7 @@ async function work() {
   if (outcome.error) app.state.failed = { key, error: outcome.error };
   else app.state.answer = { key, inputs, result: outcome.result };
   render();
-  if (isWaiting) announceBand();
+  if (isWaiting) announceChange();
 }
 
 let worded = null; // { answer, currency, words }
@@ -191,10 +205,13 @@ app.focus = focusOn;
 
 // Every change of an entry goes through here. `touched` is the id of a field that needs no leaving to be judged.
 app.edit = (change, touched = null) => {
-  const { quotes } = app.state;
+  const { quotes, plan } = app.state;
   const { removed } = quotes;
+  const { undo } = plan;
   change();
-  if (quotes.removed === removed) quotes.removed = null; // it can only be undone until the next change
+  // Both can only be undone until the next change.
+  if (quotes.removed === removed) quotes.removed = null;
+  if (plan.undo === undo) plan.undo = null;
   app.state.typed = true;
   app.state.view.hour = null;
   if (touched) app.state.touched.add(touched);
@@ -212,7 +229,7 @@ app.touch = (id) => {
 app.remove = (focusId, name, change) => {
   app.edit(change);
   focusOn(focusId);
-  announce(`${name} removed.`);
+  say(`${name} removed.`);
 };
 
 app.look = (changes) => {
@@ -226,7 +243,22 @@ app.setPlace = (place, zone) => {
   if (isMoved) meter.clock = null;
   Object.assign(meter, { place, zone });
   if (app.state.converter) app.convertEdit(() => { if (isMoved) placeChanged(app.state); });
-  else app.edit(() => {});
+  else app.edit(() => fillInTimes(app.state));
+};
+
+// The two buttons about the times in the file. `where` is 'plan' or 'band', for the step or the band.
+app.useTimes = (where) => {
+  app.edit(() => useFileTimes(app.state));
+  if (where === 'band') return focusOn('headline');
+  focusOn('plan-times-undo');
+  say(REPLACED);
+};
+
+app.undoTimes = (where) => {
+  app.edit(() => undoFileTimes(app.state.plan));
+  if (where === 'band') return focusOn('headline');
+  if (!focusOn('plan-use-times')) focusOn('plan-check-title');
+  say('Your times are back.');
 };
 
 app.openStep = (key) => {
@@ -289,6 +321,7 @@ function refuse(words) {
 function useFile(file) {
   const { state } = app;
   takeFile(state, file);
+  const isFilled = fillInTimes(state);
   render();
   const { kind, meter } = app.derived;
   const questions = meter.problems.length;
@@ -302,7 +335,8 @@ function useFile(file) {
   state.open.meter = questions > 0 || !state.asked;
   render();
   focusOn(questions > 0 ? meter.problems[0].id : 'meter-title');
-  announce(questions > 0 ? `${read} ${plural(questions, 'question')} to answer.` : `${read} ${describeReadings(meter.exam)}.`);
+  const found = questions > 0 ? `${plural(questions, 'question')} to answer.` : `${describeReadings(meter.exam)}.`;
+  announce(`${read} ${found}${isFilled && state.plan.type !== 'flat' ? ' Times for your plan are filled in.' : ''}`);
   answerSoon(0);
 }
 
@@ -332,6 +366,7 @@ app.useWholeFile = () => {
 
 app.keepPrevious = () => {
   keepPrevious(app.state);
+  fillInTimes(app.state);
   render();
   answerSoon(0);
   focusOn('headline');

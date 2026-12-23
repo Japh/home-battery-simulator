@@ -8,6 +8,7 @@ import { periodLabels } from './meter-entry.js';
 import { finishText, quoteName } from './quote-entry.js';
 import { cannotRemedy } from './report-data.js';
 import { describeRuler, NOT_ADVICE } from './verdict-words.js';
+import { timesNote } from './times-note.js';
 import { calculationErrorText, cannotSayText } from './words.js';
 
 const START = {
@@ -23,14 +24,14 @@ function stepList(app) {
   return el('ol', { class: 'steps' }, Object.entries(START).map(([step, [name, start]]) => {
     const [first] = problemsOf(app, step);
     const isNamed = kind !== 'start' && first && (asked || (step === 'meter' && (file || refused)));
-    const status = !first ? 'Done' : isNamed ? el('a', { href: `#${first.id}`, click: (event) => { event.preventDefault(); app.goTo(step, first.id); } }, first.link) : start;
+    const status = !first ? 'Done' : isNamed ? el('a', { href: `#${first.id}`, click: (event) => { event.preventDefault(); app.goTo(step, first.id); } }, unbroken(first.link)) : start;
     return el('li', { class: !first ? 'done' : isNamed ? 'fix' : null }, el('strong', null, name), el('span', null, status));
   }));
 }
 
 // Always one element, so that focus stays on it while the words change.
 const headline = (text) => el('h2', { id: 'headline', tabindex: '-1' }, unbroken(text));
-const lead = (...parts) => el('p', { class: 'lead' }, ...parts);
+const lead = (text) => el('p', { class: 'lead' }, unbroken(text));
 
 function ruler(app, quotes) {
   const found = describeRuler(quotes);
@@ -48,11 +49,11 @@ function ruler(app, quotes) {
 function answer(app) {
   const { words, quotes } = app.answer();
   return [
-    headline(words.headline), lead(words.lead),
+    headline(words.headline), lead(words.lead), timesNote(app, 'band'),
     words.care.length > 0 && el('p', { class: 'care' }, el('strong', null, 'Treat this with care.'), ` ${words.care.join(' ')}`),
     ruler(app, quotes),
     el('div', { class: 'figures' },
-      el('div', { class: 'break-even' }, el('p', null, words.breakEven.label), words.breakEven.price && el('p', { class: 'price' }, words.breakEven.price), el('p', null, words.breakEven.text)),
+      el('div', { class: 'break-even' }, el('p', null, unbroken(words.breakEven.label)), words.breakEven.price && el('p', { class: 'price' }, words.breakEven.price), el('p', null, words.breakEven.text)),
       el('dl', null, words.figures.map(([name, value]) => el('div', null, el('dt', null, unbroken(name)), el('dd', null, value))))),
     el('p', { class: 'fine' }, NOT_ADVICE)
   ];

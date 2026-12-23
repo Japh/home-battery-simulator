@@ -4,8 +4,9 @@ import { drawRateStrip } from './charts.js';
 import { el } from './dom.js';
 import { currencyOf, MONTHS, shortMonth, WEEKDAYS } from './format.js';
 import { bullets, button, checkboxField, disclosure, facts, radioField, selectField, table, textField } from './forms.js';
-import { hasDaylightSaving } from './places.js';
 import { addGroup, describeRates, groupName, MOST_RATES, NAME_LENGTH, newTime, summarisePlan } from './plan-entry.js';
+import { labelsText, markTyped, MATCH, sourceText } from './plan-times.js';
+import { timesNote } from './times-note.js';
 
 const DAY_OPTIONS = [['every', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekend', 'Saturday and Sunday'], ['choose', 'Choose days']];
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
@@ -20,22 +21,29 @@ function centsField(app, { id, label, hint, value, per = 'kWh', set }) {
 // Puts a value in or takes it out of a list.
 const toggle = (list, value, on) => (on ? [...new Set([...list, value])] : list.filter((one) => one !== value));
 
+// Every change of days, hours, months or the clock goes through here, as the page may not replace what someone gave.
+const editTimes = (app, change, touched) => app.edit(() => {
+  change();
+  markTyped(app.state.plan);
+}, touched);
+
 function timeFields(app, group, name, time) {
   const id = `time-${time.id}`;
-  const set = (field) => (text) => app.edit(() => { time[field] = text; });
+  const set = (field) => (text) => editTimes(app, () => { time[field] = text; });
   const part = (field, label) => textField({
     id: `${id}-${field}`, label, type: 'time', value: time[field], error: app.problem(`${id}-${field}`), input: set(field), change: () => app.touch(`${id}-${field}`)
   });
   return el('div', { class: 'stack time', id },
-    selectField({ id: `${id}-days`, label: 'Days', value: time.days, options: DAY_OPTIONS, change: (value) => app.edit(() => { time.days = value; }) }),
+    selectField({ id: `${id}-days`, label: 'Days', value: time.days, options: DAY_OPTIONS, change: (value) => editTimes(app, () => { time.days = value; }) }),
     time.days === 'choose' && checkboxField({
       id: `${id}-days-list`, legend: 'Which days?', small: true, error: app.problem(`${id}-days-list`),
       options: WEEK.map((day) => ({ value: day, name: WEEKDAYS[day], checked: time.chosen.includes(day) })),
-      change: (day, on) => app.edit(() => { time.chosen = toggle(time.chosen, day, on); }, `${id}-days-list`)
+      change: (day, on) => editTimes(app, () => { time.chosen = toggle(time.chosen, day, on); }, `${id}-days-list`)
     }),
     el('div', { class: 'pair' }, part('from', 'From'), part('to', 'To')),
     group.times.length > 1 && button('Remove this time', () => app.remove(`rate-${group.id}-add`, 'Time', () => {
       group.times = group.times.filter((one) => one !== time);
+      markTyped(app.state.plan);
     }), { kind: 'link', 'aria-label': `Remove this time from ${name}` }));
 }
 
@@ -53,21 +61,22 @@ function groupFields(app, group, index) {
     group.times.map((time) => timeFields(app, group, name, time)),
     button(`Add another time for ${name}`, () => {
       const time = newTime(plan.next);
-      app.edit(() => { group.times.push(time); plan.next++; });
+      editTimes(app, () => { group.times.push(time); plan.next++; });
       app.focus(`time-${time.id}-days`);
     }, { kind: 'link', id: `${id}-add` }),
     selectField({
       id: `${id}-months`, label: 'Months', value: group.months, options: [['all', 'All year'], ['some', 'Some months']],
-      change: (value) => app.edit(() => { group.months = value; })
+      change: (value) => editTimes(app, () => { group.months = value; })
     }),
     group.months === 'some' && checkboxField({
       id: `${id}-months-list`, legend: 'Which months?', small: true, error: app.problem(`${id}-months-list`),
       hint: 'Add a rate for each season, with the months it applies. Times not covered use the rate for all other times.',
       options: MONTHS.map((_, m) => ({ value: m + 1, name: shortMonth(m + 1), checked: group.chosenMonths.includes(m + 1) })),
-      change: (month, on) => app.edit(() => { group.chosenMonths = toggle(group.chosenMonths, month, on); }, `${id}-months-list`)
+      change: (month, on) => editTimes(app, () => { group.chosenMonths = toggle(group.chosenMonths, month, on); }, `${id}-months-list`)
     }),
     plan.groups.length > 1 && button(`Remove ${name}`, () => app.remove('plan-add-rate', name, () => {
       plan.groups = plan.groups.filter((one) => one !== group);
+      markTyped(plan);
     }), { kind: 'link' }));
 }
 
@@ -76,7 +85,8 @@ function ratesCheck(app) {
   const month = view.stripMonth ?? new Date().getMonth() + 1;
   const found = describeRates(plan, month);
   if (!found) return null;
-  return el('div', { class: 'stack rule' }, el('h3', null, 'Check your rates'),
+  return el('div', { class: 'stack rule' }, el('h3', { id: 'plan-check-title', tabindex: '-1' }, 'Check your rates'),
+    timesNote(app, 'plan') ?? (app.derived.times.difference === 'same' && plan.timesFrom === 'person' && el('p', { class: 'small' }, MATCH)),
     el('p', null, 'This is what you have entered. It should match your plan.'),
     found.seasonal && selectField({
       id: 'plan-strip-month', label: 'Month', value: month, options: MONTHS.map((name, m) => [m + 1, name]),
@@ -105,28 +115,34 @@ const billHelp = () => disclosure('plan-bill', 'Find these on your bill',
   ])));
 
 export function planForm(app) {
-  const { plan, meter } = app.state;
+  const { state: { plan }, derived: { times } } = app;
   const several = plan.type === 'times';
+  const source = several && sourceText(app.state, times);
   return el('div', { class: 'stack' },
     el('p', { class: 'small muted' }, 'Copy these from a recent bill. Use the rates that include GST.'),
     radioField({
-      id: 'plan-type', legend: 'How does your plan charge for power?', value: plan.type, error: app.problem('plan-type'),
+      id: 'plan-type', legend: 'How does your plan charge for power?', hint: times.suggested && labelsText(times.suggested), value: plan.type, error: app.problem('plan-type'),
       options: [['flat', 'One rate all day'], ['times', 'Different rates at different times']],
       change: (value) => app.edit(() => { plan.type = value; })
     }),
     plan.type === 'flat' && centsField(app, { id: 'plan-rate', label: 'Rate', value: plan.rate, set: (text) => { plan.rate = text; } }),
+    source && el('p', { class: 'small', id: 'plan-times-source' }, source),
     several && plan.groups.map((group, index) => groupFields(app, group, index)),
     several && (plan.groups.length < MOST_RATES ? button('Add another rate', () => {
       let group;
-      app.edit(() => { group = addGroup(plan); });
+      editTimes(app, () => { group = addGroup(plan); });
       app.focus(`rate-${group.id}-price`);
     }, { kind: 'full', id: 'plan-add-rate' }) : el('p', { class: 'small', id: 'plan-add-rate', tabindex: '-1' }, `You can enter up to ${MOST_RATES} rates.`)),
     several && el('div', { class: 'stack rule' },
       centsField(app, { id: 'plan-other', label: 'All other times', hint: 'Often called off-peak.', value: plan.other, set: (text) => { plan.other = text; } }),
-      hasDaylightSaving(meter.zone, new Date().getFullYear()) && radioField({
-        id: 'plan-clock', legend: 'Do these times move with daylight saving?', value: plan.clock,
-        options: [['local', 'Yes, they follow the clock on the wall', 'Choose this if you are not sure.'], ['standard', 'No, they stay on standard time all year']],
-        change: (value) => app.edit(() => { plan.clock = value; })
+      times.clocksMove && radioField({
+        id: 'plan-clock', legend: 'Do these times move with daylight saving?', value: plan.clock, error: app.problem('plan-clock'),
+        hint: 'Look at your plan’s fact sheet or your bill. “Standard time”, “AEST”, or hours that are one hour later during daylight saving mean No. If you cannot tell, ask your retailer, or try both and compare the answers.',
+        options: [
+          ['local', 'Yes, they follow the clock on the wall', 'The hours are the same in summer and winter.'],
+          ['standard', 'No, they stay on standard time all year', 'Enter the hours as they are in winter.']
+        ],
+        change: (value) => editTimes(app, () => { plan.clock = value; })
       })),
     several && ratesCheck(app),
     plan.type !== null && app.derived.meter.sendsPower && centsField(app, {
@@ -141,4 +157,4 @@ export function planForm(app) {
     })));
 }
 
-export const planSummary = (app) => facts(summarisePlan(app.state.plan, app.derived.meter));
+export const planSummary = ({ state: { plan }, derived: { meter: { sendsPower }, times: { clocksMove } } }) => facts(summarisePlan(plan, { sendsPower, clocksMove }));
