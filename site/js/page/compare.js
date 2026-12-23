@@ -70,15 +70,15 @@ function goingBigger(quotes, symbol) {
   const bigger = describeBigger(quotes, symbol);
   if (!bigger) return null;
   const { steps, leftOut } = bigger;
-  const most = Math.max(1, ...steps.flatMap(({ costs, saves }) => [Math.abs(costs), Math.abs(saves)]));
+  const most = Math.max(1, ...steps.flatMap(({ costs, adds }) => [Math.abs(costs), Math.abs(adds)]));
   const row = (name, amount, kind) => el('div', null, el('dt', null, name),
     el('dd', null, svg('svg', { class: 'amount-bar', viewBox: '0 0 100 24', preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' },
       amount !== 0 && svg('rect', { width: px(Math.max((Math.abs(amount) / most) * 100, 1)), height: 24, class: amount < 0 ? `${kind} less` : kind })),
     el('strong', null, changeText(amount, symbol))));
   return section('bigger', 'What going bigger adds', {},
-    el('p', null, 'From the smallest usable capacity to the largest. Yearly savings are for the first year.'),
-    el('div', { class: 'cards' }, steps.map(({ title, text, costs, saves, savesLabel, notes }) => el('div', { class: 'card bigger' },
-      el('h3', null, title), el('dl', null, row('Costs', costs, 'costs'), row(savesLabel, saves, 'saves')),
+    el('p', null, 'From the smallest usable capacity to the largest. Yearly amounts are for the first year.'),
+    el('div', { class: 'cards' }, steps.map(({ title, text, costs, adds, addsLabel, isBills, notes }) => el('div', { class: 'card bigger' },
+      el('h3', null, title), el('dl', null, row('Costs', costs, 'costs'), row(addsLabel, adds, isBills ? 'costs' : 'saves')),
       el('p', null, unbroken(text)), el('p', null, unbroken(notes.join(' ')))))),
     leftOut.map((text) => el('p', { class: 'small muted' }, unbroken(text))));
 }
@@ -124,6 +124,6 @@ export function chosenQuote({ app, answer, quote, inputs, currency: { symbol } }
     choice('Show the details of', result.quotes.map(({ id, name }) => [id, name]), quote.id, (quoteId) => app.look({ quoteId, price: null })),
     el('div', { class: 'halves chosen-price' },
       el('div', { class: 'stack' }, el('div', { class: 'stack', id: 'said' }, el('h3', null, words.headline), el('p', null, unbroken(words.lead))), otherPrices(app, quoted, now, symbol),
-        el('p', { class: 'small muted screen-only' }, 'Trying a price changes only the details of this quote. The comparison above stays at the quoted prices.')),
+        quoted.strategies[quoted.best].breakEvenPrice !== null && el('p', { class: 'small muted screen-only' }, 'Trying a price changes only the details of this quote. The comparison above stays at the quoted prices.')),
       savingsCard(now, inputs.wear, symbol)));
 }

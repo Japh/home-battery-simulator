@@ -252,11 +252,13 @@ export function checkMeterEntry(file, meter) {
   return found;
 }
 
-// The start and end of the period as labels to show. A file's own clock is used if its days begin then.
+// The start and end of the period as labels to show, each on the file's own clock if one of its days begins then, or else on
+// the home's if one of those does. Only the start is on the home's day after choosing when solar was installed.
 export function periodLabels({ coverage: { start, end }, offsetMinutes, zone }) {
-  if ((start + offsetMinutes) % DAY === 0) return [start + offsetMinutes, end + offsetMinutes];
   const { toLocal } = timeZone(zone);
-  return [toLocal(start), toLocal(end)];
+  const clocks = [(at) => at + offsetMinutes, toLocal];
+  const usual = clocks.find((clock) => clock(start) % DAY === 0) ?? toLocal;
+  return [start, end].map((at) => (clocks.find((clock) => clock(at) % DAY === 0) ?? usual)(at));
 }
 
 export const lengthsOf = ({ minutes }) => [...new Set(minutes)].sort((a, b) => a - b);
@@ -272,14 +274,16 @@ export function missingText({ quality: { missingMinutes, periodMinutes } }) {
   return missingMinutes === 0 ? 'None' : percent(missingMinutes / periodMinutes);
 }
 
-// The parts of a stretch of time in each local month, as { month, minutes }.
-function splitByMonth(start, end, zone) {
+// The parts of a stretch of time in each local month, as { month, minutes }. An hour before the `first` label or after the `last`,
+// where the days of the file are on another clock, belongs to the month next to it.
+function splitByMonth(start, end, zone, [first, last]) {
   const parts = [];
   for (let at = start; at < end;) {
-    const { year, month } = labelParts(zone.toLocal(at));
+    const label = zone.toLocal(at);
+    const { year, month } = labelParts(label);
     const next = toLabel(year, month + 1, 1);
     const until = Math.min(end, Math.max(at + 1, zone.fromLocal(next)[0] ?? next - zone.offsetAt(at)));
-    parts.push({ month, minutes: until - at });
+    parts.push({ month: labelParts(Math.min(Math.max(label, first), last - 1)).month, minutes: until - at });
     at = until;
   }
   return parts;
@@ -289,12 +293,14 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 // For each calendar month, the share of its readings that are there. A month with too little data to use
 // is measured against the whole month, so that one good day does not look like a complete month.
-export function monthShares({ coverage, quality, zone: zoneName }) {
-  const zone = timeZone(zoneName);
+export function monthShares(exam) {
+  const { coverage, quality } = exam;
+  const zone = timeZone(exam.zone);
+  const period = periodLabels(exam);
   const expected = new Array(12).fill(0);
   const missing = new Array(12).fill(0);
-  for (const { month, minutes } of splitByMonth(coverage.start, coverage.end, zone)) expected[month - 1] += minutes;
-  for (const gap of coverage.gaps) for (const { month, minutes } of splitByMonth(gap.start, gap.end, zone)) missing[month - 1] += minutes;
+  for (const { month, minutes } of splitByMonth(coverage.start, coverage.end, zone, period)) expected[month - 1] += minutes;
+  for (const gap of coverage.gaps) for (const { month, minutes } of splitByMonth(gap.start, gap.end, zone, period)) missing[month - 1] += minutes;
   return expected.map((minutes, m) => {
     const whole = quality.thinMonths.includes(m + 1) ? Math.max(minutes, MONTH_DAYS[m] * DAY) : minutes;
     return (minutes - missing[m]) / whole;

@@ -77,6 +77,8 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .quote-line .letter-box { fill: var(--surface); stroke: var(--own); stroke-width: 2; }
 .chart text.letter { fill: var(--ink); font-weight: 700; }
 .line-key { display: grid; gap: 8px; padding: 0; list-style: none; }
+#even-table thead th { overflow-wrap: anywhere; } /* the names of the quotes */
+#even-table td { white-space: normal; }
 .line-key[hidden] { display: none; }
 .line-key li { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: start; margin: 0; }
 .line-key li > span:last-child { flex: 1 1 8rem; min-width: 0; }
@@ -109,7 +111,7 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .filters .field { min-width: 150px; }
 .pending { min-height: 60vh; }
 .choice { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 28px; background: var(--track); }
-.choice button { min-height: 48px; padding: 6px 22px; border: 0; border-radius: 24px; background: transparent; color: var(--ink); font: 600 1.0625rem/1.3 var(--body); cursor: pointer; }
+.choice button { min-height: 48px; max-width: 100%; overflow-wrap: anywhere; padding: 6px 22px; border: 0; border-radius: 24px; background: transparent; color: var(--ink); font: 600 1.0625rem/1.3 var(--body); cursor: pointer; }
 .choice button:hover { text-decoration: underline; text-underline-offset: .15em; }
 .choice button[aria-pressed="true"] { background: var(--action); color: var(--on-action); }
 .choice button:focus-visible { border-radius: 24px; }

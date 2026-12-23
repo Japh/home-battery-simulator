@@ -106,7 +106,7 @@ export function gatherDays(days, side, { from, count, columns }) {
   for (let i = 0; i < count; i++) {
     const day = from + i;
     const column = Math.floor((i * columns) / count);
-    if (days.missing[day] + days.outside[day] >= DAY - 60) continue; // clocks can make a day an hour shorter
+    if (days.known[day] <= 60) continue;
     known[column]++;
     found.bought[column] += days[side].import[day];
     found.sent[column] += days[side].export[day];
@@ -217,9 +217,9 @@ function weekTable({ days }, start, length, symbol) {
   return table({
     label: 'Each day of this week', head: ['Day', 'Bought without battery', 'Bought with battery', 'Sent without battery', 'Sent with battery', 'Saved'],
     rows: Array.from({ length }, (_, i) => {
-      const { without, with: withIt, saved, missing } = daysTogether(days, start + i, 1);
+      const { without, with: withIt, saved, known: minutes, missing } = daysTogether(days, start + i, 1);
       const label = (days.first + start + i) * DAY;
-      const known = missing < DAY - 60;
+      const known = minutes > 60;
       return [`${shortDay(labelParts(label).weekday)} ${labelParts(label).day}${missing > 0 ? ' (part missing)' : ''}`,
         ...[without.import, withIt.import, without.export, withIt.export].map((value) => (known ? `${value.toFixed(1)} kWh` : 'No readings')), known ? exactMoney(saved, symbol) : 'No readings'];
     })

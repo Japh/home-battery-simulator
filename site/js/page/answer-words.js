@@ -77,9 +77,9 @@ const inDays = (length) => (length === 1 ? 'this day' : `these ${numberWord(leng
 
 // The amount and what it is, for some days in a row from daysTogether(): { amount, about, story }.
 export function describeWeek(week, symbol) {
-  const { saved, length, without, with: withIt, gridCharge, fullDays, missing, gained } = week;
+  const { saved, length, without, with: withIt, gridCharge, fullDays, known, missing, gained } = week;
   const cents = Math.round(saved * 100);
-  const isEmpty = missing >= length * DAY - 60;
+  const isEmpty = known <= 60; // an hour can be left where the days of the file are on another clock
   if (isEmpty) return { amount: 'No readings', about: `in ${inDays(length)}`, story: 'There is nothing to work out here.' };
   const amount = exactMoney(Math.abs(cents) / 100, symbol);
   const when = missing > 0 ? `in the readings there are for ${inDays(length)}` : `in ${inDays(length)}`;

@@ -28,9 +28,9 @@ export function triedPrice({ state: { view }, derived: { answer } }) {
 }
 
 // What app.answer() would give for one quote alone, at another price or, for null, at its own.
-export function answerAt({ result, currency }, { plan, wear }, price, { id } = result.quotes[0]) {
+export function answerAt({ result, currency }, inputs, price, { id } = result.quotes[0]) {
   const quote = result.quotes.find((one) => one.id === id);
-  const moved = { ...result, quotes: [price === null ? quote : atPrice(quote, price, wear)], ranking: [id] };
+  const moved = { ...result, quotes: [price === null ? quote : atPrice(quote, price, inputs.wear)], ranking: [id] };
   const quotes = rankQuotes(moved);
-  return { result: moved, quotes, currency, words: describeAnswer(quotes, moved, plan, currency, { tried: price !== null }) };
+  return { result: moved, quotes, currency, words: describeAnswer(quotes, moved, inputs, currency, { tried: price !== null }) };
 }
