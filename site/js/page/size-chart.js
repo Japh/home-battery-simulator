@@ -50,6 +50,13 @@ function wrap(words, width) {
   return lines;
 }
 
+// The base of the figure over a bar: close to the bar, or above the lines that would run through it.
+export function figureBase(top, lines) {
+  let at = top - 7;
+  for (const line of [...lines].sort((a, b) => b - a)) if (line > at - 18 && line < at + 7) at = line - 8;
+  return at;
+}
+
 // `seasons` are { day, short, needs } with the two seasons that have figures, and `batteries` { capacity, name }.
 export function drawSize(node, width, { seasons, batteries }) {
   const most = Math.max(...seasons.flatMap(({ needs }) => [needs.solar.typical, needs.bought.typical]), ...batteries.map(({ capacity }) => capacity)) || 1;
@@ -75,8 +82,9 @@ export function drawSize(node, width, { seasons, batteries }) {
       const words = isTight ? kwh(value).replace(/\s.*/, '') : kwh(value);
       const wide = wideOf(words);
       const middle = Math.min(Math.max(x + bar / 2, wide / 2), width - wide / 2);
-      figures.push(text(middle, y(value) - 7, 'middle', words, 'strong figure'));
-      taken.push({ x: middle - wide / 2, y: y(value) - 22, width: wide, height: 20 });
+      const at = figureBase(y(value), batteries.map(({ capacity }) => y(capacity)));
+      figures.push(text(middle, at, 'middle', words, 'strong figure'));
+      taken.push({ x: middle - wide / 2, y: at - 15, width: wide, height: 20 });
     });
     days[i].forEach((words, k) => figures.push(text(left + each / 2, base + 26 + k * DAY_LINE, 'middle', words, 'strong day')));
   });

@@ -6,6 +6,7 @@
 .said > * + * { margin-top: 18px; }
 .care { padding-left: 16px; border-left: 4px solid var(--ink); }
 .check-times { border: 3px solid var(--ink); }
+.on-paper .check-times { padding-inline: 16px; }
 .check-times > * + * { margin-top: 16px; }
 .check-times > .bars-for + .hour-bars { margin-top: 6px; }
 .hour-bars { display: grid; gap: 10px; }
@@ -175,8 +176,8 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 /* A chart with a dark box beside it */
 
 .beside-panel { display: flex; flex-wrap: wrap; gap: 24px; }
-.beside-panel > .wide { flex: 999 1 560px; min-width: 0; }
-.panel { display: flex; flex: 1 1 300px; flex-direction: column; gap: 18px; min-width: 0; padding: 28px; border-radius: 20px; background: var(--panel); color: var(--on-panel); }
+.beside-panel > .wide { flex: 999 1 min(35rem, 100%); min-width: 0; }
+.panel { display: flex; flex: 1 1 min(18.75rem, 100%); flex-direction: column; gap: 18px; min-width: 0; padding: 28px; border-radius: 20px; background: var(--panel); color: var(--on-panel); }
 .panel .amount { display: block; font-family: var(--display); font-size: 2.875rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
 .panel th, .panel td { padding: 6px 0 6px 18px; border: 0; }
 .panel thead th { color: var(--panel-muted); }

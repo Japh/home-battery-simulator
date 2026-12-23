@@ -358,6 +358,7 @@ tfoot > tr > * { border-bottom: 0; font-weight: 700; }
 
 /* A small screen with very large text: every word gets a whole line if it needs one. */
 @media (max-width: 18em) {
+  .example { position: static; } /* it would cover most of the page */
   .wrap { padding-inline: .5rem; }
   .card, .fixes, .note, .error-box { padding-inline: .5rem; }
   h1, .top h1, .fixes h1 { font-size: 1.5rem; }
