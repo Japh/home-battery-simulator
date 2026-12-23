@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTime, date, dateRange, middleCut, money, payback, percent, shownDollars } from '../site/js/page/format.js';
+import { clockTime, date, dateRange, middleCut, money, monthRange, payback, percent, shownDollars } from '../site/js/page/format.js';
 import { axisYears, billMonths, describeHour, describePoorMonths, describeQuality, gapLength, hasCredit, hourly, isWholeMonth, leftOutTexts, lessBought, monthlySavings, ratesThroughDay, rulerBar, startingDays, ticks } from '../site/js/page/report-data.js';
 import { calculate } from '../site/js/results.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
@@ -19,6 +19,15 @@ test('numbers read as people write them', () => {
 test('dates do not depend on the zone of the computer', () => {
   assert.equal(date(utc('2025-01-01T00:00Z')), '1 January 2025');
   assert.equal(dateRange(utc('2025-01-01T00:00Z'), utc('2026-01-01T00:00Z'), { short: true }), '1 Jan to 31 Dec 2025');
+});
+
+test('a period fits on a button', () => {
+  const range = (from, to) => monthRange(utc(`${from}T00:00Z`), utc(`${to}T00:00Z`));
+  assert.equal(range('2025-01-01', '2026-01-01'), '2025');
+  assert.equal(range('2025-01-02', '2026-01-01'), 'Jan to Dec 2025');
+  assert.equal(range('2025-01-01', '2025-12-31'), 'Jan to Dec 2025');
+  assert.equal(range('2025-03-04', '2025-03-06'), 'Mar 2025');
+  assert.equal(range('2024-03-01', '2025-03-01'), 'Mar 2024 to Feb 2025');
 });
 
 test('long names are cut in the middle', () => {

@@ -20,7 +20,7 @@ links=$(git ls-files --stage -- site | grep -v '^100' || true)
 [ -z "$links" ] || fail "site/ may only hold ordinary files, not links: $links"
 
 # Extend this list on purpose, not by accident.
-others=$(grep -vE '^(index\.html|style\.css|icon\.svg|js/([a-z0-9-]+/)*[a-z0-9-]+\.js|fonts/([a-z0-9-]+\.woff2|OFL\.txt))$' <<< "$committed" || true)
+others=$(grep -vE '^(index\.html|style\.css|entry\.css|answer\.css|icon\.svg|js/([a-z0-9-]+/)*[a-z0-9-]+\.js|fonts/([a-z0-9-]+\.woff2|OFL\.txt))$' <<< "$committed" || true)
 [ -z "$others" ] || fail "These files are not expected in site/: $others"
 
 if [ $# -gt 0 ]; then

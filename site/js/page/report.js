@@ -1,9 +1,11 @@
-// The right-hand side: help before there is an answer, and the report after. `app` is described in main.js.
+// What is below the top of an answer, or of the screens in place of it. `app` is described in main.js.
 
 import { drawBill, drawCoverage, drawDay, drawMonths, hourAt } from './charts.js';
+import { printedDetails } from './details.js';
 import { el, unbroken } from './dom.js';
 import { currencyOf, dateTime, groupDigits, money, MONTHS, percent } from './format.js';
-import { bullets, disclosure, selectField, table } from './forms.js';
+import { bullets, disclosure, section, selectField, table } from './forms.js';
+import { leavesOutList } from './leaves-out.js';
 import { longestGaps, monthShares } from './meter-entry.js';
 import { centsText } from './plan-entry.js';
 import { assumptions, quoteTexts } from './quote-entry.js';
@@ -13,30 +15,13 @@ import {
 import { timeZone } from '../time.js';
 import { askInstaller, balanceText, describeBigger, describeWay, KIND_NAMES, oneWayText, paybackShort, WAYS } from './verdict-words.js';
 
-const section = (id, title, ...contents) => el('section', { id, 'aria-labelledby': `${id}-title` }, el('h2', { id: `${id}-title` }, title), contents);
+const CARD = { kind: 'card' };
 
-const HELP = {
-  file: () => section('help-file', 'Get your meter file',
-    el('p', null, 'Ask your electricity retailer, or the company that runs your local power network, for your interval meter data. Some let you download it when you sign in.'),
-    bullets(['Ask for the last 12 months or more. The answer needs every season.', 'Ask for the NEM12 format. It is the standard format for Australian meter data.',
-      'You need a meter that records use at least every hour, usually called a smart meter.'])),
-  quote: () => section('help-quote', 'What to look for on a quote',
-    el('p', null, 'You need four things: the installed price after rebates, the usable capacity in kWh, the continuous power in kW, and the battery warranty in years. If any are missing, ask the installer.')),
-  find: () => section('help-find', 'What you will find out',
-    el('p', null, 'The simulator replays your past usage with the quoted battery in place, interval by interval. It shows:'),
-    bullets(['whether the battery pays for itself before its warranty ends', 'the most you could pay for it and still break even', 'your yearly bill with and without it']))
-};
-
-const leavesOut = () => section('leaves-out', 'What this leaves out',
-  el('p', null, 'Any of these could change the answer.'),
-  bullets(['Demand charges, which are based on your highest use in a short time.', 'Rates that rise or fall once you use a certain amount.',
-    'Plans that follow the wholesale price.', 'Feed-in rates that change by time of day.', 'Payments for joining a virtual power plant.',
-    'Quotes that include new solar panels.', 'Warranties that end early after a set amount of use.', 'Separately metered circuits, such as off-peak hot water.',
-    'Price rises, interest, and any value after the warranty ends.', 'Backup power in a blackout.', 'Short peaks inside each reading, which the meter does not show.']));
+const leavesOut = () => section('leaves-out', 'What this leaves out', CARD, el('p', null, 'Any of these could change the answer.'), leavesOutList());
 
 function assumes({ state, derived }) {
   const { efficiency, wear } = assumptions(state.quotes);
-  return section('assumes', 'What this assumes', bullets([
+  return section('assumes', 'What this assumes', CARD, bullets([
     'Your future use and solar are like the past.', 'Your rates stay the same.', `The battery returns ${efficiency} of the power put into it.`,
     `Savings fall by ${wear} each year as the battery wears.`, ...(derived.meter.exam?.quality?.missingMinutes > 0 ? ['Missing readings are spread evenly through each month.'] : [])
   ]));
@@ -45,7 +30,7 @@ function assumes({ state, derived }) {
 function comparison(app, { quotes, words }, symbol, chosen) {
   const warranties = new Set(quotes.map(({ warrantyYears }) => warrantyYears));
   const bigger = describeBigger(quotes, symbol);
-  return section('compared', 'Your quotes compared',
+  return section('compared', 'Your quotes compared', CARD,
     el('p', null, `Each battery is judged over its own warranty.${warranties.size > 1 ? ' A longer warranty gives a battery more time to pay for itself.' : ''}`),
     table({
       label: 'Your quotes compared', head: ['Quote', 'Price', 'Break-even price', 'Saves in year 1', 'Payback', 'At end of warranty'],
@@ -76,16 +61,16 @@ function yearlyBill(app, { result }, symbol, quote, forName) {
   const bar = (name, value, kind) => [el('dt', null, name), el('dd', null,
     el('div', { class: 'chart', role: 'img', 'aria-label': money(value, symbol), draw: (node, width) => drawBill(node, width, { value, name: kind, ...scale }) }))];
   const separate = app.derived.meter.separate > 0 || app.state.file.converted?.separateRows > 0;
-  return section('bill', 'Your yearly bill', forName(), el('p', null, lessBought(result, figures)),
+  return section('bill', 'Your yearly bill', CARD, forName(), el('p', null, lessBought(result, figures)),
     el('dl', { class: 'bills' }, bar('Without battery', bills[0], 'without'), bar('With battery', bills[1], 'with')),
     el('p', { class: 'small muted' }, `Includes the daily supply charge. Uses the rates you entered, not the rates you paid at the time.${separate ? ' Leaves out your separately metered circuits.' : ''}`));
 }
 
 function ways({ result, inputs: { plan } }, symbol, quote, forName) {
   if (result.strategies.length === 1) {
-    return section('ways', 'Ways to run the battery', forName(), el('p', null, oneWayText(plan)));
+    return section('ways', 'Ways to run the battery', CARD, forName(), el('p', null, oneWayText(plan)));
   }
-  return section('ways', 'Ways to run the battery', forName(),
+  return section('ways', 'Ways to run the battery', CARD, forName(),
     el('p', null, 'Many batteries let you choose how they run. The answer uses the way that saves the most.'),
     table({
       label: 'Ways to run the battery', head: ['Way to run it', 'Yearly bill', 'Saves in year 1', 'Payback', 'At end of warranty'],
@@ -108,7 +93,7 @@ function months({ state: { view: { monthly } }, look }, { result }, symbol, quot
   if (list[0].without === null) return null;
   const estimated = list.some((month) => month.estimated);
   const isBills = monthly === 'bills';
-  return section('months', 'Bills and savings through the year', forName(),
+  return section('months', 'Bills and savings through the year', CARD, forName(),
     el('div', { class: 'filters' }, selectField({
       id: 'months-show', label: 'Show', value: monthly, options: [['bills', 'Bills'], ['savings', 'Savings']], change: (value) => look({ monthly: value })
     })),
@@ -152,7 +137,7 @@ function typicalDay(app, answer, quote, forName) {
   const point = (event) => show(event.currentTarget, hourAt(event.currentTarget, event.clientX));
 
   const none = figures.without.every((value) => value === null);
-  return section('day', 'A typical day', forName(), el('p', null, `Average power ${flow === 'import' ? 'bought from' : 'sent to'} the grid in each hour.`),
+  return section('day', 'A typical day', CARD, forName(), el('p', null, `Average power ${flow === 'import' ? 'bought from' : 'sent to'} the grid in each hour.`),
     el('div', { class: 'filters' },
       selectField({
         id: 'day-month', label: 'Time of year', value: month ?? 0, options: [[0, 'All year'], ...MONTHS.map((name, m) => [m + 1, name])],
@@ -212,10 +197,12 @@ const actualMonths = (exam) => disclosure('real-months', 'Compare with your bill
 function quality(app, { quotes, result }) {
   const { exam } = app.derived.meter;
   const notes = dataNotes(app.derived.meter, app.state.file.data.issues, result.issues, app.state.file.converted?.warnings);
-  return section('quality', 'How good is your data?',
+  return section('quality', 'How good is your data?', CARD,
     el('p', null, el('strong', null, quotes[0].verdict.doubtful ? 'Good enough for a rough answer.' : 'Good enough for an answer.'), ` ${describeQuality(exam)}`),
     notes.length > 0 && bullets(notes), exam.coverage.missingMinutes > 0 && coverage(exam), actualMonths(exam));
 }
+
+const figuresOf = ({ figures }) => el('dl', { class: 'figures' }, figures.map(([name, value]) => el('div', null, el('dt', null, unbroken(name)), el('dd', null, value))));
 
 function answerReport(app) {
   const { currency } = app.state.plan;
@@ -226,7 +213,7 @@ function answerReport(app) {
   const several = quotes.length > 1;
   const forName = () => several && el('p', { class: 'muted' }, unbroken(quoteTexts(quote.name).figures));
   return [
-    several && comparison(app, answer, symbol, quote), yearlyBill(app, answer, symbol, quote, forName), ways(answer, symbol, quote, forName),
+    figuresOf(words), printedDetails(app), several && comparison(app, answer, symbol, quote), yearlyBill(app, answer, symbol, quote, forName), ways(answer, symbol, quote, forName),
     months(app, answer, symbol, quote, forName), typicalDay(app, app.derived.answer, quote, forName), quality(app, answer)
   ];
 }
@@ -234,20 +221,17 @@ function answerReport(app) {
 function cannotReport({ state, derived: { meter } }) {
   const { exam } = meter;
   const notes = dataNotes(meter, state.file.data.issues, [], state.file.converted?.warnings);
-  const known = notes.length > 0 && section('notes', 'About your file', bullets(notes));
+  const known = notes.length > 0 && section('notes', 'About your file', CARD, bullets(notes));
   if (exam.exportMissing) return known;
   return [
-    section('missing', 'What is missing', coverage(exam)), known,
-    section('why', 'Why there are no savings shown',
+    section('missing', 'What is missing', CARD, coverage(exam)), known,
+    section('why', 'Why there are no savings shown', CARD,
       el('p', null, 'A missing reading could be a day of heavy use or a day away from home. With this many missing, any figure here could be badly wrong.'))
   ];
 }
 
 export function reportContents(app) {
-  const { state: { asked }, derived: { kind } } = app;
-  const last = [leavesOut(), assumes(app)];
-  if (kind === 'answer') return [answerReport(app), last];
-  if (kind === 'cannot') return [cannotReport(app), last];
-  if (kind === 'working') return last;
-  return [!asked && HELP.file(), HELP.quote(), !asked && HELP.find(), last];
+  const { shown } = app.derived;
+  return el('div', { class: 'page report' },
+    shown === 'answer' && answerReport(app), shown === 'cannot' && [printedDetails(app), cannotReport(app)], leavesOut(), assumes(app));
 }

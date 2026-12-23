@@ -5,6 +5,7 @@ import { DAY, labelParts } from '../time.js';
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
   'November', 'December'];
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const shortDay = (day) => WEEKDAYS[day].slice(0, 3);
 export const shortMonth = (month) => MONTHS[month - 1].slice(0, 3);
 
 const CURRENCIES = {
@@ -90,6 +91,15 @@ export function dateRange(start, end, { short = false } = {}) {
   if (Math.floor(start / DAY) === Math.floor(last / DAY)) return date(start, { short });
   const sameYear = labelParts(start).year === labelParts(last).year;
   return `${date(start, { short, year: !sameYear })} to ${date(last, { short })}`;
+}
+
+// The same as briefly as possible: "2025", "Mar 2025", "Mar to Aug 2025" or "Mar 2024 to Feb 2025".
+export function monthRange(start, end) {
+  const [first, last] = [labelParts(start), labelParts(end - 1)];
+  const after = labelParts(end);
+  if (first.year !== last.year) return `${shortMonth(first.month)} ${first.year} to ${shortMonth(last.month)} ${last.year}`;
+  if (first.month === 1 && first.day === 1 && after.year > last.year) return String(last.year);
+  return first.month === last.month ? `${shortMonth(first.month)} ${last.year}` : `${shortMonth(first.month)} to ${shortMonth(last.month)} ${last.year}`;
 }
 
 export function duration(minutes) {

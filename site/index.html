@@ -9,52 +9,43 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="entry.css">
+<link rel="stylesheet" href="answer.css">
 <script type="module" src="js/page/main.js"></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to your details</a>
+<a class="skip" id="skip" href="#main">Skip to the main part</a>
 
 <section class="example" id="example" aria-label="Example data" hidden>
   <div class="wrap">
     <p><strong>Example data.</strong> This home and quote are invented.</p>
-    <button type="button" id="leave-example">Use my own data</button>
+    <button type="button" class="button link" id="leave-example">Use my own data</button>
   </div>
 </section>
 
-<header class="band" id="band">
-  <div class="wrap">
-    <div class="site">
-      <h1>Home Battery Simulator</h1>
-      <a href="#leaves-out" id="to-leaves-out">What this leaves out</a>
-    </div>
-    <div id="band-state">
-      <h2 id="headline" tabindex="-1">Does this battery make financial sense for you?</h2>
-      <p class="lead">See what a battery would have saved you, using your own meter data.</p>
-    </div>
-    <noscript><p class="lead">This page needs JavaScript to read your file and work out an answer. Turn it on, then reload.</p></noscript>
+<header class="bar">
+  <div class="wrap" id="bar">
+    <p class="site">Home Battery Simulator</p>
   </div>
 </header>
 
-<main class="wrap" id="main" tabindex="-1">
-  <div class="columns" id="details">
-    <div class="inputs" id="inputs"></div>
-    <div class="report" id="report"></div>
+<main id="main" tabindex="-1">
+  <div class="top" id="top">
+    <div class="wrap" id="top-contents">
+      <div class="opening">
+        <h1 id="screen-title" tabindex="-1">Would a battery pay for itself at your place?</h1>
+        <p class="lead">Replay the past year with your quoted battery in place, using your own meter data.</p>
+        <noscript><p>This page needs JavaScript to read your file and work out an answer. Turn it on, then reload.</p></noscript>
+      </div>
+    </div>
   </div>
-  <div class="converter" id="converter" hidden></div>
+  <div class="wrap" id="contents"></div>
 </main>
 
 <footer>
   <div class="wrap">
-    <section aria-labelledby="privacy-title">
-      <h2 id="privacy-title">Privacy</h2>
-      <p>Your meter file is processed in your browser. It is not uploaded or saved. Closing or reloading this page clears everything you entered.</p>
-      <p>This page is hosted on GitHub Pages. Like most web hosts, GitHub logs the IP address of each visitor.</p>
-    </section>
-    <section aria-labelledby="about-title">
-      <h2 id="about-title">About this estimate</h2>
-      <p>Home Battery Simulator simulates your quoted battery against your own meter readings, interval by interval, rather than estimating from averages.</p>
-      <p>It is an estimate, not financial advice. <a href="https://github.com/Japh/home-battery-simulator/blob/main/docs/METHOD.md">Calculation method</a>. <a href="https://github.com/Japh/home-battery-simulator">Source code</a>.</p>
-    </section>
+    <p id="privacy-short">Your meter file is processed in your browser. It is not uploaded or saved. Closing or reloading this page clears everything you entered. GitHub hosts this page and logs the IP address of each visitor. This is an estimate, not financial advice.</p>
+    <p class="links"><a href="https://github.com/Japh/home-battery-simulator/blob/main/docs/METHOD.md">Calculation method</a> <a href="https://github.com/Japh/home-battery-simulator">Source code</a></p>
   </div>
 </footer>
 

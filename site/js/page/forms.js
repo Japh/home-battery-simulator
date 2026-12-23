@@ -1,4 +1,4 @@
-// The fields and boxes that the steps and the converter are made of.
+// The fields and boxes that every screen is made of.
 
 import { el, unbroken } from './dom.js';
 
@@ -7,8 +7,8 @@ const describedBy = (...ids) => ids.filter(Boolean).join(' ') || null;
 const errorText = (id, error) => error && el('p', { class: 'error', id: `${id}-error` }, el('span', null, unbroken(error)));
 const hintText = (id, hint) => hint && el('span', { class: 'hint', id: `${id}-hint` }, hint);
 
-export function textField({ id, label, hint, value, unit, before, error, note, wide = false, most = 20, input, change, type = 'text', numeric = true }) {
-  return el('div', { class: `field${error ? ' wrong' : ''}` },
+export function textField({ id, label, hint, value, unit, before, error, note, big = false, wide = false, most = 20, input, change, type = 'text', numeric = true }) {
+  return el('div', { class: `field${big ? ' big' : ''}${error ? ' wrong' : note ? ' unsure' : ''}` },
     el('label', { for: id }, label), hintText(id, hint),
     el('div', { class: 'control' },
       before && el('span', { id: `${id}-before` }, before),
@@ -37,13 +37,14 @@ export function selectField({ id, label, hint, value, options, error, choose, ch
     errorText(id, error));
 }
 
-// Options are [value, name, hint].
-export function radioField({ id, legend, hint, value, options, error, change }) {
+// Options are [value, name, hint]. `big` is for a question that is a heading of its own, with its options side by side.
+export function radioField({ id, legend, hint, value, options, error, big = false, change }) {
   return el('fieldset', {
-    id, class: `field${error ? ' wrong' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-legend`, 'aria-invalid': error ? 'true' : null,
+    id, class: `field${big ? ' question' : ''}${error ? ' wrong' : ''}`, role: 'radiogroup', 'aria-labelledby': `${id}-legend`, 'aria-invalid': error ? 'true' : null,
     'aria-describedby': describedBy(hint && `${id}-hint`, error && `${id}-error`)
   }, el('legend', { id: `${id}-legend` }, legend), hintText(id, hint), errorText(id, error),
-  options.map(([one, name, about]) => option({ id: `${id}-${one}`, type: 'radio', name: id, checked: value === one, label: name, hint: about, change: () => change(one) })));
+  el('div', { class: 'choices' }, options.map(([one, name, about]) =>
+    option({ id: `${id}-${one}`, type: 'radio', name: id, checked: value === one, label: name, hint: about, change: () => change(one) }))));
 }
 
 function option({ id, type, name, checked, label, hint, change }) {
@@ -52,13 +53,13 @@ function option({ id, type, name, checked, label, hint, change }) {
     el('label', { for: id }, label, hint && el('span', { class: 'hint', id: `${id}-hint` }, hint)));
 }
 
-// Options are { value, name, checked }.
+// Options are { value, name, checked }. With a `fullName`, `name` is short for it.
 export function checkboxField({ id, legend, hint, options, error, small = false, change }) {
   return el('fieldset', {
     id, class: `field${error ? ' wrong' : ''}`, 'aria-describedby': describedBy(hint && `${id}-hint`, error && `${id}-error`)
   }, el('legend', null, legend), hintText(id, hint), errorText(id, error),
-  el('div', { class: small ? 'small-options' : null }, options.map(({ value, name, checked }) =>
-    option({ id: `${id}-${value}`, type: 'checkbox', checked, label: name, change: (now) => change(value, now) }))));
+  el('div', { class: small ? 'small-options' : 'choices' }, options.map(({ value, name, fullName, checked }) =>
+    option({ id: `${id}-${value}`, type: 'checkbox', checked, label: fullName ? [el('span', { 'aria-hidden': 'true' }, name), el('span', { class: 'hidden-visually' }, fullName)] : name, change: (now) => change(value, now) }))));
 }
 
 export function tickField({ id, label, checked, error, change }) {
@@ -76,6 +77,10 @@ export const disclosure = (id, summary, ...children) => el('details', { id }, el
 
 // Label and value rows.
 export const facts = (rows) => el('dl', { class: 'facts' }, rows.map(([name, value]) => el('div', null, el('dt', null, unbroken(name)), el('dd', null, value))));
+
+// A part of a screen with a heading of its own. `kind` is 'card' for a white box.
+export const section = (id, title, { kind = null } = {}, ...contents) =>
+  el('section', { id, class: kind, 'aria-labelledby': `${id}-title` }, el('h2', { id: `${id}-title`, tabindex: '-1' }, unbroken(title)), contents);
 
 export const bullets = (items) => el('ul', null, items.map((item) => el('li', null, unbroken(item))));
 

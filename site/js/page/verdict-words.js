@@ -172,7 +172,7 @@ function listFigures(quote, { baseline }, symbol) {
   ];
 }
 
-// Everything the band says about an answer: { headline, lead, care, breakEven, figures, featured }.
+// Everything the top of the page says about an answer: { headline, lead, care, breakEven, figures, featured }.
 // `quotes` come from rankQuotes(), and `result` and `plan` from and for calculate().
 export function describeAnswer(quotes, result, plan, currencyId) {
   const { symbol } = currencyOf(currencyId);

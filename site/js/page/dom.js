@@ -96,3 +96,10 @@ export function focusOn(id) {
   (inner ?? target).focus();
   return true;
 }
+
+// Goes to a heading further down or up the page, with it at the top.
+export function jumpTo(id) {
+  const target = document.getElementById(id);
+  target.scrollIntoView();
+  target.focus({ preventScroll: true });
+}

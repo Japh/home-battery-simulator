@@ -9,11 +9,17 @@ import { checkPlanEntry, newPlan } from './plan-entry.js';
 import { compareWithFile, timesInFile } from './plan-times.js';
 import { checkQuoteEntry, newQuoteOf, newQuotes } from './quote-entry.js';
 
+// The steps in order. The screen after them is 'answer'.
+export const STEPS = ['meter', 'plan', 'quotes'];
+
 export function newState(browserZone) {
   return {
+    screen: 'meter', // or 'plan', 'quotes' or 'answer'
     example: false,
+    own: null, // in the example: the person's own state, to go back to
     file: null, // { id, name, data, converted }: converted is null or the closed converter
     previous: null, // { file, meter } to go back to while a new file is read or refused
+    from: 'meter', // the screen a new file was chosen on
     reading: null, // { name } of the file being read
     refused: null, // { title, text } of a file that could not be used
     converter: null, // while it is open: { id, name, table, aurora, answers, ... }
@@ -22,8 +28,8 @@ export function newState(browserZone) {
     quotes: newQuotes(),
     typed: false, // has anything been entered?
     touched: new Set(), // ids of fields that were changed and left
+    tried: new Set(), // steps whose main button was used while something was wrong
     asked: false, // has "Show the answer" been used?
-    open: { meter: true, plan: true, quotes: true },
     answer: null, // { key, inputs, result }
     failed: null, // { key, error }
     view: newView()
@@ -35,27 +41,27 @@ const newView = () => ({ quoteId: null, monthly: 'bills', month: null, days: nul
 
 const EXAMPLE_FILE = { id: 'example', name: 'Example home', converted: null };
 
-// An invented plan and quote to go with the invented readings in example.js.
-export function exampleState(data) {
+// An invented plan and quote to go with the invented readings in example.js. Everything in the example is apart from
+// the person's own state, so no invented value reaches a real answer and nothing they entered is lost.
+export function exampleState(data, own) {
   const state = newState('Australia/Brisbane');
-  state.example = true;
-  state.asked = true;
+  Object.assign(state, { example: true, own, asked: true, screen: 'answer' });
   state.file = { ...EXAMPLE_FILE, data };
   Object.assign(state.plan, { type: 'times', other: '27', clock: 'local', feedIn: '5', supply: '110' });
   const [peak] = state.plan.groups;
   peak.rate = '44';
   Object.assign(peak.times[0], { from: '15:00', to: '21:00' });
   Object.assign(state.quotes.list[0], { name: 'Example battery', price: '6100', capacity: '9.6', power: '4', warranty: '10' });
-  state.open = { meter: false, plan: false, quotes: false };
   return state;
 }
 
 // Takes a new file in place of the old one, which is kept in case the new one cannot be used.
-// Leaving the example clears everything, so no invented value reaches a real answer.
-export function startReading(state, name, browserZone) {
-  if (state.example) Object.assign(state, newState(browserZone));
+export function startReading(state, name) {
+  const isAgain = state.screen === 'meter' && (state.reading || state.refused || state.converter);
+  if (!isAgain) state.from = state.screen;
   if (state.file) setAside(state);
-  Object.assign(state, { reading: { name }, refused: null, converter: null });
+  state.tried.delete('meter');
+  Object.assign(state, { screen: 'meter', reading: { name }, refused: null, converter: null });
 }
 
 // Puts the current file away, to be able to go back to it.
@@ -69,7 +75,7 @@ export function takeFile(state, file) {
   const { place, zone } = state.meter;
   Object.assign(state, { file, previous: null, reading: null, refused: null, converter: null });
   state.meter = { ...newChoices(), place, zone };
-  if (!state.asked) state.open = { meter: true, plan: true, quotes: true };
+  state.tried.delete('meter');
 }
 
 export function keepPrevious(state) {
@@ -77,19 +83,24 @@ export function keepPrevious(state) {
   Object.assign(state, { file, meter, previous: null, reading: null, refused: null, converter: null });
 }
 
-// What the band shows, one thing at a time.
+// How far the question is, whatever screen is open.
 function kindOf(state, { problems, cannot, answer, key }) {
   if (state.converter) return 'convert';
   if (state.reading) return 'reading';
   if (state.refused) return 'refused';
   if (cannot) return 'cannot';
-  if (!state.asked) {
-    if (!state.file && !state.typed) return 'start';
-    return problems.length > 0 ? 'part' : 'ready';
-  }
-  if (problems.length > 0) return problems.every(({ id }) => newQuoteOf(state.quotes, id)) ? 'finish' : 'fix';
+  if (problems.length > 0) return 'fix';
+  if (!state.asked) return 'ready';
   if (answer) return 'answer';
   return state.failed?.key === key ? 'failed' : 'working';
+}
+
+// What to show, a name in screens.js. A file that is not in use yet takes the place of the first step.
+function shownOf({ screen, file }, kind) {
+  if (screen === 'answer') return kind;
+  if (screen !== 'meter') return screen;
+  if (['convert', 'reading', 'refused'].includes(kind)) return kind;
+  return file ? 'meter' : 'start';
 }
 
 // Everything that follows from the entries. `inputs` is what an answer needs, or null if there cannot be one.
@@ -112,11 +123,14 @@ export function derive(state, year = new Date().getFullYear()) {
   }
   const answer = key !== null && state.answer?.key === key ? state.answer : null;
   const derived = { meter, plan, times, quotes, problems, cannot, inputs, key, answer };
-  return { ...derived, kind: kindOf(state, derived) };
+  const kind = kindOf(state, derived);
+  return { ...derived, kind, shown: shownOf(state, kind) };
 }
 
-// Problems are shown for fields that were changed and left, and once an answer was asked for in every field but
-// those of a quote that was only just added.
-export function shownProblem(state, { problems }, id) {
-  return (state.asked && !newQuoteOf(state.quotes, id)) || state.touched.has(id) ? problems.find((problem) => problem.id === id)?.text ?? null : null;
+// Problems are shown for fields that were changed and left. Once someone tried to go on from a step they are shown in
+// all of it, except in a quote that was only just added.
+export function shownProblem(state, derived, id) {
+  const step = STEPS.find((one) => derived[one].problems.some((problem) => problem.id === id));
+  if (!step || !(state.touched.has(id) || (state.tried.has(step) && !newQuoteOf(state.quotes, id)))) return null;
+  return derived[step].problems.find((problem) => problem.id === id).text;
 }

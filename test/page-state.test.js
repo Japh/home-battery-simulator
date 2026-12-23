@@ -19,7 +19,7 @@ function finished(file = SOLAR) {
   const state = newState('Australia/Brisbane');
   Object.assign(state.plan, { type: 'flat', rate: '30', feedIn: '5', supply: '110' });
   Object.assign(state.quotes.list[0], { price: '6100', capacity: '9.6', power: '4', warranty: '10' });
-  Object.assign(state, { file, asked: true });
+  Object.assign(state, { file, asked: true, screen: 'answer' });
   return state;
 }
 function answer(state) {
@@ -48,7 +48,7 @@ test('an answer is gone as soon as any entry behind it changes, and returns if i
   quote.price = 'x';
   assert.deepEqual([derive(state).kind, derive(state).answer], ['fix', null]);
   quote.price = '6100';
-  startReading(state, 'new.csv', 'UTC');
+  startReading(state, 'new.csv');
   assert.deepEqual([derive(state).kind, derive(state).answer], ['reading', null]);
 });
 
@@ -56,7 +56,7 @@ test('a replaced file is put back with its answers if the new one is no use', ()
   const state = finished();
   state.meter.place = 'qld';
   answer(state);
-  startReading(state, 'bad.csv', 'UTC');
+  startReading(state, 'bad.csv');
   Object.assign(state, { reading: null, refused: { title: 'Bad', text: '' } });
   assert.equal(derive(state).kind, 'refused');
   assert.equal(derive(state).answer, null);
@@ -64,13 +64,19 @@ test('a replaced file is put back with its answers if the new one is no use', ()
   assert.equal(derive(state).kind, 'answer');
 });
 
-test('leaving the example by choosing a file leaves nothing invented behind', () => {
-  const state = exampleState(parseNem12(exampleNem12()));
+test('the example is apart from what someone entered', () => {
+  const own = newState('Australia/Sydney');
+  Object.assign(own.plan, { type: 'flat', rate: '33.3' });
+  own.quotes.list[0].price = '7777';
+  const before = structuredClone(own);
+  const state = exampleState(parseNem12(exampleNem12()), own);
   assert.equal(derive(state).problems.length, 0);
-  startReading(state, 'home.csv', 'Australia/Sydney');
-  takeFile(state, SOLAR);
-  const clean = newState('Australia/Sydney');
-  for (const part of ['example', 'plan', 'quotes', 'meter', 'answer', 'asked', 'previous']) assert.deepEqual(state[part], clean[part], part);
+  assert.equal(state.own, own);
+  state.plan.rate = '1';
+  state.quotes.list[0].price = '2';
+  answer(state);
+  addQuote(state.quotes);
+  assert.deepEqual(own, before);
 });
 
 test('the example is what the design promises', () => {
@@ -134,12 +140,17 @@ test('the busiest hours can run past midnight', () => {
   assert.equal(busiestHours(new Array(24).fill(0)), null);
 });
 
-test('problems stay quiet until a field was left or an answer was asked for', () => {
+test('problems stay quiet until a field was left or someone tried to go on', () => {
   const state = newState('UTC');
   const id = 'quote-1-price';
   assert.equal(shownProblem(state, derive(state), id), null);
   state.touched.add(id);
   assert.match(shownProblem(state, derive(state), id), /^Enter the installed price/);
+  assert.equal(shownProblem(state, derive(state), 'quote-1-power'), null);
+  assert.equal(shownProblem(state, derive(state), 'plan-type'), null);
+  state.tried.add('quotes');
+  assert.match(shownProblem(state, derive(state), 'quote-1-power'), /power limit/);
+  assert.equal(shownProblem(state, derive(state), 'plan-type'), null); // that is another step
 });
 
 const lateSolar = (days, first, options) => [channelLine('B1', options), ...days.map((day) => dayLine(day, [], { fill: day < first ? 0 : 0.2 }))];
@@ -231,7 +242,8 @@ test('a quote that was only just added is not called wrong', () => {
   answer(state);
   const added = addQuote(state.quotes);
   const id = `quote-${added.id}-price`;
-  assert.deepEqual([derive(state).kind, derive(state).answer], ['finish', null]);
+  state.tried.add('quotes');
+  assert.deepEqual([derive(state).kind, derive(state).answer], ['fix', null]);
   assert.equal(shownProblem(state, derive(state), id), null);
   state.touched.add(id);
   assert.match(shownProblem(state, derive(state), id), /installed price/);

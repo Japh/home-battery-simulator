@@ -1,9 +1,10 @@
-// Step 3: the battery quotes. `app` is described in main.js.
+// The third step: the battery quotes. `app` is described in main.js.
 
 import { el, unbroken } from './dom.js';
 import { currencyOf } from './format.js';
-import { button, disclosure, facts, textField } from './forms.js';
-import { addQuote, ASSUMED, assumptions, isNamed, MOST_QUOTES, NAME_LENGTH, nameInText, quoteName, quoteTexts, removeQuote, summariseQuotes, undoRemove } from './quote-entry.js';
+import { button, disclosure, textField } from './forms.js';
+import { addQuote, ASSUMED, assumptions, MOST_QUOTES, NAME_LENGTH, nameInText, quoteName, quoteTexts, removeQuote, undoRemove } from './quote-entry.js';
+import { stepPage } from './step-frame.js';
 
 function quoteFields(app, quote, index) {
   const { quotes, plan } = app.state;
@@ -14,16 +15,16 @@ function quoteFields(app, quote, index) {
     id: `quote-${quote.id}-${key}`, label, value: quote[key], error: app.problem(`quote-${quote.id}-${key}`),
     input: (text) => app.edit(() => { quote[key] = text; }), change: () => app.touch(`quote-${quote.id}-${key}`), ...rest
   });
-  const fields = [
-    several && field('name', 'Name', { wide: true, most: NAME_LENGTH, numeric: false }),
-    field('price', 'Installed price', { hint: 'The full price you would pay, after rebates.', before: currencyOf(plan.currency).symbol }),
-    field('capacity', 'Usable capacity', { hint: 'How much power it can store and use. This can be less than its total capacity.', unit: 'kWh' }),
-    field('power', 'Power limit', { hint: 'The most the whole system can charge or supply at once. Look for “continuous power”.', unit: 'kW' }),
-    field('warranty', 'Warranty', { unit: 'years' }),
-    several && button(remove, () => app.remove('quotes-undo', nameInText(name), () => removeQuote(quotes, quote.id)), { kind: 'link' })
-  ];
+  const four = el('div', { class: 'four' },
+    field('price', 'Installed price', { hint: 'The full price, after rebates.', before: currencyOf(plan.currency).symbol, big: true }),
+    field('warranty', 'Warranty', { hint: 'For the battery itself.', unit: 'years', big: true }),
+    field('capacity', 'Usable capacity', { hint: 'How much it can store and use. This can be less than its total capacity.', unit: 'kWh', big: true }),
+    field('power', 'Power limit', { hint: 'The most the whole system can charge or supply at once. Look for “continuous power”.', unit: 'kW', big: true }));
   const id = `quote-${quote.id}`;
-  return several ? el('fieldset', { class: 'stack rule', id }, el('legend', { class: 'heading' }, name), fields) : el('div', { class: 'stack', id }, fields);
+  if (!several) return el('div', { class: 'single', id }, four);
+  return el('fieldset', { class: 'card stack', id }, el('legend', { class: 'heading' }, name),
+    field('name', 'Name', { wide: true, most: NAME_LENGTH, numeric: false }), four,
+    button(remove, () => app.remove('quotes-undo', nameInText(name), () => removeQuote(quotes, quote.id)), { kind: 'link' }));
 }
 
 function assumptionFields(app) {
@@ -42,26 +43,28 @@ function assumptionFields(app) {
     }, { kind: 'link' }));
 }
 
-export function quotesForm(app) {
+function addQuoteButton(app) {
+  const { quotes } = app.state;
+  return quotes.list.length < MOST_QUOTES && button('Add another quote', () => {
+    let quote;
+    app.edit(() => { quote = addQuote(quotes); });
+    app.focus(`quote-${quote.id}-price`);
+  }, { id: 'quotes-add' });
+}
+
+export function quotesStep(app) {
   const { quotes } = app.state;
   const { removed } = quotes;
   const texts = removed && quoteTexts(quoteName(removed.quote, removed.index));
-  return el('div', { class: 'stack' },
-    el('p', { class: 'small muted' }, 'If a quote has several batteries, enter the whole system: the total usable capacity, and the continuous power of all of it together. Power does not always rise with each battery, because some share one inverter.'),
-    quotes.list.map((quote, index) => quoteFields(app, quote, index)),
-    removed && el('p', null, unbroken(texts.removed), ' ', button('Undo', () => {
-      app.edit(() => undoRemove(quotes));
-      app.focus(`quote-${removed.quote.id}-price`);
-    }, { kind: 'link', id: 'quotes-undo', 'aria-label': texts.undo })),
-    quotes.list.length < MOST_QUOTES ? button('Add another quote', () => {
-      let quote;
-      app.edit(() => { quote = addQuote(quotes); });
-      app.focus(`quote-${quote.id}-price`);
-    }, { kind: 'full', id: 'quotes-add' }) : el('p', { class: 'small' }, `You can compare up to ${MOST_QUOTES} quotes.`),
-    assumptionFields(app));
-}
-
-export function quotesSummary(app) {
-  const { quotes, plan } = app.state;
-  return facts(summariseQuotes(quotes, plan.currency, { named: isNamed(quotes.list[0].name) }));
+  return stepPage(app, 'quotes', {
+    title: 'What have you been quoted?', intro: 'These four things should be on the quote. If any are missing, ask the installer.', beside: addQuoteButton(app)
+  },
+  el('div', { class: quotes.list.length > 1 ? 'cards' : null }, quotes.list.map((quote, index) => quoteFields(app, quote, index))),
+  removed && el('p', null, unbroken(texts.removed), ' ', button('Undo', () => {
+    app.edit(() => undoRemove(quotes));
+    app.focus(`quote-${removed.quote.id}-price`);
+  }, { kind: 'link', id: 'quotes-undo', 'aria-label': texts.undo })),
+  el('p', { class: 'wide-text' }, 'Quoted several batteries as one system? Enter the whole system: total usable capacity, and the continuous power of all of it together. Power does not always rise with each battery, because some share one inverter.'),
+  quotes.list.length >= MOST_QUOTES && el('p', null, `You can compare up to ${MOST_QUOTES} quotes.`),
+  el('div', null, assumptionFields(app)));
 }

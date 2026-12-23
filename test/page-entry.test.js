@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkAmount, hundredth, readAmount, shiftPoint } from '../site/js/page/amounts.js';
 import { currencyOf } from '../site/js/page/format.js';
-import { addGroup, checkPlanEntry, describeDays, describeMonths, describeRates, newPlan, newTime, summarisePlan } from '../site/js/page/plan-entry.js';
-import { addQuote, assumptions, checkQuoteEntry, finishText, nameInText, newQuotes, quoteTexts, removeQuote, summariseQuotes, undoRemove } from '../site/js/page/quote-entry.js';
+import { addGroup, checkPlanEntry, describeDays, describeMonths, describeRates, newPlan, newTime, planInShort, summarisePlan } from '../site/js/page/plan-entry.js';
+import { addQuote, assumptions, checkQuoteEntry, nameInText, newQuotes, quotesInShort, quoteTexts, removeQuote, summariseQuotes, undoRemove } from '../site/js/page/quote-entry.js';
 import { checkPlan } from '../site/js/plan.js';
 
 const DOLLAR = currencyOf('dollar');
@@ -176,8 +176,6 @@ test('any quote name reads well on buttons, in messages and in links to a proble
     assert.deepEqual(quoteTexts(name), {
       remove: `Remove ${inText}`, removed: `${inText} removed.`, undo: `Undo removing ${inText}`, figures: `These figures are for ${inText}.`
     });
-    assert.equal(finishText([name]), `Finish ${inText} to update the answer.`);
-    assert.equal(finishText([name, 'Other']), `Finish ${inText} and “Other” to update the answer.`);
 
     const entry = quoted({ name });
     Object.assign(addQuote(entry), { name, price: '1', power: '5', warranty: '10' });
@@ -188,4 +186,19 @@ test('any quote name reads well on buttons, in messages and in links to a proble
     entry.list.pop();
     assert.equal(summariseQuotes(entry, 'dollar', { named: true })[0][0], name);
   }
+});
+
+test('a plan and its quotes fit on a button', () => {
+  assert.equal(planInShort({ ...newPlan(), type: 'flat', rate: '31.5' }), '31.5c all day');
+  const plan = filled();
+  assert.equal(planInShort(plan), '44c peak, 27c other');
+  assert.equal(planInShort({ ...plan, currency: 'pound' }), '44p peak, 27p other');
+  Object.assign(addGroup(plan), { name: 'A long name that someone typed', rate: '30' });
+  assert.equal(planInShort(plan), '44c peak, 30c A long … typed, 27c other');
+  addGroup(plan);
+  assert.equal(planInShort(plan), '4 rates');
+  const entry = quoted();
+  assert.equal(quotesInShort(entry, 'dollar'), '9.6 kWh, 4 kW');
+  Object.assign(addQuote(entry), { price: '1', capacity: '5', power: '5', warranty: '10' });
+  assert.equal(quotesInShort(entry, 'dollar'), '2 quotes');
 });

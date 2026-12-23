@@ -5,7 +5,7 @@ import { buildReadings, suggestRoles } from '../readings.js';
 import { calculate } from '../results.js';
 import { DAY, labelParts, timeZone, toLabel } from '../time.js';
 import { judge } from '../verdict.js';
-import { clockTime, date, dateRange, kwh, lengths, percent } from './format.js';
+import { clockTime, date, dateRange, kwh, lengths, middleCut, monthRange, percent } from './format.js';
 import { ownClock } from './places.js';
 import { dataErrorText } from './words.js';
 
@@ -264,6 +264,9 @@ export const lengthsOf = ({ minutes }) => [...new Set(minutes)].sort((a, b) => a
 export function describeReadings(exam) {
   return `${dateRange(...periodLabels(exam), { short: true })}, every ${lengths(lengthsOf(exam.readings))}`;
 }
+
+// For the button at the top of the answer.
+export const meterInShort = (name, exam) => [middleCut(name, 20), exam?.readings && monthRange(...periodLabels(exam))].filter(Boolean).join(', ');
 
 export function missingText({ quality: { missingMinutes, periodMinutes } }) {
   return missingMinutes === 0 ? 'None' : percent(missingMinutes / periodMinutes);

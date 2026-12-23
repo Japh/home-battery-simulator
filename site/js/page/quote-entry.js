@@ -2,7 +2,7 @@
 // Every problem is { id, text, link }, where id is the field's.
 
 import { checkAmount, readAmount } from './amounts.js';
-import { currencyOf, list, money, warranty } from './format.js';
+import { currencyOf, money, warranty } from './format.js';
 
 export const MOST_QUOTES = 6;
 export const NAME_LENGTH = 40;
@@ -61,8 +61,6 @@ export function quoteTexts(name) {
   const it = nameInText(name);
   return { remove: `Remove ${it}`, removed: `${it} removed.`, undo: `Undo removing ${it}`, figures: `These figures are for ${it}.` };
 }
-
-export const finishText = (names) => `Finish ${list(names.map(nameInText))} to update the answer.`;
 
 const FIELDS = [
   ['price', 'price', 'installed price'], ['capacity', 'capacity', 'usable capacity'],
@@ -123,4 +121,10 @@ export function summariseQuotes(entry, currencyId, { named }) {
     [efficiencyChanged ? 'Efficiency' : 'Efficiency (assumed)', efficiency],
     [wearChanged ? 'Wear' : 'Wear (assumed)', `${wear} a year`]
   ]);
+}
+
+// For the button at the top of the answer.
+export function quotesInShort(entry, currencyId) {
+  const quotes = checkQuoteEntry(entry, currencyId).quotes ?? [];
+  return quotes.length === 1 ? `${quotes[0].capacity} kWh, ${quotes[0].power} kW` : `${entry.list.length} quotes`;
 }

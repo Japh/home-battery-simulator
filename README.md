@@ -21,7 +21,7 @@ It is free, there is no account, and your file stays on your computer. The resul
 3. **Enter your rates** from a recent bill: what you pay for power, what you are paid for solar, and the daily supply charge.
 4. **Enter the quote**: the installed price after rebates, usable capacity in kWh, power limit in kW, and warranty in years. You can compare up to six quotes.
 
-To look around first, choose **Try with example data**. The example home and quote are invented.
+To look around first, choose **See it with example data**. The example home and quote are invented.
 
 ## Files it can read
 
@@ -141,15 +141,15 @@ Opening `index.html` as a file does not work, because browsers only load modules
 |---|---|
 | `site/` | Everything that is published |
 | `site/js/` | File readers, converter and calculations, which do not use the page |
-| `site/js/page/` | The page itself: forms, wording and charts |
+| `site/js/page/` | The page itself: screens, forms, wording and charts |
 | `docs/METHOD.md` | The calculation method, which the code and tests follow |
 | `test/` | Tests, using invented data |
 | `.github/` | Testing and publishing |
 
-GitHub Actions runs the tests on every push and pull request. When they pass on `main`, it checks that the package holds only the files in `site/`, then publishes it to GitHub Pages. A new type of file in `site/` must be added to the list in `.github/check-published.sh`.
+GitHub Actions runs the tests on every push and pull request. When they pass on `main`, it checks that the package holds only the files in `site/`, then publishes it to GitHub Pages. A new style sheet or type of file in `site/` must be added to the list in `.github/check-published.sh`.
 
 Please never put real meter data in the repository, including in tests and issues.
 
 ## Licence
 
-[MIT](LICENSE). The heading font is Source Serif 4, under the [SIL Open Font License](site/fonts/OFL.txt).
+[MIT](LICENSE). The fonts are Bricolage Grotesque and Figtree, under the [SIL Open Font License](site/fonts/OFL.txt).

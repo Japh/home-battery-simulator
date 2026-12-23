@@ -39,5 +39,26 @@ test('nothing is stored or sent, and every address is relative', () => {
     assert.doesNotMatch(read(name), /localStorage|sessionStorage|indexedDB|document\.cookie|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\/(?!www\.w3\.org\/2000\/svg)/, name);
   }
   for (const [, address] of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.match(address, /^(#|[a-z]|https:\/\/github\.com\/Japh\/home-battery-simulator)/);
-  assert.doesNotMatch(read('style.css'), /@import|url\("?(?:https?:|\/)/);
+});
+
+test('every style sheet is one of those published, is used, and only loads files of the site', () => {
+  const sheets = files.filter((name) => name.endsWith('.css')).sort();
+  assert.deepEqual(sheets, ['answer.css', 'entry.css', 'style.css']);
+  const linked = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(([, address]) => address);
+  assert.deepEqual([...linked].sort(), sheets);
+  assert.equal(linked[0], 'style.css'); // the others build on it
+  const check = readFileSync(new URL('../.github/check-published.sh', import.meta.url), 'utf8');
+  for (const name of sheets) {
+    assert.ok(check.includes(name.replace('.', '\\.')), name);
+    const loaded = [...read(name).matchAll(/url\(\s*["']?([^"')]*)/g)].map(([, address]) => address);
+    for (const address of loaded) assert.ok(files.includes(address), `${name}: ${address}`);
+    assert.doesNotMatch(read(name), /@import|https?:|image-set/, name);
+  }
+});
+
+test('the fonts are there with their licence', () => {
+  const fonts = files.filter((name) => name.endsWith('.woff2')).map((name) => name.split('/').at(-1));
+  assert.deepEqual(fonts.sort(), ['bricolage-grotesque.woff2', 'figtree.woff2']);
+  const licence = read('fonts/OFL.txt');
+  for (const name of [...fonts, 'Bricolage Grotesque Project Authors', 'Figtree Project Authors', 'SIL OPEN FONT LICENSE Version 1.1']) assert.ok(licence.includes(name), name);
 });

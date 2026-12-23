@@ -108,7 +108,7 @@ test('a new file replaces times from the one before, and leaves them if it has n
   state.plan.groups[0].rate = '44';
   assert.equal(take(state, LATER), true);
   assert.deepEqual(ratesOf(state.plan), [['Peak', '44', 'weekdays 16:00-21:00']]);
-  startReading(state, 'next.csv', HOBART);
+  startReading(state, 'next.csv');
   state.plan.type = 'times';
   assert.equal(source(state), null); // no file is loaded
   assert.equal(take(state, null), false);
@@ -129,7 +129,7 @@ test('hours that someone typed are never changed by a file, a place or going bac
     assert.equal(fillInTimes(state, YEAR), false);
     isUntouched(zone);
   }
-  startReading(state, 'bad.csv', HOBART);
+  startReading(state, 'bad.csv');
   keepPrevious(state);
   assert.equal(fillInTimes(state, YEAR), false);
   isUntouched('keep using');
@@ -211,7 +211,7 @@ test('going back to a file or a place brings its times into use', () => {
   other.plan.groups[0].times[0].from = '10:00';
   markTyped(other.plan);
   take(other, PEAK);
-  startReading(other, 'bad.csv', HOBART);
+  startReading(other, 'bad.csv');
   other.plan.groups[0].times[0].from = '';
   keepPrevious(other);
   assert.equal(fillInTimes(other, YEAR), true);

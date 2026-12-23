@@ -1,0 +1,68 @@
+/* The answer, and what stands in for it. style.css has the colours and the shared parts. */
+
+/* The top */
+
+.beside { flex: 1.35 1 480px; min-width: 0; display: grid; gap: 20px; }
+.care { padding-left: 16px; border-left: 4px solid var(--ink); }
+.check-times { border: 3px solid var(--ink); }
+.price { font-family: var(--display); font-size: 2.375rem; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+
+/* How long it takes to pay back, against the warranty */
+
+.ruler text { font-size: 14px; }
+.ruler-row + .ruler-row { margin-top: 12px; }
+.ruler-name { display: -webkit-box; overflow: hidden; font-weight: 700; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ruler-text { color: var(--muted); font-size: .9375rem; }
+.ruler .paid, .swatch.paid { fill: var(--battery); background: var(--battery); }
+.ruler .ahead, .swatch.ahead { fill: var(--sent); background: var(--sent); }
+.ruler .post, .ruler .marker { fill: var(--ink); }
+.ruler .still-paying { fill: none; stroke: var(--supply); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ruler .onward { fill: var(--supply); }
+.rulers .key { margin-top: 12px; }
+.swatch.still-paying { border: 1.5px dashed var(--supply); }
+.swatch.post { width: 3px; border-radius: 0; background: var(--ink); }
+
+/* The report */
+
+.report { gap: 32px; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 24px 32px; margin-bottom: 16px; }
+.figures > div { padding-top: 12px; border-top: 2px solid var(--ink); }
+.figures dd { font-family: var(--display); font-size: 2.375rem; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
+.filters { display: flex; flex-wrap: wrap; gap: 16px; }
+.filters .field { min-width: 150px; }
+.bills { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 16px; align-items: center; }
+.day-chart { touch-action: pan-y; cursor: crosshair; }
+.readout { max-width: none; min-height: 3em; padding: 8px 12px; border-radius: 10px; background: var(--plot); }
+.chart text.bill-amount { fill: var(--ink); font-size: 16px; font-weight: 700; }
+.chart text.on-bar { stroke: var(--surface); stroke-width: 4px; paint-order: stroke; }
+.with, .swatch.with { fill: var(--bought); background: var(--bought); }
+.without, .swatch.without { fill: var(--bought-light); background: var(--bought-light); }
+.with.estimated { fill: var(--plot); stroke: var(--bought); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.without.estimated { fill: var(--plot); stroke: var(--bought-light); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.with-area { fill: var(--bought); opacity: .1; }
+.with-line { fill: none; stroke: var(--bought); stroke-width: 2.5; }
+.without-line { fill: none; stroke: var(--supply); stroke-width: 2; stroke-dasharray: 6 4; }
+.pointer { stroke: var(--ink); }
+.dot { stroke: var(--surface); stroke-width: 1.5; }
+.cell { fill: var(--track); stroke: var(--supply); }
+.poor { fill: var(--supply); }
+.swatch.dashes, .swatch.solid { width: 24px; height: 0; border-radius: 0; }
+.swatch.dashes { border-top: 2px dashed var(--supply); }
+.swatch.solid { border-top: 3px solid var(--bought); }
+
+@media (max-width: 23.75em) {
+  .bills { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .bills dt:not(:first-child) { margin-top: 8px; }
+}
+
+@media (forced-colors: active) {
+  .chart text.on-bar, .dot { stroke: Canvas; }
+  .ruler .post, .ruler .marker, .ruler .onward { fill: CanvasText; }
+  .ruler .still-paying, .pointer { stroke: CanvasText; }
+  .swatch.post { background: CanvasText; }
+}
+
+@media print {
+  .filters { display: none; }
+  .ruler-row { break-inside: avoid; }
+}

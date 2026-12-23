@@ -4,7 +4,7 @@
 import { checkPlan } from '../plan.js';
 import { DAY } from '../time.js';
 import { checkAmount } from './amounts.js';
-import { clockTime, currencyOf, list, MONTHS, shortMonth, WEEKDAYS } from './format.js';
+import { clockTime, currencyOf, list, middleCut, MONTHS, shortMonth, WEEKDAYS } from './format.js';
 
 export const MOST_RATES = 12;
 export const NAME_LENGTH = 30;
@@ -290,4 +290,13 @@ export function summarisePlan(entry, { sendsPower, clocksMove = false }) {
   if (sendsPower) rows.push(['Feed-in rate', rate(entry.feedIn, 'feedIn')]);
   rows.push(['Supply charge', `${rate(entry.supply, 'supply')} a day`]);
   return rows;
+}
+
+// "44c peak, 27c other", for the button at the top of the answer.
+export function planInShort(entry) {
+  const rate = (text) => rateText(text, 'rate', entry.currency) ?? '?';
+  if (entry.type !== 'times') return `${rate(entry.rate)} all day`;
+  if (entry.groups.length > 2) return `${entry.groups.length + 1} rates`;
+  const names = entry.groups.map(groupName).map((name) => (/^(peak|shoulder|off-peak)$/i.test(name) ? name.toLowerCase() : middleCut(name, 14)));
+  return [...entry.groups.map((group, i) => `${rate(group.rate)} ${names[i]}`), `${rate(entry.other)} other`].join(', ');
 }

@@ -10,11 +10,12 @@ import { describeClockFit, describeLeftOut, describeSentHours, perDayText, perio
 import { DAY } from '../time.js';
 import { el } from './dom.js';
 import { date, lengths, middleCut } from './format.js';
-import { bullets, button, checkboxField, disclosure, facts, radioField, selectField, table, textField, tickField } from './forms.js';
+import { bullets, button, checkboxField, disclosure, facts, radioField, section, selectField, table, textField, tickField } from './forms.js';
 import { ROLE_NAMES } from './meter-entry.js';
 import { OFFSETS, offsetText } from './places.js';
-import { placeFields } from './step-meter.js';
 import { leftOutTexts } from './report-data.js';
+import { screenTitle } from './step-frame.js';
+import { placeFields } from './step-meter.js';
 import { converterErrorText, converterIssueText, fileDoubtText } from './words.js';
 
 // What follows from the answers: { problems, mapping, key, aurora, value, error, datesCorrected }. mapping is null while there are problems.
@@ -58,14 +59,14 @@ function createFields(app, derived) {
 }
 
 function layoutQuestions({ app, converter, answers, set, problem }) {
-  return el('section', { class: 'stack', 'aria-labelledby': 'convert-layout-title' }, el('h3', { id: 'convert-layout-title' }, '1. Layout'),
+  return section('convert-layout-part', '1. Layout', {},
     radioField({
       id: 'convert-layout', legend: 'Each row of the file holds', value: answers.layout, options: [['long', 'One reading'], ['wide', 'One day of readings']],
       change: (layout) => set({ layout, kind: layout === 'wide' && answers.kind === 'columns' ? null : layout === 'long' && answers.kind === 'all' ? null : answers.kind })
     }),
     textField({
       id: 'convert-header', label: 'Row with the column names', hint: 'Enter 0 if there is none.', value: answers.headerLine, error: problem('convert-header'), most: 7,
-      input: (headerLine) => set({ headerLine }), change: () => { converter.touched.add('convert-header'); app.render(); }
+      input: (headerLine) => set({ headerLine }), change: () => app.whenReleased(() => { converter.touched.add('convert-header'); app.render(); })
     }));
 }
 
@@ -75,7 +76,7 @@ function timeQuestions(fields) {
   const joined = !wide && answers.dateIn === 'one';
   const dates = dateQuestion(rows, answers);
   const midnight = answers.timeMarks === 'end' && converter.midnight ? midnightSample(rows, answers) : null;
-  return el('section', { class: 'stack', 'aria-labelledby': 'convert-times-title' }, el('h3', { id: 'convert-times-title' }, '2. Dates and times'),
+  return section('convert-times-part', '2. Dates and times', {},
     !wide && radioField({
       id: 'convert-date-in', legend: 'Date and time are in', value: answers.dateIn, error: problem('convert-date-in'), options: [['one', 'One column'], ['two', 'Two columns']],
       change: (dateIn) => changeTime({ dateIn })
@@ -103,7 +104,7 @@ function clockQuestions(fields) {
   const { app, answers, rows, derived, meter, set, problem } = fields;
   const own = hasOwnClock(rows, answers);
   const fit = derived.value && !own ? describeClockFit({ ...derived.value, clock: answers.clock }, meter.zone) : null;
-  return el('section', { class: 'stack', 'aria-labelledby': 'convert-clock-title' }, el('h3', { id: 'convert-clock-title' }, '3. Clock'),
+  return section('convert-clock-part', '3. Clock', {},
     placeFields(app, 'convert'),
     own ? el('p', null, 'The times in this file say which clock they use, so there is nothing to choose.') : [
       radioField({
@@ -167,7 +168,7 @@ function energyQuestions(fields) {
   const check = energyCheck(rows, answers);
   const comma = commaQuestion(rows, answers);
   const quality = answers.qualityColumn;
-  return el('section', { class: 'stack', 'aria-labelledby': 'convert-energy-title' }, el('h3', { id: 'convert-energy-title' }, '4. Power bought and sent'),
+  return section('convert-energy-part', '4. Power bought and sent', {},
     radioField({
       id: 'convert-kind', legend: 'Power bought and sent are in', value: kind, error: problem('convert-kind'), options: KINDS[answers.layout], change: (value) => set({ kind: value })
     }),
@@ -235,8 +236,8 @@ function checkSection(fields) {
   const list = converter.asked ? problems : problems.filter(() => error);
   const open = converter.asked || error ? [] : problems;
   const linkTo = ({ id, text }) => el('a', { href: `#${id}`, click: (event) => { event.preventDefault(); app.focus(id); } }, text);
-  return el('section', { class: 'check stack', id: 'convert-check', tabindex: '-1', 'aria-labelledby': 'convert-check-title' },
-    el('h3', { id: 'convert-check-title' }, converter.aurora ? 'Check the result' : '5. Check the result'),
+  return el('section', { class: 'check card stack', id: 'convert-check', tabindex: '-1', 'aria-labelledby': 'convert-check-title' },
+    el('h2', { id: 'convert-check-title' }, converter.aurora ? 'Check the result' : '5. Check the result'),
     converter.aurora && auroraQuestions(fields),
     list.length > 0 && el('div', { class: 'error-box', id: 'convert-problems', tabindex: '-1' },
       el('p', null, el('strong', null, `${list.length === 1 ? 'One thing' : `${list.length} things`} to fix before you can continue`)),
@@ -265,7 +266,7 @@ function startOfFile({ rows, answers, columns }) {
   if (headerRowOf(rows, answers) === -1) return null;
   const uses = columnUses(rows, answers);
   const shown = columns.slice(0, 100);
-  return el('div', { class: 'raw' }, el('h3', { id: 'convert-raw-title' }, 'The start of your file'),
+  return section('convert-raw', 'The start of your file', { kind: 'card raw' },
     el('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': 'The start of your file' }, el('table', null,
       el('thead', null, el('tr', null, shown.map(({ name }) => el('th', { scope: 'col' }, middleCut(name)))),
         el('tr', null, shown.map(({ index }) => el('td', { class: uses.has(index) ? 'use' : 'unused' }, uses.get(index) ?? 'Not used')))),
@@ -276,13 +277,16 @@ export function converterContents(app) {
   const { converter } = app.state;
   const fields = createFields(app, app.converting);
   const questions = () => [layoutQuestions(fields), timeQuestions(fields), clockQuestions(fields), energyQuestions(fields)];
-  const title = el('h2', { id: 'convert-title', tabindex: '-1' }, `${converter.aurora ? 'Check' : 'Convert'} ${middleCut(converter.name)}`);
+  const name = el('strong', null, middleCut(converter.name));
   if (converter.aurora) {
-    return el('div', { class: 'aurora stack' }, title, checkSection(fields),
+    return el('div', { class: 'page converter aurora' },
+      screenTitle('Check your file to continue', [name, ' is an Aurora Energy file, so the questions are answered for you. Check the result, then continue.']), checkSection(fields),
       disclosure('convert-more', 'Change the answers', startOfFile(fields), el('div', { class: 'questions' }, questions())));
   }
   const doubt = fileDoubtText(converter.doubt);
-  return [title, doubt && el('p', { class: 'note' }, doubt), startOfFile(fields), el('div', { class: 'convert-columns' }, el('div', { class: 'questions' }, questions()), checkSection(fields))];
+  return el('div', { class: 'page converter' },
+    screenTitle('Convert your file to continue', ['The simulator reads NEM12, the standard format for Australian meter data. ', name, ' is something else, so it will be converted here in your browser.']),
+    doubt && el('p', { class: 'note' }, doubt), startOfFile(fields), el('div', { class: 'convert-columns' }, el('div', { class: 'questions' }, questions()), checkSection(fields)));
 }
 
 // The clock follows from the zone in some places.
