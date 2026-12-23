@@ -127,6 +127,15 @@ test('what a week saves, worked by hand', () => {
   assert.equal(daysTogether(examine(readings, { battery: { capacity: 2, power: 5 }, efficiency: 1 }).days, 0).fullDays, 7);
 });
 
+test('a day counts as filling the battery only if charging makes it full that day', () => {
+  // Sun on the first two days fills it, and nothing is used until the eighth.
+  const readings = hourlyReadings('2025-01-01', '2025-01-15', (date) => ({ 18: date.getUTCDate() === 8 ? 3 : 0 }), (date) => ({ 12: [1, 2, 9].includes(date.getUTCDate()) ? 2 : 0 }));
+  const { days } = examine(readings, { battery: { capacity: 3, power: 5 }, efficiency: 1 });
+  assert.deepEqual([...days.full], [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...days.stored], [2, 3, 3, 3, 3, 3, 3, 0, 2, 2, 2, 2, 2, 2]);
+  assert.deepEqual([daysTogether(days, 0).gained, daysTogether(days, 2).gained, daysTogether(days, 7).gained], [3, -1, -1]);
+});
+
 test('a battery that costs more to run than it saves has negative weeks', () => {
   const { days } = examine(home('2025-01-01', '2025-02-01'), { plan: planOf(0.3, [], { exportRate: 0.3 }), efficiency: 0.8 });
   assert.ok(daysTogether(days, 3).saved < 0);

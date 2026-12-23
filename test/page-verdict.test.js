@@ -40,7 +40,7 @@ test('one quote, every verdict', () => {
 
 test('the reason for saving nothing fits the plan', () => {
   assert.match(say([[5000, 0, null]], { plan: planOf(0.3, [], { exportRate: 0.3 }) }).lead, /paid as much for spare solar/);
-  assert.match(say([[5000, 0, null]]).lead, /does not cover the power it loses/);
+  assert.match(say([[5000, 0, null]]).lead, /^What the battery gives back is worth no more than what goes into it\.$/);
 });
 
 test('doubtful data softens the headline and says why', () => {
@@ -62,11 +62,20 @@ test('a price that is being tried is named in the headline', () => {
   assert.equal(at(9999, 4740, 21.4), 'At £9,999, this battery would not pay for itself before its warranty ends.');
 });
 
-test('a way to run the battery other than the usual is part of the answer', () => {
-  const result = resultOf([[6100, 7044, 8.5]]);
-  for (const quote of result.quotes) Object.assign(quote, { best: 'highest', strategies: { highest: quote.strategies.any } });
-  const { lead } = describeAnswer(rankQuotes(result), result, planOf(0.3), 'dollar');
-  assert.ok(lead.endsWith(`This is with the battery ${WAYS.highest.how}.`));
+test('the answer says how the battery is run, if there is a choice', () => {
+  const lead = (best, ...list) => {
+    const result = { ...resultOf(list), strategies: Object.keys(WAYS) };
+    for (const quote of result.quotes) Object.assign(quote, { best, strategies: { [best]: quote.strategies.any } });
+    return describeAnswer(rankQuotes(result), result, planOf(0.3), 'dollar').lead;
+  };
+  for (const best of ['any', 'highest', 'above-lowest']) {
+    assert.ok(lead(best, [6100, 7044, 8.5]).endsWith(`This is with the battery ${WAYS[best].how}.`));
+    assert.ok(lead(best, [6100, 7044, 8.5, 'Small'], [12000, 7445, 17.7]).endsWith(`This is with “Small” ${WAYS[best].how}.`));
+  }
+  assert.match(lead('grid', [6100, 7044, 8.5]), /This is with the battery set to use stored power at the highest rate and fill up from the grid before it\. Ask the installer/);
+  assert.ok(lead('any', [6100, 0, null]).endsWith('That is the same whichever way it is run.'));
+  assert.ok(lead('any', [6100, 0, null], [7000, 0, null]).endsWith('That is the same whichever way they are run.'));
+  // With one way there is nothing to choose.
   assert.doesNotMatch(say([[6100, 7044, 8.5]]).lead, /This is with/);
 });
 

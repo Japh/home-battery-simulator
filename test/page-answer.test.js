@@ -3,22 +3,23 @@ import assert from 'node:assert/strict';
 import { daysTogether, examineBattery, KNOWN, NO_READINGS, OUTSIDE, SKIPPED } from '../site/js/detail.js';
 import { averageDay, calculate } from '../site/js/results.js';
 import { createSchedule } from '../site/js/plan.js';
-import { DAY, toLabel } from '../site/js/time.js';
+import { DAY, timeZone, toLabel } from '../site/js/time.js';
 import {
-  addsUp, billTitle, boughtNote, dayStory, describeMonths, describeWeek, exactMoney, hourStory, hourText, partName, periodTitle, sentNote, spread, weekName
+  addsUp, billTitle, boughtByHour, boughtNote, byMonth, dayStory, describeMonths, describeWeek, exactMoney, hourStory, hourText, partName, periodTitle, sentNote, standardNote, weekName
 } from '../site/js/page/answer-words.js';
 import { runs, steps } from '../site/js/page/chart-parts.js';
 import { createCloseUps, shownQuote } from '../site/js/page/close-ups.js';
 import { STALE } from '../site/js/page/lane.js';
 import { answerAt, pricePoints, triedPrice } from '../site/js/page/price-range.js';
-import { peakName } from '../site/js/page/report-data.js';
+import { highestHours, monthlySavings, nameHours } from '../site/js/page/report-data.js';
 import { describeSavings, layOut, savingsByYear, savingsLabel, yearMarks } from '../site/js/page/savings-chart.js';
 import { hemisphereOf, seasonsOf } from '../site/js/page/seasons.js';
 import { busiestHour, dayHours, placeNames } from '../site/js/page/typical-day.js';
 import { describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
-import { gatherDays, markAt, peakQuarters, weekHours } from '../site/js/page/whole-period.js';
+import { flowsByMonth } from '../site/js/page/bill-parts.js';
+import { describePeriod, gatherDays, markAt, monthRows, peakQuarters, weekHours } from '../site/js/page/whole-period.js';
 import { dateMarks, gatherColumns, hasGaps } from '../site/js/page/year-picture.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 const dayOf = (year, month, day) => toLabel(year, month, day) / DAY;
@@ -252,7 +253,7 @@ test('a week hour by hour has the same kWh as its days', () => {
     for (const zone of ['UTC', 'Australia/Sydney']) {
       const { picture, days } = look(YEAR, { strategy, zone });
       const offset = picture.first - days.first;
-      for (const start of [0, 90, 274]) { // some weeks have a change of clocks
+      for (const start of [0, 100, 274]) { // clocks go forward in the last of them
         const hours = weekHours(picture, start, 7);
         const week = daysTogether(days, start + offset, 7);
         const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-3, `${strategy}, ${zone}, ${start}: ${actual} is not ${expected}`);
@@ -274,8 +275,11 @@ test('peak hours of a week follow the plan and the clocks', () => {
   const plan = planOf(0.2, [period(0.4, 15, 21, { days: [1, 2, 3, 4, 5] })]);
   // Monday 7 April 2025, after clocks in Sydney went back on Sunday.
   for (const zone of ['UTC', 'Australia/Sydney']) {
-    assert.deepEqual(peakQuarters(createSchedule(plan, zone), zone, dayOf(2025, 4, 4), 4), [[60, 24], [96 * 3 + 60, 24]], zone);
+    assert.deepEqual(peakQuarters(createSchedule(plan, zone), zone, dayOf(2025, 4, 4), 4), { bands: [[60, 24], [96 * 3 + 60, 24]], name: 'Highest rate' }, zone);
   }
+  // A plan on standard time has its hours one later on the wall in daylight saving.
+  const standard = createSchedule({ ...plan, clock: 'standard' }, 'Australia/Sydney');
+  assert.deepEqual(peakQuarters(standard, 'Australia/Sydney', dayOf(2025, 4, 4), 4).bands, [[64, 24], [96 * 3 + 60, 24]]);
 });
 
 test('steps and runs', () => {
@@ -288,20 +292,19 @@ test('steps and runs', () => {
 const AUSTRALIA = seasonsOf('Australia/Hobart');
 
 test('what is said about the power bought and sent is true for the figures', () => {
-  const months = (list) => ({ months: list, hours: new Array(24).fill(0) });
-  const winter = months([0, 0, 0, 0, 0, 30, 30, 30, 0, 10, 0, 0]);
-  const even = months(new Array(12).fill(10));
-  const evening = { months: [], hours: new Array(24).fill(0).map((_, hour) => (hour >= 17 && hour < 20 ? 10 : 0.1)) };
-  const say = (rest) => plain(boughtNote({ side: 'with', without: 200, withIt: 100, bought: evening, left: even, seasons: AUSTRALIA, ...rest }));
+  const winter = [0, 0, 0, 0, 0, 30, 30, 30, 0, 10, 0, 0];
+  const even = new Array(12).fill(10);
+  const evening = new Array(24).fill(0).map((_, hour) => (hour >= 17 && hour < 20 ? 10 : 0.1));
+  const say = (rest) => plain(boughtNote({ side: 'with', without: 200, withIt: 100, hours: evening, left: even, seasons: AUSTRALIA, ...rest }));
   assert.equal(say({}), '50% less than without the battery.');
   assert.equal(say({ left: winter }), '50% less than without the battery. More than half of what is left is bought in winter.');
   assert.equal(say({ left: winter, seasons: seasonsOf('Asia/Tokyo') }), '50% less than without the battery. More than half of what is left is bought from June to August.');
   assert.equal(say({ withIt: 214, left: winter }), '7% more than without the battery.');
   assert.equal(say({ withIt: 200 }), 'About the same as without the battery.');
-  assert.equal(say({ withIt: 0, left: months(new Array(12).fill(0)) }), '100% less than without the battery.');
+  assert.equal(say({ withIt: 0, left: new Array(12).fill(0) }), '100% less than without the battery.');
   assert.equal(say({ without: 0, withIt: 0 }), 'No power was bought without the battery either.');
   assert.equal(say({ side: 'without' }), 'At least half of it was between 5 pm and 7 pm.');
-  assert.equal(say({ side: 'without', bought: { hours: new Array(24).fill(1) } }).startsWith('At least half of it was between'), true);
+  assert.equal(say({ side: 'without', hours: new Array(24).fill(1) }), 'It was spread through the day.');
   assert.equal(say({ side: 'without', without: 0 }), 'No power was bought from the grid.');
   const sent = (side, without, withIt) => sentNote({ side, without, withIt, feedIn: '5c' });
   assert.equal(sent('without', 10, 4), 'Spare solar, earning 5c a kWh.');
@@ -310,18 +313,41 @@ test('what is said about the power bought and sent is true for the figures', () 
   for (const side of ['without', 'with']) assert.equal(sent(side, 0, 0), 'This home sends no solar to the grid.');
 });
 
-test('the spread of the power adds up to all of it', () => {
-  const { typical, days } = look(YEAR);
-  const { months, hours } = spread(typical, (sums, i) => sums.import[i]);
-  assertClose(assert, total(months), daysTogether(days, 0, days.count).without.import);
-  assertClose(assert, total(hours), total(months));
-  assert.deepEqual(hours.map((value, hour) => (value > 0 ? hour : null)).filter((hour) => hour !== null), [8, 18, 19]);
+test('the power bought is counted on the clock of the picture, whatever the clock of the plan', () => {
+  // 2 kWh at 6 pm on Sydney clocks, all year.
+  const { toLocal } = timeZone('Australia/Sydney');
+  const start = toLabel(2024, 12, 31, 14 * 60);
+  const readings = readingsFrom(start, 60, Array.from({ length: 365 * 24 }, (_, i) => (toLocal(start + i * 60) % DAY === 18 * 60 ? 2 : 0)));
+  for (const clock of ['local', 'standard']) {
+    const details = look(readings, { zone: 'Australia/Sydney', plan: { ...TWO_RATES, clock } });
+    const { bought } = describePeriod(details, 'without', { seasons: AUSTRALIA, feedIn: '5c' });
+    assert.equal(plain(bought), 'At least half of it was between 6 pm and 7 pm.', clock);
+    assertClose(assert, boughtByHour(details.picture)[18], 730);
+    assertClose(assert, total(byMonth(details.days.first, details.days.without.import)), 730);
+  }
+});
+
+test('the months in the table of the period say if something is missing', () => {
+  const readings = keep(hourlyReadings('2025-01-10', '2025-04-01', () => ({ 18: 1 })), (date) => date.getUTCMonth() !== 1 || date.getUTCDate() !== 9);
+  assert.deepEqual(monthRows(look(readings)).map(([name]) => name), ['January 2025 (part)', 'February 2025 (part missing)', 'March 2025']);
+  // The file ends an hour into the last day of March.
+  const cut = readingsFrom(toLabel(2025, 3, 1), 60, new Array(30 * 24 + 1).fill(1));
+  assert.deepEqual(monthRows(look(cut)).map(([name]) => name), ['March 2025 (part)']);
+});
+
+test('the hour that comes twice as clocks go back is drawn as an average, and does not stretch the scale', () => {
+  const start = toLabel(2024, 12, 31, 14 * 60);
+  const { picture, days } = look(readingsFrom(start, 60, new Array(365 * 24).fill(1)), { zone: 'Australia/Sydney', plan: planOf(0.2) });
+  assert.deepEqual(picture.hour, { up: 1, down: 0 });
+  const hours = weekHours(picture, dayOf(2025, 4, 6) - picture.first, 1);
+  assert.deepEqual(hours.home, new Array(24).fill(1));
+  assert.equal(daysTogether(days, dayOf(2025, 4, 6) - days.first, 1).without.import, 25); // the day has all of it
 });
 
 // ---- One week
 
 test('the story of a week fits what happened', () => {
-  const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, fullDays: 6, missing: 0 };
+  const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, fullDays: 6, missing: 0, gained: 0 };
   const say = (rest) => {
     const { amount, about, story } = describeWeek({ ...week, ...rest }, '$');
     return [amount, about, story];
@@ -329,10 +355,11 @@ test('the story of a week fits what happened', () => {
   assert.deepEqual(say({}), ['$20.71', 'saved in these seven days', 'The battery fills up on six of these seven days.']);
   assert.equal(say({ fullDays: 7 })[2], 'The battery fills up every day.');
   assert.equal(say({ fullDays: 0 })[2], 'The battery does not fill up on any of these days.');
-  assert.match(say({ with: { import: 60, export: 5 } })[2], /^Nearly all the spare solar is stored, but/);
+  assert.equal(say({ with: { import: 60, export: 5 } })[2], 'Nearly all the spare solar goes into the battery.');
   assert.match(say({ with: { import: 5, export: 18 } })[2], /^The battery supplies nearly everything/);
   assert.match(say({ gridCharge: 30 })[2], /^The battery took 30 kWh from the grid at the lowest rate/);
-  assert.deepEqual(say({ saved: -1.5 }), ['$1.50', 'more than without the battery in these seven days', 'The battery cost more to run than it saved.']);
+  assert.deepEqual(say({ saved: -1.5 }), ['$1.50', 'more than without the battery in these seven days', 'What the battery gave back was worth less than what went into it.']);
+  assert.match(say({ saved: -1.5, gained: 4 })[2], / The battery ends with more stored than at the start, to use later\.$/);
   assert.deepEqual(say({ saved: -0.001, without: { import: 78, export: 0 }, with: { import: 78, export: 0 } }), ['$0.00', 'saved in these seven days', 'There was no spare solar to store.']);
   assert.equal(say({ with: { import: 78, export: 83 } })[2], 'The battery took in almost nothing.');
   assert.deepEqual(say({ missing: 300 }).slice(1), ['saved in the readings there are for these seven days', 'Some readings are missing, so this is not the whole amount. The battery fills up on six of these seven days.']);
@@ -389,24 +416,42 @@ test('the story of a day and of an hour', () => {
   const none = at(0, 0, 0);
   const day = (rest) => plain(dayStory({ supplied: at(17, 21, 1), stored: at(9, 13, 1), charged: none, ...rest }));
   assert.equal(day({}), 'Most of the spare solar that is stored goes into the battery between 9 am and 12 pm. Most of what the battery supplies is used between 5 pm and 8 pm.');
-  assert.match(day({ stored: none, charged: at(1, 3, 2) }), /^It fills up from the grid mostly between 1 am and 3 am\. Most of what/);
+  assert.match(day({ stored: none, charged: at(1, 3, 2) }), /^Most of what it takes from the grid goes in between 1 am and 3 am\. Most of what/);
   assert.equal(day({ supplied: none, stored: none }), 'The battery does almost nothing on a day like this.');
-  assert.match(day({ supplied: none }), /^The battery fills up but gives almost nothing back/);
+  assert.match(day({ supplied: none }), /^The battery charges, but gives almost nothing back/);
   const hour = (rest) => hourStory({ supplied: 0, stored: 0, charged: 0, rate: 0.44, feedIn: 0.05, currency: { id: 'dollar', symbol: '$' }, ...rest });
   assert.equal(hour({ supplied: 1.56 }), 'The battery avoids about 69c of bought power in this hour.');
   assert.equal(hour({ supplied: 5 }), 'The battery avoids about $2.20 of bought power in this hour.');
   assert.equal(hour({ supplied: 1.56, rate: null }), 'The battery supplies power that would have been bought.');
   assert.equal(hour({ stored: 1 }), 'Solar that would earn 5c a kWh is kept for later.');
   assert.equal(hour({ stored: 1, feedIn: 0 }), 'Solar that would earn nothing is kept for later.');
-  assert.equal(hour({ charged: 1, stored: 1 }), 'The battery fills up from the grid.');
+  assert.equal(hour({ charged: 1, stored: 1 }), 'The battery charges from the grid.');
   assert.equal(hour({}), 'The battery makes little difference in this hour.');
 });
 
-test('the highest rate has the name from the plan, if there is one', () => {
-  assert.deepEqual(peakName(TWO_RATES), { rate: 'Peak', hours: 'Peak hours' });
-  assert.deepEqual(peakName(planOf(0.2, [period(0.4, 1, 2, { name: 'Peak' }), period(0.4, 5, 6, { name: 'Evening' })])), { rate: 'Highest rate', hours: 'Highest rate' });
-  assert.deepEqual(peakName(planOf(0.4, [period(0.1, 1, 2, { name: 'Off-peak' })])), { rate: 'Highest rate', hours: 'Highest rate' });
-  assert.equal(peakName(planOf(0.2, [period(0.4, 1, 2, { name: 'Off-peak' })])).hours, 'Highest rate');
+test('hours at the highest rate have a name only if it is that of all of them', () => {
+  assert.deepEqual(nameHours(new Set(['Peak'])), { rate: 'Peak', hours: 'Peak hours' });
+  assert.deepEqual(nameHours(new Set(['Off-peak'])), { rate: 'Off-peak', hours: 'Highest rate' });
+  for (const names of [[], [null], ['Peak', null], ['Peak', 'Evening']]) assert.deepEqual(nameHours(new Set(names)), { rate: 'Highest rate', hours: 'Highest rate' });
+});
+
+test('the hours that are marked have the name and the price that they have in those months', () => {
+  const plan = planOf(0.2, [period(0.5, 15, 21, { name: 'Peak', months: [12, 1, 2] }), period(0.3, 16, 20, { name: 'Shoulder', months: [6, 7, 8] })]);
+  assert.deepEqual(highestHours(plan, [12, 1, 2], 'all'), { bands: [[900, 1260]], rate: 0.5, name: 'Peak' });
+  assert.deepEqual(highestHours(plan, [6, 7, 8], 'all'), { bands: [[960, 1200]], rate: 0.3, name: 'Shoulder' });
+  assert.deepEqual(highestHours(plan, [4], 'all').bands, []);
+  assert.deepEqual(highestHours(plan, null, 'all').bands, []); // not all alike
+  // The rate for all other times is the highest, or two names share it.
+  assert.equal(highestHours(planOf(0.4, [period(0.1, 0, 6, { name: 'Night' })]), null, 'all').name, 'Highest rate');
+  assert.equal(highestHours(planOf(0.2, [period(0.4, 6, 9, { name: 'Peak' }), period(0.4, 9, 11, { name: 'Evening' })]), null, 'all').name, 'Highest rate');
+  const names = (month) => peakQuarters(createSchedule(plan, 'UTC'), 'UTC', dayOf(2025, month, 8), 7);
+  assert.deepEqual([names(1).name, names(7).name, names(7).bands.length, names(4).bands.length], ['Peak hours', 'Highest rate', 7, 0]);
+});
+
+test('standard time is named with how far the clock on the wall is ahead', () => {
+  assert.deepEqual(standardNote(60).map(plain), ['Hours are in standard time, like your plan.', 'During daylight saving, the clock on the wall is 1 hour ahead.']);
+  assert.match(standardNote(30)[1], /30 minutes ahead/);
+  assert.deepEqual([hourText(18, 60), hourText(23, 60), hourText(18, 30)].map(plain), ['7 pm to 8 pm', '12 am to 1 am', '6:30 pm to 7:30 pm']);
 });
 
 // ---- The bill and the months
@@ -415,8 +460,11 @@ test('the heading of the bill says which way it goes', () => {
   assert.equal(billTitle(1679.2, 892.4, '$'), 'Your bill falls from $1,679 to $892 a year');
   assert.equal(billTitle(900, 1000, '$'), 'Your bill rises from $900 to $1,000 a year');
   assert.equal(billTitle(900.2, 899.8, '$'), 'Your bill stays at $900 a year');
-  assert.equal(billTitle(300, -40, '$'), 'Your bill falls from $300 to a credit of $40 a year');
-  assert.equal(billTitle(-343, -799, '£'), 'Your bill falls from a credit of £343 to a credit of £799 a year');
+  assert.equal(billTitle(300, -40, '$'), 'Your yearly bill of $300 becomes a credit of $40');
+  assert.equal(billTitle(-50, 20, '$'), 'Your yearly credit of $50 becomes a bill of $20');
+  assert.equal(billTitle(-343, -799, '£'), 'Your credit grows from £343 to £799 a year');
+  assert.equal(billTitle(-799, -343, '£'), 'Your credit shrinks from £799 to £343 a year');
+  assert.equal(billTitle(-50.2, -49.8, '$'), 'Your credit stays at $50 a year');
   assert.equal(billTitle(3, -0.3, '$'), 'Your bill falls from $3 to $0 a year');
 });
 
@@ -429,7 +477,8 @@ test('parts of the bill are named, and rounding is noticed', () => {
 });
 
 test('the heading of the months is true for the savings', () => {
-  const say = (saved, spare = new Array(12).fill(1), stored = spare, seasons = AUSTRALIA) => describeMonths(saved.map((amount) => ({ saved: amount })), seasons, { spare, stored });
+  const say = (saved, spare = new Array(12).fill(1), stored = spare, seasons = AUSTRALIA, { estimated = [], gives = stored } = {}) =>
+    describeMonths(saved.map((amount, m) => ({ saved: amount, estimated: estimated.includes(m + 1) })), seasons, { spare, stored, gives }, '$');
   const dip = [67, 66, 74, 82, 67, 37, 48, 63, 64, 78, 73, 69];
   const sun = [9, 8, 7, 6, 4, 2, 2, 4, 6, 7, 8, 9];
   assert.equal(say(dip).reason, null);
@@ -438,10 +487,30 @@ test('the heading of the months is true for the savings', () => {
   assert.equal(say(dip, sun, sun, seasonsOf('Asia/Tokyo')).title, 'It saves you less from June to August');
   assert.equal(say([21, 22, 32, 40, 49, 51, 54, 53, 45, 37, 29, 24]).title, 'It saves you less in summer');
   assert.equal(say(new Array(12).fill(50)).title, 'It saves you about the same every month');
-  assert.equal(say(new Array(12).fill(0.2)).title, 'It saves you nothing in any month');
+  assert.equal(say(new Array(12).fill(0.001)).title, 'It saves you nothing in any month');
+  assert.equal(say(new Array(12).fill(0.45)).title, 'It changes your bill by less than $1 in every month'); // $5 a year
   assert.equal(say(new Array(12).fill(-3)).title, 'What it does to your bill each month');
   // A month outside the season is lower than the season.
   assert.equal(say([67, 66, 74, 5, 67, 37, 48, 63, 64, 78, 73, 69]).title, 'What it saves you each month');
+  // A battery that gives back as much as ever has another reason.
+  assert.equal(say(dip, sun, sun, AUSTRALIA, { gives: new Array(12).fill(1) }).reason, null);
+  // Months with too little data are no ground for a claim.
+  const but = (list, ...months) => list.map((value, m) => (months.includes(m + 1) ? null : value));
+  assert.equal(say(dip, but(sun, 6), but(sun, 6), AUSTRALIA, { estimated: [6] }).reason, 'There is less spare solar to store then, so the battery has less to give back.');
+  assert.equal(say(dip, but(sun, 6, 7), but(sun, 6, 7)).reason, null);
+  assert.equal(say(dip, sun, sun, AUSTRALIA, { estimated: [6, 7] }).title, 'What it saves you each month');
+  assert.equal(say(dip, sun, sun, AUSTRALIA, { estimated: [1, 2, 3, 4] }).title, 'What it saves you each month');
+});
+
+test('a month without data does not make a season look dark', () => {
+  // The same sun all year, less use in winter, and no readings in June.
+  const readings = keep(hourlyReadings('2025-01-01', '2026-01-01', (date) => ({ 18: [5, 6, 7].includes(date.getUTCMonth()) ? 1 : 5 }), () => ({ 12: 6 })), (date) => date.getUTCMonth() !== 5);
+  const { days } = look(readings);
+  const flows = flowsByMonth(days);
+  assert.deepEqual(flows.spare, [6, 6, 6, 6, 6, null, 6, 6, 6, 6, 6, 6]);
+  const result = calculate({ readings, coverage: fullCoverage(readings), plan: TWO_RATES, zone: 'UTC', quotes: [{ ...quoteAt(6000), ...BATTERY }], efficiency: 0.9, wear: 0 });
+  const { title, reason } = describeMonths(monthlySavings(result, result.quotes[0].strategies.any), AUSTRALIA, flows, '$');
+  assert.deepEqual([title, reason], ['It saves you less in winter', null]);
 });
 
 // ---- The details behind the charts

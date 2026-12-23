@@ -1,7 +1,7 @@
 // The sentences beside the charts of an answer. Each is only said when the figures it is about make it true.
 
 import { DAY, labelParts } from '../time.js';
-import { clockTime, dateRange, groupDigits, MONTHS, money, numberWord, percent, shortMonth, shownDollars } from './format.js';
+import { clockTime, dateRange, duration, groupDigits, MONTHS, money, numberWord, percent, shortMonth, shownDollars } from './format.js';
 import { busiestHours, hoursText } from './meter-entry.js';
 import { centsText } from './plan-entry.js';
 
@@ -25,31 +25,35 @@ export function periodTitle(first, count) {
   return `${from.year === to.year && from.month === to.month ? '' : `${start} to `}${shortMonth(to.month)} ${to.year} at the meter`;
 }
 
-// kWh by calendar month and by hour of the day, from the typical days of examineBattery(). `amount` picks from the sums.
-export function spread({ slotMinutes, sums }, amount) {
-  const slots = DAY / slotMinutes;
-  const [months, hours] = [new Array(12).fill(0), new Array(24).fill(0)];
-  for (let i = 0; i < sums.import.length; i++) {
-    const value = amount(sums, i);
-    months[Math.floor(i / slots / 2)] += value;
-    hours[Math.floor(((i % slots) * slotMinutes) / 60)] += value;
-  }
-  return { months, hours };
+// Totals by calendar month of a list with a value for each day from day number `first`.
+export function byMonth(first, list) {
+  const months = new Array(12).fill(0);
+  list.forEach((value, i) => { months[labelParts((first + i) * DAY).month - 1] += value; });
+  return months;
+}
+
+// kWh bought by hour of the day on the home's own clock, from the picture of the period. The hour that comes twice as clocks
+// go back counts in full.
+export function boughtByHour({ import: bought, slots, slotMinutes }) {
+  const hours = new Array(24).fill(0);
+  bought.forEach((value, cell) => { hours[Math.floor(((cell % slots) * slotMinutes) / 60)] += value; });
+  return hours;
 }
 
 const change = (without, withIt) => (without === 0 ? 0 : 1 - withIt / without);
 
-// What to say about the power bought. `left` is the spread of what is bought with the battery, and `bought` without it.
-export function boughtNote({ side, without, withIt, bought, left, seasons }) {
+// What to say about the power bought. `hours` is what is bought without the battery in each hour, and `left` with it in
+// each month.
+export function boughtNote({ side, without, withIt, hours, left, seasons }) {
   if (side === 'without') {
     if (without === 0) return 'No power was bought from the grid.';
-    const busiest = busiestHours(bought.hours, 0.5);
+    const busiest = busiestHours(hours, 0.505); // a little over half, as a first or last hour of the period may not be in the picture
     return busiest.length <= 12 ? `At least half of it was between ${hoursText(busiest)}.` : 'It was spread through the day.';
   }
   if (without === 0) return 'No power was bought without the battery either.';
   const less = change(without, withIt);
   const than = Math.abs(less) < 0.005 ? 'About the same as without the battery.' : `${percent(Math.abs(less))} ${less > 0 ? 'less' : 'more'} than without the battery.`;
-  const season = seasons.find(({ months }) => sum(months.map((month) => left.months[month - 1])) > withIt / 2);
+  const season = seasons.find(({ months }) => sum(months.map((month) => left[month - 1])) > withIt / 2);
   return less > 0.05 && season && withIt > 0 ? `${than} More than half of what is left is bought ${season.when}.` : than;
 }
 
@@ -72,7 +76,7 @@ const inDays = (length) => (length === 1 ? 'this day' : `these ${numberWord(leng
 
 // The amount and what it is, for some days in a row from daysTogether(): { amount, about, story }.
 export function describeWeek(week, symbol) {
-  const { saved, length, without, with: withIt, gridCharge, fullDays, missing } = week;
+  const { saved, length, without, with: withIt, gridCharge, fullDays, missing, gained } = week;
   const cents = Math.round(saved * 100);
   const isEmpty = missing >= length * DAY - 60;
   if (isEmpty) return { amount: 'No readings', about: `in ${inDays(length)}`, story: 'There is nothing to work out here.' };
@@ -83,10 +87,10 @@ export function describeWeek(week, symbol) {
   const stored = without.export - withIt.export;
   const kWh = (value) => `${groupDigits(value)} kWh`;
   if (stored + gridCharge < 0.05) texts.push(without.export < 0.05 ? 'There was no spare solar to store.' : 'The battery took in almost nothing.');
-  else if (cents < 0) texts.push('The battery cost more to run than it saved.');
+  else if (cents < 0) texts.push(`What the battery gave back was worth less than what went into it.${gained >= 0.05 ? ' The battery ends with more stored than at the start, to use later.' : ''}`);
   else if (gridCharge >= 0.5) texts.push(`The battery took ${kWh(gridCharge)} from the grid at the lowest rate, to use when power costs more.`);
   else if (withIt.import < without.import * 0.15) texts.push('The battery supplies nearly everything the home would have bought.');
-  else if (withIt.export < without.export * 0.15) texts.push('Nearly all the spare solar is stored, but there is not enough of it to replace all the power bought.');
+  else if (withIt.export < without.export * 0.15) texts.push('Nearly all the spare solar goes into the battery.');
   else if (fullDays === length) texts.push(length === 1 ? 'The battery fills up.' : 'The battery fills up every day.');
   else if (fullDays > 0) texts.push(`The battery fills up on ${numberWord(fullDays)} of ${inDays(length)}.`);
   else texts.push('The battery does not fill up on any of these days.');
@@ -95,6 +99,10 @@ export function describeWeek(week, symbol) {
 
 // ---- A typical day
 
+// A typical day is on the plan's clock, so that its hours line up with the rates. Where the clocks move and the plan stays on
+// standard time, `ahead` is how many minutes the clock on the wall is ahead in daylight saving.
+export const standardNote = (ahead) => ['Hours are in standard time, like your plan.', `During daylight saving, the clock on the wall is ${duration(ahead)} ahead.`];
+
 const MUCH = 0.05; // kWh in an hour, or it is not worth a sentence
 
 // How a day goes, from the kWh in each hour of dayHours().
@@ -102,9 +110,9 @@ export function dayStory({ supplied, stored, charged }) {
   const busy = (hours) => (sum(hours) < 0.1 ? null : busiestHours(hours, 0.7));
   const between = (found) => (found.length === 24 ? 'through the whole day' : `between ${hoursText(found)}`);
   const [used, solar, grid] = [supplied, stored, charged].map(busy);
-  if (!used) return solar || grid ? 'The battery fills up but gives almost nothing back on a day like this.' : 'The battery does almost nothing on a day like this.';
+  if (!used) return solar || grid ? 'The battery charges, but gives almost nothing back on a day like this.' : 'The battery does almost nothing on a day like this.';
   return [
-    solar && `Most of the spare solar that is stored goes into the battery ${between(solar)}.`, grid && `It fills up from the grid mostly ${between(grid)}.`,
+    solar && `Most of the spare solar that is stored goes into the battery ${between(solar)}.`, grid && `Most of what it takes from the grid goes in ${between(grid)}.`,
     `Most of what the battery supplies is used ${between(used)}.`
   ].filter(Boolean).join(' ');
 }
@@ -115,19 +123,21 @@ export function hourStory({ supplied, stored, charged, rate, feedIn, currency })
   if (supplied >= MUCH && costs !== 0) {
     return costs === null ? 'The battery supplies power that would have been bought.' : `The battery avoids about ${costs < 100 ? centsText(costs / 100, currency.id) : exactMoney(costs / 100, currency.symbol)} of bought power in this hour.`;
   }
-  if (charged >= MUCH) return 'The battery fills up from the grid.';
+  if (charged >= MUCH) return 'The battery charges from the grid.';
   if (stored >= MUCH) return feedIn > 0 ? `Solar that would earn ${centsText(feedIn, currency.id)} a kWh is kept for later.` : 'Solar that would earn nothing is kept for later.';
   return 'The battery makes little difference in this hour.';
 }
 
 // ---- The bill
 
-const billAmount = (value, symbol) => (shownDollars(value) < 0 ? `a credit of ${money(-value, symbol)}` : money(value, symbol));
-
+// "Your bill falls from $1,679 to $892 a year". A bill below zero is a credit, which grows as the bill falls.
 export function billTitle(without, withIt, symbol) {
-  const difference = shownDollars(withIt) - shownDollars(without);
-  if (difference === 0) return `Your bill stays at ${billAmount(without, symbol)} a year`;
-  return `Your bill ${difference < 0 ? 'falls' : 'rises'} from ${billAmount(without, symbol)} to ${billAmount(withIt, symbol)} a year`;
+  const [before, after] = [without, withIt].map(shownDollars);
+  const [was, now] = [before, after].map((value) => money(Math.abs(value), symbol));
+  if (before < 0 && after < 0) return before === after ? `Your credit stays at ${was} a year` : `Your credit ${after < before ? 'grows' : 'shrinks'} from ${was} to ${now} a year`;
+  if (before < 0) return `Your yearly credit of ${was} becomes a bill of ${now}`;
+  if (after < 0) return `Your yearly bill of ${was} becomes a credit of ${now}`;
+  return before === after ? `Your bill stays at ${was} a year` : `Your bill ${after < before ? 'falls' : 'rises'} from ${was} to ${now} a year`;
 }
 
 // Do the whole dollars shown for the parts add up to those shown for the bill?
@@ -142,27 +152,44 @@ export function partName({ kind, name }, isOnly) {
 
 // ---- Month by month
 
-const average = (list, months) => sum(months.map((month) => list[month - 1])) / months.length;
+const ENOUGH = { season: 2, others: 6 }; // months with data, to say how a season differs from the rest
+const average = (list) => (list.length === 0 ? null : sum(list) / list.length);
 
-// A heading for the savings in each month that fits them, and a reason if the data shows one: { title, reason }.
-// `spare` and `stored` have the kWh of spare solar and of stored solar on an average day of each month.
-export function describeMonths(months, seasons, { spare, stored }) {
+// A heading for the savings in each month that fits them, and a reason if the data shows one: { title, reason }. `months` are
+// from monthlySavings(). `flows` has kWh on an average day of each month, null where there is too little data: `spare` solar,
+// what is `stored` of it, and what the battery `gives`.
+export function describeMonths(months, seasons, flows, symbol) {
   const saved = months.map((month) => month.saved);
   const whole = saved.map(shownDollars);
-  const mean = sum(saved) / 12;
-  if (whole.every((amount) => amount === 0)) return { title: 'It saves you nothing in any month', reason: null };
-  if (mean <= 0) return { title: 'What it does to your bill each month', reason: null };
-  if (Math.max(...whole) - Math.min(...whole) <= mean * 0.15) return { title: 'It saves you about the same every month', reason: null };
-  const [low] = seasons.map((season) => ({ season, value: average(saved, season.months) })).sort((a, b) => a.value - b.value);
+  if (whole.every((amount) => amount === 0)) {
+    return { title: saved.every((amount) => Math.abs(amount) < 0.005) ? 'It saves you nothing in any month' : `It changes your bill by less than ${money(1, symbol)} in every month`, reason: null };
+  }
+  const yearly = sum(saved) / 12;
+  if (yearly <= 0) return { title: 'What it does to your bill each month', reason: null };
+  const plain = { title: 'What it saves you each month', reason: null };
+  // An estimated month is worked out from its neighbours, so it is no ground for saying anything.
+  const isKnown = (m) => !months[m].estimated;
+  const split = (list, season) => {
+    const known = list.map((value, m) => [value, m]).filter(([value, m]) => value !== null && isKnown(m));
+    const [inside, others] = [true, false].map((isIn) => known.filter(([, m]) => season.months.includes(m + 1) === isIn).map(([value]) => value));
+    return { inside, others, all: average([...inside, ...others]), isEnough: inside.length >= ENOUGH.season && others.length >= ENOUGH.others };
+  };
+  const parts = seasons.map((season) => ({ season, ...split(saved, season) }));
+  if (parts.some(({ isEnough }) => !isEnough)) return plain;
+  const shown = whole.filter((_, m) => isKnown(m));
+  if (shown.length === 12 && Math.max(...shown) - Math.min(...shown) <= yearly * 0.15) return { title: 'It saves you about the same every month', reason: null };
+  const [low] = parts.sort((a, b) => average(a.inside) - average(b.inside));
   // Less than in the year as a whole, and than in every month outside those three.
-  const others = saved.filter((_, m) => !low.season.months.includes(m + 1));
-  if (low.value > mean * 0.85 || low.value > Math.min(...others)) return { title: 'What it saves you each month', reason: null };
-  const short = (list) => average(list, low.season.months) < 0.85 * (sum(list) / 12);
+  if (average(low.inside) > low.all * 0.85 || average(low.inside) > Math.min(...low.others)) return plain;
+  const isShort = (list) => {
+    const { inside, all, isEnough } = split(list, low.season);
+    return isEnough && average(inside) < 0.85 * all;
+  };
   return {
     title: `It saves you less ${low.season.when}`,
-    reason: short(spare) && short(stored) ? 'There is less spare solar to store then, so the battery has less to give back.' : null
+    reason: [flows.spare, flows.stored, flows.gives].every(isShort) ? 'There is less spare solar to store then, so the battery has less to give back.' : null
   };
 }
 
-// An hour from 0 to 23, as "6 pm to 7 pm".
-export const hourText = (hour) => `${clockTime(hour * 60)} to ${clockTime((hour + 1) * 60)}`;
+// An hour from 0 to 23, as "6 pm to 7 pm", or as it is `later` by some minutes.
+export const hourText = (hour, later = 0) => [hour, hour + 1].map((at) => clockTime(at * 60 + later)).join(' to ');
