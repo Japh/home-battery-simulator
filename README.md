@@ -117,7 +117,7 @@ Any of these could change the answer:
 - Cells that include a unit, such as `1 kWh`, cannot be read. Remove the unit first.
 - Hourly files in Lord Howe Island local time cannot be converted if they cross a clock change, because clocks there move by half an hour.
 
-**Browsers tested:** Chromium. <!-- BROWSERS: update this line when Firefox and WebKit have been tested. -->
+**Browsers:** this release supports Google Chrome and Microsoft Edge on a computer. Others, such as Safari and Firefox, may work but have not been tested.
 
 If something looks wrong, please [open an issue](https://github.com/Japh/home-battery-simulator/issues). Do not attach your meter file: issues are public, and it shows when you are home.
 
