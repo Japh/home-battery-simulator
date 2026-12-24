@@ -104,6 +104,17 @@ test('a period with too little in it says so and offers all of the readings', ()
   assert.equal(derive(other).kind, 'working');
 });
 
+test('the last months of one meter are not called the last of a file with several', () => {
+  const later = dates('20260101', 400);
+  const state = finished(fileOf(6, flow('E1', THREE, stepUp, { nmi: 'HOME1' }), flow('E1', later, 0.3, { nmi: 'HOME2' })));
+  chooseNmi(state.meter, 'HOME1');
+  state.meter.noExport = 'none';
+  state.meter.period = 12;
+  const { meter } = derive(state);
+  assert.equal(describePeriod(meter), '1 January to 31 December 2025, the last 12 months of your file for this meter.');
+  assert.match(plain(describeChange(meter)), /in the last 12 months of your file for this meter, and 19\.2 kWh a day before that\./);
+});
+
 test('what part of the file is used is said as it is', () => {
   // Power sent ends a month before power bought.
   const early = finished(fileOf(5, flow('E1', THREE, stepUp), flow('B1', THREE.slice(0, -31), 0.2)));

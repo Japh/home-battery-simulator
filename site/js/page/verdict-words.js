@@ -106,7 +106,7 @@ const paybackAbout = (years) => `${years < 0.95 || years > 25 ? '' : 'about '}${
 
 function howLong(quote) {
   const { payback: years } = quote.strategies[quote.best];
-  if (years === null) return 'As it wears it saves less, and its savings would never add up to its price.';
+  if (years === null) return 'As it wears, its savings would never add up to its price.';
   if (fallsBack(quote)) return `Its savings would reach its price in ${paybackAbout(years)}, but it would add to your bills later on as it wears.`;
   return `It would take ${paybackAbout(years)}.`;
 }

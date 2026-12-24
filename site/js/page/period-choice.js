@@ -6,7 +6,10 @@ import { choice, sectionHead } from './forms.js';
 import { periodLabels, WHOLE } from './meter-entry.js';
 
 // `found` is from checkMeterEntry(), here and below.
-const lastText = (months, { exam }) => `the last ${months} months ${exam.coverage.leftOut.after > 0 ? 'with both power bought and power sent' : 'of your file'}`;
+const lastText = (months, { exam, askNmi }) => {
+  const which = exam.coverage.leftOut.after > 0 ? 'with both power bought and power sent' : 'of your file';
+  return `the last ${months} months ${which}${askNmi ? ' for this meter' : ''}`;
+};
 
 // The dates used, and what part of the file they are.
 export function describePeriod(found) {

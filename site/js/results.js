@@ -132,7 +132,7 @@ function earlyEnd({ warrantyYears, warrantyEnergy }, givenByYear) {
 export const endOf = ({ warrantyYears }, figures) => figures.earlyEnd ?? warrantyYears;
 
 // What the ways of running one battery are compared by: the savings over the warranty of each. A way that saves nothing by then counts
-// for all the quoted years, as it would otherwise look better for wearing out its warranty sooner.
+// for all the quoted years if that is worse, as it would otherwise look better for wearing out its warranty sooner.
 export function comparedSavings(quote, figures) {
   const { earlyEnd: early, warrantySavings } = figures;
   return early == null || warrantySavings > 0 ? warrantySavings : Math.min(warrantySavings, savedAfter(quote.warrantyYears, figures));

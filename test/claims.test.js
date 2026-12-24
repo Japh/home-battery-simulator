@@ -540,7 +540,7 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     [pattern('It WOULD roughly break even over its(?: (\\S+)-year)? warranty\\.'), (years) => isTerm(one, years) && isClose(one)],
     [new RegExp(`Its warranty ${EARLY}`), (length, energy) => one.isEarly && isLength(one, length) && isEnergy(one, energy)],
     [pattern('It would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.end],
-    [/As it wears it saves less, and its savings would never add up to its price\./, () => wear > 0 && one.paid === null && one.annual > 0 && one.yearly(400) < one.annual],
+    [/As it wears, its savings would never add up to its price\./, () => wear > 0 && one.paid === null && one.annual > 0],
     [pattern('Its savings would reach its price in TIME, but it would add to your bills later on as it wears\\.'), (time) => isTime(one, time) && one.paid <= one.end && one.gain < 0 && one.yearly(Math.ceil(one.end)) < 0],
     // Why nothing is saved.
     [/(?:Your plan has one rate|Your rates change with the season but not within a day), and your home sends no spare solar to the grid\. That leaves nothing for a battery to save\./, () => result.strategies.length === 1 && result.baseline.energy.export === 0 && all.every(({ annual }) => annual <= 0)],
