@@ -73,7 +73,9 @@ For each meter reading, the simulator:
 2. uses stored power in place of power you bought, after losses
 3. works out the bill with and without the battery at the rates you entered.
 
-If your rates vary by time of day it tries several ways of running the battery, including charging from the grid, and uses the one that saves most. It then scales the savings to a typical year, reduces them a little each year for wear, and compares the total over the warranty with the price.
+It also counts the small amount of power the battery uses itself, all day and night.
+
+If your rates vary by time of day it tries several ways of running the battery, including charging from the grid, and uses the one that saves most. For charging from the grid it can show a range: from filling up before every highest-rate period to buying only what a perfect forecast says is worth it. The verdict uses the first, more cautious end. A real battery could still do worse than that, and one run in another way could save more than either. It then scales the savings to a typical year, reduces them a little each year for wear, and compares the total over the warranty with the price.
 
 It will not give an answer if too much data is missing, and it says when an answer is doubtful.
 
@@ -83,10 +85,12 @@ The full rules are in the [calculation method](docs/METHOD.md).
 
 | Assumption | Starting value | For comparison |
 |---|---|---|
-| Round-trip efficiency: the share of stored power you get back | 88% | The Australian energy market operator, AEMO, [assumes 90%](https://www.aemo.com.au/-/media/files/stakeholder_consultation/consultations/nem-consultations/2025/draft-2026-fau/aemo-2025-distributed-pv-and-batteries-vpp-forecast-report.pdf) (section 4.3.7). Tesla [lists 89%](https://energylibrary.tesla.com/docs/Public/EnergyStorage/Powerwall/3/Datasheet/en-au/Powerwall-3-Datasheet-AU-EN.pdf) for a new Powerwall 3 at 25°C |
+| Round-trip efficiency: the share of stored power you get back | 88% | The Australian energy market operator, AEMO, [assumes 90%](https://www.aemo.com.au/-/media/files/stakeholder_consultation/consultations/nem-consultations/2025/draft-2026-fau/aemo-2025-distributed-pv-and-batteries-vpp-forecast-report.pdf) (section 4.3.7). Tesla [lists 89%](https://energylibrary.tesla.com/docs/Public/EnergyStorage/Powerwall/3/Datasheet/en-au/Powerwall-3-Datasheet-AU-EN.pdf) for a new Powerwall 3 at 25°C, for solar stored and then used in the home at 3.3 kW, not for charging from the grid |
 | Wear: how much less the battery saves each year | 2.5% | AEMO assumes capacity falls 1.8% a year (same report). [Measurements of 21 home batteries in Germany](https://www.nature.com/articles/s41560-024-01620-9) found about 2 to 3 percentage points a year on average |
+| Power the battery uses itself, all day and night | 20 W | [Lab tests of 21 home battery systems in Germany](https://solar.htw-berlin.de/wp-content/uploads/HTW-Energy-Storage-Inspection-2025.pdf) (slides 57 and 58) averaged 15 W when empty and 4 W when full, and the highest drew 64 W when empty. That leaves out the battery's own electronics, which makers put at [about 8 W on average](https://solar.htw-berlin.de/wp-content/uploads/HTW-Stromspeicher-Inspektion-2023.pdf) (page 24, in German) |
+| Kept for blackouts: the share of the battery that is never used from day to day | 0% | Some batteries come set to keep a share. Tesla's US setup guide [gives a default of 20%](https://energylibrary.tesla.com/docs/Public/EnergyStorage/Powerwall/3/DeviceSetupGuide/en-us/GUID-F003AB89-8B7C-435F-88F4-67C6E7F8EFDB.html) for a Powerwall 3 |
 
-Both starting values are our assumptions, not facts about your battery. If your quote gives an efficiency, use that.
+The starting values are our assumptions, not facts about your battery. If your quote gives an efficiency, use that. No source we found gives 20 W: it is a little above the plain average of the tests, because they leave out the battery's own electronics.
 
 The simulator also assumes that your future usage, solar and rates will be like the past.
 
@@ -104,7 +108,8 @@ Any of these could change the answer:
 - separately metered circuits, such as off-peak hot water
 - price rises and interest
 - any value after the warranty ends
-- backup power in a blackout
+- what backup power in a blackout is worth to you
+- lower efficiency when a battery supplies only a little power at a time, which matters most for large systems
 - short peaks inside each reading, which the meter does not show.
 
 ## Known limits

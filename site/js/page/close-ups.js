@@ -15,8 +15,8 @@ export function createCloseUps(lane, done) {
 
   async function work(answer, { id, capacity, power, best }) {
     asked = { answer, id };
-    const { exam: { readings, coverage, zone }, plan, efficiency } = answer.inputs;
-    const outcome = await lane.run('examine', { readings, coverage, zone, plan, efficiency, battery: { capacity, power }, strategy: best });
+    const { exam: { readings, coverage, zone }, plan, efficiency, ownUse, reserve } = answer.inputs;
+    const outcome = await lane.run('examine', { readings, coverage, zone, plan, efficiency, ownUse, reserve, battery: { capacity, power }, strategy: best });
     if (outcome === STALE) return;
     asked = null;
     known.get(answer).set(id, outcome.error ? { failed: true } : { details: outcome.result });

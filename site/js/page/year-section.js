@@ -30,14 +30,15 @@ export const monthRows = (months) => months.filter(({ isKnown }) => isKnown).map
 });
 
 // kWh in each hour of an average day of one month, as dayHours() in typical-day.js gives them. null where there are no readings.
-export function monthDay({ known, import: bought, export: sent, delivered, gridCharge, solarCharge }, index) {
+export function monthDay({ known, import: bought, export: sent, delivered, gridCharge, solarCharge, ownSolar, ownBought, ownStored }, index) {
   const hours = (value) => Array.from({ length: 24 }, (_, hour) => {
     const at = index * 24 + hour;
     return known[at] > 0 ? (Math.max(value(at), 0) * 60) / known[at] : null;
   });
   return {
     home: hours((at) => bought[at] - delivered[at]), supplied: hours((at) => delivered[at]), charged: hours((at) => gridCharge[at]),
-    stored: hours((at) => solarCharge[at]), sent: hours((at) => sent[at] - solarCharge[at])
+    stored: hours((at) => solarCharge[at]), sent: hours((at) => sent[at] - solarCharge[at] - ownSolar[at]),
+    ownBought: hours((at) => ownBought[at]), ownSolar: hours((at) => ownSolar[at]), own: hours((at) => ownSolar[at] + ownBought[at] + ownStored[at])
   };
 }
 
@@ -70,7 +71,7 @@ function monthCard({ details, inputs: { plan, exam: { zone } }, currency: { symb
   const { bands, name } = once(`highest ${index}`, () => highestIn(once('schedule', () => createSchedule(plan, zone)), zone, details.picture.first + month.from, month.length));
   const { saved, isMore } = costWords(month, symbol);
   const sends = month.without.export > 0;
-  const rows = [['supplied', 'Supplied by battery'], ['home', 'Still bought'], month.gridCharge > 0.01 && ['charged', 'Bought to fill the battery'], sends && ['stored', 'Stored from solar'], sends && ['sent', 'Still sent']].filter(Boolean);
+  const rows = [['supplied', 'Supplied by battery'], ['home', 'Still bought'], month.gridCharge > 0.01 && ['charged', 'Bought to fill the battery'], sends && ['stored', 'Stored from solar'], sends && ['sent', 'Still sent'], month.own > 0 && ['own', 'Used to run the battery']].filter(Boolean);
   const amount = (value) => (value === null ? 'No data' : `${value.toFixed(2)} kWh`);
   const sum = (values) => values.reduce((total, value) => total + value, 0).toFixed(1);
   const title = `A typical day in ${nameOf(month)}`;

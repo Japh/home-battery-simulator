@@ -1,10 +1,11 @@
 // "Does the size suit this home?" beside the quotes. `app` is described in main.js.
 
+import { everydayCapacity } from '../battery.js';
 import { typicalNeeds } from '../size.js';
 import { checkAmount } from './amounts.js';
 import { el, svg, unbroken } from './dom.js';
 import { frame, line, rect, text, textWidth } from './draw.js';
-import { capitalise, currencyOf, kwh, list } from './format.js';
+import { capitalise, currencyOf, kwh, list, percent } from './format.js';
 import { bullets, disclosure, section, table } from './forms.js';
 import { summerAndWinter } from './places.js';
 import { quoteName } from './quote-entry.js';
@@ -50,6 +51,8 @@ function wrap(words, width) {
   return lines;
 }
 
+const tidy = (capacity) => String(Number(capacity.toFixed(2))); // without the rounding errors of a share of it
+
 // The base of the figure over a bar: close to the bar, or above the lines that would run through it.
 export function figureBase(top, lines) {
   let at = top - 7;
@@ -88,17 +91,17 @@ export function drawSize(node, width, { seasons, batteries }) {
     });
     days[i].forEach((words, k) => figures.push(text(left + each / 2, base + 26 + k * DAY_LINE, 'middle', words, 'strong day')));
   });
-  const lines = batteries.map(({ capacity, name }) => ({ y: y(capacity), name: textWidth(name) + 20 > width ? `${capacity} kWh` : name }));
+  const lines = batteries.map(({ capacity, name }) => ({ y: y(capacity), name: textWidth(name) + 20 > width ? `${tidy(capacity)} kWh` : name }));
   const labels = placeNames(lines, taken, width);
   frame(node, width, base + 36 + (Math.max(...days.map((lines) => lines.length)) - 1) * DAY_LINE, bars, line(0, base, width, base, 'base'), lines.map((one) => rect(0, one.y - 2, width, 4, 'holds')), figures,
     labels.map(({ x, top, width: wide, name }) => [rect(x, top, wide, LABEL, 'holds-name', { rx: 8 }), text(x + wide / 2, top + 18.5, 'middle', name, 'holds-text')]));
 }
 
 // Batteries of the same size share a line.
-function batteriesOf(quotes) {
+function batteriesOf(quotes, hasReserve) {
   const bySize = Map.groupBy(quotes.filter(({ capacity }) => capacity !== undefined), ({ capacity }) => capacity);
   return [...bySize].map(([capacity, some]) => ({
-    capacity, name: quotes.length === 1 ? `Battery holds ${capacity} kWh` : `${some.length > 2 ? `${some.length} quotes` : some.map(({ short }) => short).join(', ')}: ${capacity} kWh`
+    capacity, name: quotes.length === 1 ? `${hasReserve ? 'To use each day:' : 'Battery holds'} ${tidy(capacity)} kWh` : `${some.length > 2 ? `${some.length} quotes` : some.map(({ short }) => short).join(', ')}: ${tidy(capacity)} kWh`
   }));
 }
 
@@ -119,20 +122,23 @@ export function sizeCard(app) {
   const needs = needsOf(exam);
   const names = seasonNames(summerAndWinter(exam.zone));
   const read = ({ capacity }) => checkAmount(capacity, 'capacity', '', currencyOf(plan.currency)).value;
-  const entered = quotes.list.map((quote, index) => ({ name: quoteName(quote, index), short: shorten(quoteName(quote, index)), capacity: read(quote) }));
+  const entered = quotes.list.map((quote, index) => ({ name: quoteName(quote, index), short: shorten(quoteName(quote, index)), typed: read(quote) }));
+  const reserve = checkAmount(quotes.reserve, 'reserve', '', currencyOf(plan.currency)).value ?? 0;
+  for (const one of entered) one.capacity = one.typed === undefined ? undefined : everydayCapacity(one.typed, reserve);
   const seasons = ['summer', 'winter'].filter((season) => needs[season]).map((season) => ({ day: names[season].day, short: names[season].short, inIt: names[season].inIt, needs: needs[season] }));
   const typed = entered.filter(({ capacity }) => capacity !== undefined);
   const words = entered.length > 1 && typed.length > 0 && seasons.length > 0
-    ? bullets(entered.map(({ name, capacity }) => `${name}${capacity === undefined ? '' : `, ${capacity} kWh`}: ${describeSize(needs, names, capacity)}`))
+    ? bullets(entered.map(({ name, typed: whole, capacity }) => `${name}${whole === undefined ? '' : `, ${whole} kWh`}: ${describeSize(needs, names, capacity)}`))
     : el('p', { id: 'size-text' }, unbroken(describeSize(needs, names, typed[0]?.capacity)));
+  const kept = reserve > 0 && reserve < 1 && typed.length > 0 && el('p', null, `${capitalise(percent(reserve))} is kept for blackouts, so this counts only the ${entered.length > 1 ? 'rest of each battery' : `other ${tidy(typed[0].capacity)} kWh`}.`);
   if (seasons.length === 0) return card(words);
 
-  const batteries = batteriesOf(entered);
+  const batteries = batteriesOf(entered, reserve > 0);
   const [first, ...others] = seasons;
   const isSame = others.every((one) => hoursText(one.needs.hours) === hoursText(first.needs.hours));
   const bought = isSame ? `Power bought ${hoursText(first.needs.hours)}` : `Power bought ${list(seasons.map((one) => `${hoursText(one.needs.hours)} ${one.inIt}`))}`;
   const label = `${seasons.map((one) => `${one.day}: ${kwh(one.needs.solar.typical)} of spare solar, and ${kwh(one.needs.bought.typical)} bought ${hoursText(one.needs.hours)}`).join('. ')}. ${batteries.map(({ name }) => `${name}. `).join('')}`.trim();
-  return card(words,
+  return card(words, kept,
     el('div', { class: 'chart size', role: 'img', 'aria-label': label, draw: (node, width) => drawSize(node, width, { seasons, batteries }) }),
     el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch sent' }), 'Spare solar'), el('span', null, el('i', { class: 'swatch bought-outside' }), capitalise(bought.trim()))),
     el('p', { class: 'small muted' }, 'Each figure is the middle value of the season’s days, so the two can come from different days. Spare solar is what this home sends to the grid.',

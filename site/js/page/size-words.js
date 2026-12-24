@@ -44,13 +44,15 @@ function boughtTexts(seasons, capacity) {
   });
 }
 
-// `needs` is from typicalNeeds(), `names` from seasonNames(), and `capacity` in kWh, or undefined while it is not typed.
+// `needs` is from typicalNeeds(), `names` from seasonNames(), and `capacity` in kWh, without what is
+// kept for blackouts, or undefined while it is not typed.
 export function describeSize(needs, names, capacity) {
   const all = ['summer', 'winter'].map((season) => ({ needs: needs[season], ...names[season] }));
   const seasons = all.filter((one) => one.needs);
   if (seasons.length === 0) return `Your file has too few whole days ${list(all.map(({ inIt }) => inIt), 'or')} to show a typical one.`;
   const missing = all.filter((one) => !one.needs).map(({ inIt }) => `Your file has too few whole days ${inIt} to show one.`);
   if (capacity === undefined) return ['Enter a usable capacity to compare it with a typical day.', ...missing].join(' ');
+  if (capacity === 0) return ['All of the battery is kept for blackouts, so there is none to use from day to day.', ...missing].join(' ');
   const texts = seasons.map((one) => solarText(one.needs, capacity));
   const solar = seasons.length === 2 && texts[0] === texts[1] ? [`${capitalise(seasons[0].inIt)} and ${seasons[1].inIt}, ${texts[0]}.`]
     : seasons.map(({ inIt }, i) => `${capitalise(inIt)} ${texts[i]}.`);

@@ -5,7 +5,7 @@ import { judge } from '../site/js/verdict.js';
 import { describeCoverage, describeGaps, gapDates, whyNothingShown } from '../site/js/page/missing.js';
 import { monthShares } from '../site/js/page/meter-entry.js';
 import { placeGaps } from '../site/js/page/year-picture.js';
-import { fullCoverage, hourlyReadings, keep, planOf, utc } from './helpers.js';
+import { fullCoverage, hourlyReadings, keep, PLAIN, planOf, utc } from './helpers.js';
 
 const plain = (text) => text?.replaceAll('\u00A0', ' ') ?? null;
 const HOUR = 60;
@@ -21,7 +21,7 @@ function examOf(from, to, test = () => true, zone = 'UTC', offsetMinutes = 0) {
     coverage.missingMinutes += Math.max(start - last, 0);
     last = start + HOUR;
   }
-  const { dataQuality } = calculate({ readings, coverage, plan: planOf(0.3), zone, quotes: [], efficiency: 1, wear: 0 });
+  const { dataQuality } = calculate({ readings, coverage, plan: planOf(0.3), zone, quotes: [], efficiency: 1, ...PLAIN, wear: 0 });
   return { readings, coverage, quality: dataQuality, zone, offsetMinutes };
 }
 const between = (from, to) => (date) => date < new Date(from) || date >= new Date(to);

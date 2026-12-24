@@ -4,8 +4,9 @@ import { addsUp, billTitle, byMonth, describeMonths, partName } from './answer-w
 import { drawMonths } from './charts.js';
 import { el } from './dom.js';
 import { frame, rect } from './draw.js';
-import { money, MONTHS } from './format.js';
+import { capitalise, money, MONTHS, shownDollars } from './format.js';
 import { bullets, disclosure, sectionHead, table } from './forms.js';
+import { forecastRange, paybackText, savingsText } from './forecast-words.js';
 import { centsText } from './plan-entry.js';
 import { monthlySavings } from './report-data.js';
 import { askInstaller, balanceText, describeWay, oneWayText, paybackShort, WAYS } from './verdict-words.js';
@@ -45,12 +46,12 @@ export function billSection({ app, details: { parts }, result, figures, inputs: 
 const FEW_DAYS = 7; // a month with less data says nothing
 
 // kWh on an average day of each calendar month, null for one with too little data: { spare, stored, gives }.
-export function flowsByMonth({ first, known, without, with: withIt, gridCharge }) {
+export function flowsByMonth({ first, known, without, with: withIt, gridCharge, ownSolar, ownBought }) {
   const days = byMonth(first, known).map((minutes) => minutes / 1440);
   const average = (list) => byMonth(first, list).map((value, m) => (days[m] < FEW_DAYS ? null : value / days[m]));
   return {
-    spare: average(without.export), stored: average(without.export.map((value, day) => value - withIt.export[day])),
-    gives: average(without.import.map((value, day) => value + gridCharge[day] - withIt.import[day]))
+    spare: average(without.export), stored: average(without.export.map((value, day) => value - withIt.export[day] - ownSolar[day])),
+    gives: average(without.import.map((value, day) => value + gridCharge[day] + ownBought[day] - withIt.import[day]))
   };
 }
 
@@ -84,28 +85,39 @@ function drawSaved(node, width, saved, most, name) {
   frame(node, width, 22, rect(0, 0, most > 0 ? (Math.max(saved, 0) / most) * width : 0, 22, name, { rx: 4 }));
 }
 
+const FIXED_WAY = 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. Buying less before those periods, even with a perfect forecast of your use and solar, would save about the same. A smarter schedule could save more, for example by using stored power at other times too.';
+const FORECAST_WAY = 'Grid charging has a range. The more cautious figures are for a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. The better ones are for buying only what a perfect forecast of your use and solar says is worth it. A smarter schedule could save more than either. The bar, the yearly bill and the end of the warranty are for the fixed rule.';
+
+// `range` is that of grid charging, or null.
+export const waysNote = (range) => (range ? FORECAST_WAY : FIXED_WAY);
+
 // `quote` may be at a price that is being tried, and `tried` says so.
 export function waysSection({ result, inputs: { plan }, currency: { symbol }, forName }, quote, tried) {
   const box = (...contents) => el('section', { id: 'ways', class: 'part', 'aria-labelledby': 'ways-title' }, contents);
   if (result.strategies.length === 1) return box(heading('ways', 'There is one way to run it'), forName(), el('p', null, oneWayText(plan)));
   const most = Math.max(...result.strategies.map((way) => quote.strategies[way].annualSavings));
   const order = [...result.strategies].sort((a, b) => quote.strategies[b].annualSavings - quote.strategies[a].annualSavings || (b === quote.best) - (a === quote.best));
+  const range = forecastRange(quote, 'grid');
+  // Whether grid charging with a forecast saves more than the way that saves the most without.
+  const isBeaten = quote.best !== 'grid' && range !== null && shownDollars(range.better.annualSavings) > shownDollars(quote.strategies[quote.best].annualSavings);
+  const without = isBeaten ? ' without a forecast' : '';
   return box(sectionHead({
     id: 'ways', title: 'How you run it matters',
-    about: [forName(), el('p', null, `Many batteries let you choose. ${most > 0 ? 'The answer above uses the way that saves the most.' : 'None of these ways would lower your bill.'}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
+    about: [forName(), el('p', null, `Many batteries let you choose. ${most > 0 ? `The answer above uses the way that saves the most${without}.` : `None of these ways would lower your bill${without}.`}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
   }),
-    el('div', { class: 'card' }, table({
+    el('div', { class: `card${range ? ' has-range' : ''}` }, table({
       label: 'Ways to run the battery', head: ['Way to run it', 'Saved in the first year', 'Yearly bill', 'Paid back', 'At end of warranty'], textual: [1],
       rows: order.map((way) => {
         const figures = quote.strategies[way];
+        const shown = way === 'grid' && range ? { saved: savingsText(range, symbol), time: capitalise(paybackText(range) ?? paybackShort(figures)) } : { saved: money(figures.annualSavings, symbol), time: paybackShort(figures) };
         const best = way === quote.best && figures.annualSavings > 0;
         return {
-          best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && el('span', { class: 'plain' }, ' (saves most)')), el('span', { class: 'about' }, describeWay(way, result.baseline))],
-            el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, most, best ? 'is-supplied' : 'is-stored') }), el('strong', null, money(figures.annualSavings, symbol))),
-            money(figures.annualBill, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
+          best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && el('span', { class: 'plain' }, ` (saves most${without})`)), el('span', { class: 'about' }, describeWay(way, result.baseline))],
+            el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, most, best ? 'is-supplied' : 'is-stored') }), el('strong', null, shown.saved)),
+            money(figures.annualBill, symbol), shown.time, balanceText(quote, figures, symbol)]
         };
       })
     })),
-    quote.best === 'grid' && bullets([askInstaller()]),
-    el('p', { class: 'small muted' }, 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. A smarter schedule could save more.'));
+    (quote.best === 'grid' || isBeaten) && bullets([askInstaller()]),
+    el('p', { class: 'small muted' }, waysNote(range)));
 }

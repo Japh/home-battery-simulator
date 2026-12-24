@@ -9,7 +9,7 @@ import { MONTHS } from '../site/js/page/format.js';
 import { describeChanges, gatherBlocks, namesOf } from '../site/js/page/year-changes.js';
 import { daysOfPicture, gatherColumns } from '../site/js/page/year-picture.js';
 import { highestIn, monthDay, monthRows } from '../site/js/page/year-section.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 const total = (list) => list.reduce((sum, value) => sum + value, 0);
@@ -22,7 +22,7 @@ function look(readings, { plan = PEAK, zone = 'UTC', battery = { capacity: 5, po
     if (start > last) coverage.gaps.push({ start: last, end: start });
     last = start + readings.minutes[i];
   });
-  return examineBattery({ readings, coverage, plan, zone, battery, strategy, efficiency });
+  return examineBattery({ readings, coverage, plan, zone, battery, strategy, efficiency, ...PLAIN });
 }
 const isSummer = (date) => [10, 11, 0, 1, 2].includes(date.getUTCMonth());
 const home = (from, to) => hourlyReadings(from, to, (date) => ({ 7: 1, 18: isSummer(date) ? 2 : 4, 19: isSummer(date) ? 1 : 4 }), (date) => ({ 11: isSummer(date) ? 3 : 1, 12: 2 }));

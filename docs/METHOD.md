@@ -106,9 +106,17 @@ The two are drawn as bars of one day only if that shows all of the difference: e
 
 ## 6. Battery
 
-Inputs: usable capacity `C` (kWh), power limit `P` (kW), round-trip efficiency `n` (more than 0, up to 1). The stored level `b` starts at 0 and carries through the whole period, including across gaps. All losses are taken on discharge.
+Inputs: usable capacity (kWh), power limit `P` (kW), round-trip efficiency `n` (more than 0, up to 1), the power the battery uses itself (watts) and the share kept for blackouts (0 to 1). The last three are the same for all quotes. The stored level `b` starts at 0 and carries through the whole period, including across gaps. All losses are taken on discharge.
 
-In an interval of `t` minutes the battery can move `p = P x t / 60` kWh, charging and discharging together. With import `I` and export `E`, in this order:
+**Kept for blackouts.** `C` below is usable capacity x (1 - the share kept). It is what the battery works with from day to day, in the rules, the charging window and the comparison with a typical day (section 7). `b` counts only the energy above what is kept. Filling that part for the first time is not charged for. Quotes still show the quoted capacity.
+
+**Power the battery uses itself.** In an interval of `t` minutes it uses `u = watts x t / 60000` kWh, at all times and whatever else it does. Only the side with the battery has this. It comes first from solar that would be sent, and the rest is added to what the home buys: with import `I` and export `E` from the meter, `E' = max(E - u, 0)` and `I' = I + max(u - E, 0)`. The rules below then run on `I'` and `E'`, so the battery may supply part of `u` as it would any other use. A quote uses this power even if its capacity or power limit is 0, or all of it is kept for blackouts. Intervals without readings are left out here as everywhere.
+
+Of what the battery gives, `u` counts as supplied first and the home second. So what the battery is said to supply is only what the home would have bought, and what it uses itself is a flow of its own: from solar, from the grid or from the battery.
+
+Makers' efficiency figures come from tests that charge and discharge at a set power, so what a battery uses while it waits is not in them and is counted here. In hours spent charging or discharging, some of it may be counted twice.
+
+In an interval of `t` minutes the battery can move `p = P x t / 60` kWh, charging and discharging together. With `I` for `I'` and `E` for `E'`, in this order:
 
 1. **Solar charge**: `s = min(E, C - b, p)`. `b += s`; export becomes `E - s`.
 2. **Grid charge**, only in a charging window of a strategy that has one: `g = min(C - b, p - s)`. `b += g`; import becomes `I + g`. There is no discharge in this interval.
@@ -126,6 +134,14 @@ In a flat month every strategy behaves like `any`.
 **Charging window.** For an interval at the lowest rate in a month that is not flat, add up the lowest-rate time from its start to the next highest-rate start. Each instant counted is at the lowest rate by the rule in section 5. The interval is in the window if that total is no more than the time needed to fill the battery: `(C x 60) / (P x t)` intervals of `t` minutes, rounded to 12 significant digits and then up to a whole number. The rounding makes 5 kWh at 3 kW exactly 20 intervals of 5 minutes, not 21. There is no window if `C` or `P` is 0, or if the rate at that start is not above the rate now, as can happen when the next month has different rates. A flat month's single rate counts as its lowest. The window depends only on the plan, not on which readings are present.
 
 The `grid` strategy is a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. It is not the best possible schedule. Charge left at the end is not credited.
+
+**Grid charging with a forecast.** The `grid` strategy has a second result: about the most that a better choice of how much to buy could save, if the later readings were known and stored power is still kept for the highest rate. In each charging window the grid fills the battery only up to a target level, `g = min(max(target - b, 0), p - s)`, and the targets are those that make the total interval cost over the period as low as possible. Everything else is the same: solar comes first, and the windows, the power limit, the losses and the times of discharge do not change. The best target is not always what solar will not cover. If the lowest rate is below the export rate, it can be better to fill up and send the solar, and if it is above the highest rate x `n`, to buy nothing.
+
+- A window is the intervals in the charging window of one highest-rate start. If the battery may discharge in between, as in a flat month, the parts have a target each.
+- The targets are found by working backwards over the windows with 51 levels from empty to full, then going forwards from the real level. The best of the 51 targets is improved by trying steps of 1/2,000 of `C` on each side of it. The battery is then run again with these targets by the rules above. Costs at levels in between are read off a straight line, so the targets are very close to the best rather than exactly the best.
+- If the annual savings are no higher than those of the fixed rule, there is no second result.
+
+No battery has a perfect forecast, so this is the better end of a range and the fixed rule the cautious end. Neither end is a limit. A battery run in another way can save more than the better end, for example by filling up at the lowest rate and using that power at any dearer time, not only at the highest rate. A real battery can also do worse than the cautious end.
 
 **Which strategies are shown.** All months flat: `any` only. No month with more than two rates: `any`, `highest` and `grid`. Otherwise all four.
 
@@ -145,7 +161,7 @@ Filling in uses the neighbouring months' costs, so if the plan's rates change wi
 
 Annual bill = annual energy cost + supply charge x 365.25. The bill for month `m` is its daily average cost plus the supply charge, x days(m), so the twelve add up to the annual bill. Annual savings = annual bill without the battery - annual bill with it.
 
-This assumes missing readings are spread evenly through each month.
+This assumes missing readings are spread evenly through each month. A battery can add to the bills, by the power it uses itself.
 
 ### The bill by part
 
@@ -187,7 +203,7 @@ The **week it saves most** and the **week it saves least** are the ones of these
 
 ### The size of a battery
 
-The page holds the usable capacity `C` against a typical day in summer and one in winter. This is a picture to help with a quote. No bill, saving or verdict uses it.
+The page holds `C`, the usable capacity without what is kept for blackouts, against a typical day in summer and one in winter. This is a picture to help with a quote. No bill, saving or verdict uses it.
 
 - **Days** are local days with every minute covered by complete intervals. An interval that spans two hours or two days is shared between them by time. Summer and winter are the seasons above, pooled over all years. A season with less than 7 whole days is not shown.
 - **Solar hours**: add up import and export for each local hour over the season's days. The solar hours are the shortest stretch, going round midnight if need be, that holds every hour with more export than import. Without any such hour there are none.
@@ -205,11 +221,13 @@ The page holds the usable capacity `C` against a typical day in summer and one i
 
 Interest, price rises and any value after the warranty are left out.
 
+Wear is applied to the net savings, after the cost of the power the battery uses itself. That cost would not really shrink as the battery wears, so this slightly favours the battery. At 20 W and 30 cents it is about 53 dollars a year if all of it is bought, and with wear of 2.5% about 55 dollars too little is counted over ten years.
+
 **Another price.** The page can show the answer at a price other than the quoted one. The price changes only the payback and the gain or loss, and with them the verdict. The battery is not run again, as the price does not change the bills or which way of running it saves the most.
 
 ## 9. Verdict
 
-Each quote is judged over its own warranty, using the strategy with the highest annual savings. Ties go to the first in the order of the table above. The verdict names the strategy.
+Each quote is judged over its own warranty, using the strategy with the highest annual savings. Ties go to the first in the order of the table in section 6. The verdict names the strategy. Grid charging counts here by its fixed rule, never by its forecast.
 
 In this order:
 
@@ -222,6 +240,10 @@ In this order:
 A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one calendar month is thin, or more than 10% of the intervals used are `estimated`.
 
 Quotes are ranked by gain or loss over their own warranties.
+
+**The range.** Next to the verdict the page also gives the yearly savings and the payback with a perfect forecast (section 6), if these save at least 10 dollars, pounds or euros a year more than the strategy of the verdict, and at least 2% more. It does so too if they give another verdict by the rules above, which it then names, unless the savings are the same in whole dollars. The table of strategies gives the range of grid charging against its own fixed rule in the same way. Rankings, charts and other tables use the cautious end.
+
+With several quotes, the page also names the others that would get another verdict with a perfect forecast. It then puts the quotes in order again, each with the higher of its savings with and without the forecast, and applies the rules below. If other quotes would be put first, or not the same ones together, it says which.
 
 With several quotes, the one put first is the highest ranked that pays back. If none does, it is the highest ranked that saves anything, whether or not it is too close to call: that is the one that comes closest. Quotes whose gains or losses, in whole dollars, are within 1 of the first are put first with it: only those that also pay back if the first does, and otherwise any that save. A quote that is too close to call can come out as far ahead as the one put first or further, which is then said.
 
@@ -298,4 +320,4 @@ The suggestion is used without asking only if the Tariff 93 labels settle it: th
 
 ## 11. Not included
 
-Demand charges, tiered rates, wholesale prices, export rates that vary by time of day, virtual power plant payments, quotes that bundle new solar, limits on warranty throughput, and separately metered circuits. Each could change the answer. Peaks shorter than the meter's interval are not visible in the data.
+Demand charges, tiered rates, wholesale prices, export rates that vary by time of day, virtual power plant payments, quotes that bundle new solar, limits on warranty throughput, and separately metered circuits. Efficiency can also be lower than entered when a battery supplies only a little power at a time, which matters most for large systems. What backup power is worth in a blackout is not counted. Each could change the answer. Peaks shorter than the meter's interval are not visible in the data.

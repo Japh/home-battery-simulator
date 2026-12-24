@@ -14,11 +14,15 @@ const DAY_NAMES = { all: 'day', weekdays: 'weekday', weekends: 'weekend day' };
 const byId = (id) => document.getElementById(id);
 
 // kWh in each hour of an average day, null where there is no data: `home` is what is still bought to use at once, `charged`
-// what is bought to fill the battery, and `supplied` what the battery gives; `stored` and `sent` are spare solar.
+// what is bought to fill the battery, and `supplied` what the battery gives; `stored` and `sent` are spare solar. `own` is what the
+// battery uses itself, of which `ownBought` is bought and `ownSolar` is spare solar.
 export function dayHours(typical, choices) {
   const day = hourly(averageDay(typical, choices));
   const less = (all, part) => all.map((value, hour) => (value === null ? null : Math.max(value - part[hour], 0)));
-  return { home: less(day.import, day.delivered), supplied: day.delivered, charged: day.gridCharge, stored: day.solarCharge, sent: less(day.export, day.solarCharge) };
+  return {
+    home: less(day.import, day.delivered), supplied: day.delivered, charged: day.gridCharge, stored: day.solarCharge, sent: less(less(day.export, day.solarCharge), day.ownSolar),
+    ownBought: day.ownBought, ownSolar: day.ownSolar, own: day.ownSolar.map((value, hour) => (value === null ? null : value + day.ownBought[hour] + day.ownStored[hour]))
+  };
 }
 
 // The hour in which the battery does the most, giving or taking.
@@ -60,8 +64,8 @@ export function drawTypical(node, width, { hours, hour = null, bands, name }) {
   const pitch = width / 24;
   const gap = Math.min(3, pitch * 0.2);
   const value = (list, at) => list[at] ?? 0;
-  const up = (at) => value(hours.home, at) + value(hours.supplied, at) + value(hours.charged, at);
-  const down = (at) => value(hours.sent, at) + value(hours.stored, at);
+  const up = (at) => value(hours.home, at) + value(hours.supplied, at) + value(hours.charged, at) + value(hours.ownBought, at);
+  const down = (at) => value(hours.sent, at) + value(hours.stored, at) + value(hours.ownSolar, at);
   const every = Array.from({ length: 24 }, (_, at) => at);
   const [highest, lowest] = [Math.max(...every.map(up)), Math.max(...every.map(down))];
   const plot = TALL - 96; // the words at the top and the bottom stay clear
@@ -69,7 +73,7 @@ export function drawTypical(node, width, { hours, hour = null, bands, name }) {
   const base = TOP + 52 + highest * room;
   const shapes = [
     bands.map(([from, to]) => rect((from / 1440) * width, TOP, ((to - from) / 1440) * width, TALL, 'peak')), hour !== null && rect(hour * pitch, TOP, pitch, TALL, 'chosen-hour'),
-    every.flatMap((at) => [[['home', 'is-bought'], ['supplied', 'is-supplied'], ['charged', 'is-charged']], [['sent', 'is-sent'], ['stored', 'is-stored']]].flatMap((stack, below) => {
+    every.flatMap((at) => [[['home', 'is-bought'], ['supplied', 'is-supplied'], ['charged', 'is-charged'], ['ownBought', 'is-own']], [['sent', 'is-sent'], ['stored', 'is-stored'], ['ownSolar', 'is-own']]].flatMap((stack, below) => {
       let from = 0;
       const boxes = stack.map(([field, look]) => [look, value(hours[field], at) * room]).filter(([, size]) => size >= 0.3);
       return boxes.map(([look, size], i) => {
@@ -103,9 +107,10 @@ export function daySection(context) {
   const { note, about, label, hourHead, nameOf, onWall } = standardTime(plan, zone, year);
   const charges = period.gridCharge.some((value) => value > 0);
   const sends = period.without.export.some((value) => value > 0);
+  const uses = period.own.some((value) => value > 0);
   const hourNow = () => view.hour ?? busiestHour(hours);
   const rows = [
-    ['supplied', 'Supplied by battery'], ['home', 'Still bought'], charges && ['charged', 'Bought to fill the battery'], sends && ['stored', 'Stored from solar'], sends && ['sent', 'Still sent']
+    ['supplied', 'Supplied by battery'], ['home', 'Still bought'], charges && ['charged', 'Bought to fill the battery'], sends && ['stored', 'Stored from solar'], sends && ['sent', 'Still sent'], uses && ['own', 'Used to run the battery']
   ].filter(Boolean);
   const looks = { home: 'bought' };
   const rateAt = (hour) => rates?.find(({ from, to }) => from <= hour * 60 && to >= (hour + 1) * 60)?.rate ?? null;
@@ -118,7 +123,7 @@ export function daySection(context) {
     return [
       el('h3', null, nameOf(hour)), onWall(hour) && el('p', { class: 'on-wall' }, onWall(hour)),
       el('dl', { class: 'flows' }, rows.map(([field, name]) => el('div', null, el('dt', null, el('i', { class: `swatch ${looks[field] ?? field}`, 'aria-hidden': 'true' }), name), el('dd', null, amount(hours[field][hour]))))),
-      el('p', { class: 'after' }, known && hourStory({ supplied: hours.supplied[hour], stored: hours.stored[hour], charged: hours.charged[hour], rate, feedIn: plan.exportRate, currency }),
+      el('p', { class: 'after' }, known && hourStory({ supplied: hours.supplied[hour], stored: hours.stored[hour], charged: hours.charged[hour], own: hours.own[hour], rate, feedIn: plan.exportRate, currency }),
         rate !== null && ` Power costs ${centsText(rate, currency.id)} a kWh then.`)
     ];
   };

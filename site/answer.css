@@ -19,6 +19,7 @@
 .chart text.on-hours-entered { fill: var(--on-error); }
 .chart text.on-hours-file { fill: var(--on-bought); }
 .price { font-family: var(--display); font-size: 1.875rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+.said .range > * + * { margin-top: 8px; }
 .try-price { max-width: 460px; }
 .opening > .try-price { margin-top: 32px; }
 .price-now, .price-notes { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: baseline; justify-content: space-between; }
@@ -125,6 +126,7 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 .is-supplied, .swatch.supplied { fill: var(--battery); background: var(--battery); }
 .is-stored, .swatch.stored { fill: var(--battery-light); background: var(--battery-light); }
 .is-charged, .swatch.charged { fill: var(--bought-light); background: var(--bought-light); }
+.is-own, .swatch.own { fill: var(--supply); background: var(--supply); }
 .bought-before { fill: var(--bought-light); }
 .sent-before { fill: var(--sent-light); }
 .sent-after { fill: var(--sent-strong); }
@@ -249,6 +251,7 @@ h2.quiet { font: 700 1.0625rem/1.4 var(--body); letter-spacing: 0; }
 #ways .card { padding-block: 10px; }
 #ways tbody > tr:last-child > * { border-bottom: 0; }
 #ways .name .plain { font-weight: 400; }
+#ways .has-range .saved-bar strong { min-width: 9em; text-align: right; } /* bars of the same scale beside figures of different lengths */
 
 @media (max-width: 40em) {
   .report { gap: 56px; }

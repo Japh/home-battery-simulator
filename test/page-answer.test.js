@@ -20,7 +20,7 @@ import { describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
 import { flowsByMonth } from '../site/js/page/bill-parts.js';
 import { peakQuarters, weekHours } from '../site/js/page/one-week.js';
 import { dateMarks, gatherColumns, hasGaps } from '../site/js/page/year-picture.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 const dayOf = (year, month, day) => toLabel(year, month, day) / DAY;
@@ -52,7 +52,7 @@ const YEAR = hourlyReadings('2025-01-01', '2026-01-01', () => ({ 8: 0.7, 18: 2.3
 const quoteAt = (price) => ({ id: '1', name: 'Quote 1', price, capacity: 4.7, power: 2.1, warrantyYears: 10 });
 const TWO_RATES = planOf(0.27, [period(0.44, 15, 21, { name: 'Peak' })]);
 function answerFor(price, plan = TWO_RATES) {
-  const result = calculate({ readings: YEAR, coverage: fullCoverage(YEAR), plan, zone: 'UTC', quotes: [quoteAt(price)], efficiency: 0.88, wear: 0.025 });
+  const result = calculate({ readings: YEAR, coverage: fullCoverage(YEAR), plan, zone: 'UTC', quotes: [quoteAt(price)], efficiency: 0.88, ...PLAIN, wear: 0.025 });
   const quotes = rankQuotes(result);
   return { result, quotes, currency: 'dollar', words: describeAnswer(quotes, result, { plan, wear: 0.025 }, 'dollar') };
 }
@@ -74,7 +74,7 @@ test('the answer at another price has the figures of a quote at that price, and 
 
 test('one of several quotes at another price is described alone', () => {
   const quotes = [quoteAt(6100), { ...quoteAt(2600), id: '2', name: 'Other', capacity: 3 }];
-  const result = calculate({ readings: YEAR, coverage: fullCoverage(YEAR), plan: TWO_RATES, zone: 'UTC', quotes, efficiency: 0.88, wear: 0.025 });
+  const result = calculate({ readings: YEAR, coverage: fullCoverage(YEAR), plan: TWO_RATES, zone: 'UTC', quotes, efficiency: 0.88, ...PLAIN, wear: 0.025 });
   const at = (price) => answerAt({ result, currency: 'dollar' }, { plan: TWO_RATES, wear: 0.025 }, price, { id: '2' });
   assert.deepEqual(at(1500).quotes.map(({ id, price }) => [id, price]), [['2', 1500]]);
   assert.match(at(1500).words.headline, /^At \$1,500, this battery would/);
@@ -263,13 +263,14 @@ const look = (readings, { zone = 'UTC', plan = TWO_RATES, strategy = 'any' } = {
     if (start > last) coverage.gaps.push({ start: last, end: start });
     last = start + readings.minutes[i];
   });
-  return examineBattery({ readings, coverage, plan, zone, battery: BATTERY, strategy, efficiency: 0.9 });
+  return examineBattery({ readings, coverage, plan, zone, battery: BATTERY, strategy, efficiency: 0.9, ...PLAIN });
 };
 
 test('grouped columns are average powers, and only all-missing cells count as missing', () => {
   const picture = {
     count: 4, slots: 1, minutes: new Float32Array([60, 60, 0, 0]), why: new Uint8Array([KNOWN, KNOWN, NO_READINGS, OUTSIDE]),
-    import: new Float32Array([1, 3, 0, 0]), export: new Float32Array([0, 1, 0, 0]), delivered: new Float32Array([0, 2, 0, 0]), gridCharge: new Float32Array(4), solarCharge: new Float32Array([0, 1, 0, 0])
+    import: new Float32Array([1, 3, 0, 0]), export: new Float32Array([0, 1, 0, 0]), delivered: new Float32Array([0, 2, 0, 0]), gridCharge: new Float32Array(4), solarCharge: new Float32Array([0, 1, 0, 0]),
+    ownBought: new Float32Array(4), ownSolar: new Float32Array(4)
   };
   const each = gatherColumns(picture, 'without', 1000);
   assert.deepEqual([each.columns, [...each.bought], [...each.why]], [4, [1, 3, 0, 0], [KNOWN, KNOWN, NO_READINGS, OUTSIDE]]);
@@ -336,7 +337,7 @@ test('the hour that comes twice as clocks go back is drawn as an average, and do
 // ---- One week
 
 test('the story of a week fits what happened', () => {
-  const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, fullDays: 6, known: 7 * DAY, missing: 0, gained: 0 };
+  const week = { saved: 20.706, length: 7, without: { import: 78, export: 83 }, with: { import: 20, export: 18 }, gridCharge: 0, ownSolar: 0, own: 0, fullDays: 6, known: 7 * DAY, missing: 0, gained: 0 };
   const say = (rest) => weekStory({ ...week, ...rest });
   assert.equal(say({}), 'The battery fills up on six of these seven days.');
   assert.equal(say({ fullDays: 7 }), 'The battery fills up every day.');
@@ -345,6 +346,9 @@ test('the story of a week fits what happened', () => {
   assert.match(say({ with: { import: 5, export: 18 } }), /^The battery supplies nearly everything/);
   assert.match(say({ gridCharge: 30 }), /^The battery took 30 kWh from the grid at the lowest rate/);
   assert.equal(say({ saved: -1.5 }), 'What the battery gave back was worth less than what went into it.');
+  assert.equal(say({ saved: -1.5, own: 3 }), 'What the battery gave back was worth less than what went into it and the power it used to run itself.');
+  // All of the 65 kWh that was not sent ran the battery itself.
+  assert.equal(say({ with: { import: 78, export: 18 }, ownSolar: 65, own: 65, saved: -2 }), 'The battery took in almost nothing. The power it used to run itself cost more than it saved.');
   assert.match(say({ saved: -1.5, gained: 4 }), / The battery ends with more stored than at the start, to use later\.$/);
   assert.equal(say({ saved: -0.001, without: { import: 78, export: 0 }, with: { import: 78, export: 0 } }), 'There was no spare solar to store.');
   assert.equal(say({ with: { import: 78, export: 83 } }), 'The battery took in almost nothing.');
@@ -401,19 +405,21 @@ test('names of the highest rate do not cover each other or the corner', () => {
 test('the story of a day and of an hour', () => {
   const at = (from, to, value) => Array.from({ length: 24 }, (_, hour) => (hour >= from && hour < to ? value : 0));
   const none = at(0, 0, 0);
-  const day = (rest) => plain(dayStory({ supplied: at(17, 21, 1), stored: at(9, 13, 1), charged: none, ...rest }));
+  const day = (rest) => plain(dayStory({ supplied: at(17, 21, 1), stored: at(9, 13, 1), charged: none, own: none, ...rest }));
   assert.equal(day({}), 'Most of the spare solar that is stored goes into the battery between 9 am and 12 pm. Most of what the battery supplies is used between 5 pm and 8 pm.');
   assert.match(day({ stored: none, charged: at(1, 3, 2) }), /^Most of what it takes from the grid goes in between 1 am and 3 am\. Most of what/);
   assert.equal(day({ supplied: none, stored: none }), 'The battery does almost nothing on a day like this.');
+  assert.equal(day({ supplied: none, stored: none, own: at(0, 24, 0.02) }), 'The battery does almost nothing on a day like this, apart from using power to run itself.');
   assert.match(day({ supplied: none }), /^The battery charges, but gives almost nothing back/);
-  const hour = (rest) => hourStory({ supplied: 0, stored: 0, charged: 0, rate: 0.44, feedIn: 0.05, currency: { id: 'dollar', symbol: '$' }, ...rest });
+  const hour = (rest) => hourStory({ supplied: 0, stored: 0, charged: 0, own: 0, rate: 0.44, feedIn: 0.05, currency: { id: 'dollar', symbol: '$' }, ...rest });
   assert.equal(hour({ supplied: 1.56 }), 'The battery avoids about 69c of bought power in this hour.');
   assert.equal(hour({ supplied: 5 }), 'The battery avoids about $2.20 of bought power in this hour.');
   assert.equal(hour({ supplied: 1.56, rate: null }), 'The battery supplies power that would have been bought.');
   assert.equal(hour({ stored: 1 }), 'Solar that would earn 5c a kWh is kept for later.');
   assert.equal(hour({ stored: 1, feedIn: 0 }), 'Solar that would earn nothing is kept for later.');
   assert.equal(hour({ charged: 1, stored: 1 }), 'The battery charges from the grid.');
-  assert.equal(hour({}), 'The battery makes little difference in this hour.');
+  assert.equal(hour({ own: 0.02 }), 'The battery makes little difference in this hour.');
+  assert.equal(hour({ own: 0.2 }), 'The battery saves little or nothing in this hour, and uses power to run itself.');
 });
 
 test('hours at the highest rate have a name only if it is that of all of them', () => {
@@ -511,7 +517,7 @@ test('a month without data does not make a season look dark', () => {
   const { days } = look(readings);
   const flows = flowsByMonth(days);
   assert.deepEqual(flows.spare, [6, 6, 6, 6, 6, null, 6, 6, 6, 6, 6, 6]);
-  const result = calculate({ readings, coverage: fullCoverage(readings), plan: TWO_RATES, zone: 'UTC', quotes: [{ ...quoteAt(6000), ...BATTERY }], efficiency: 0.9, wear: 0 });
+  const result = calculate({ readings, coverage: fullCoverage(readings), plan: TWO_RATES, zone: 'UTC', quotes: [{ ...quoteAt(6000), ...BATTERY }], efficiency: 0.9, ...PLAIN, wear: 0 });
   const { title, reason } = describeMonths(monthlySavings(result, result.quotes[0].strategies.any), AUSTRALIA, flows, '$');
   assert.deepEqual([title, reason], ['It saves you less in winter', null]);
 });
@@ -531,13 +537,13 @@ test('the details of a battery are worked out once, and a later request wins', a
   const lane = { run: (name, input) => new Promise((finish) => jobs.push({ name, input, finish })) };
   let done = 0;
   const details = createCloseUps(lane, () => { done++; });
-  const answer = { key: 'a', inputs: { exam: { readings: 1, coverage: 2, zone: 'UTC' }, plan: 3, efficiency: 0.9 } };
+  const answer = { key: 'a', inputs: { exam: { readings: 1, coverage: 2, zone: 'UTC' }, plan: 3, efficiency: 0.9, ownUse: 20, reserve: 0.1 } };
   const [one, two] = [{ id: '1', capacity: 5, power: 2, best: 'any' }, { id: '2', capacity: 9, power: 4, best: 'grid' }];
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   assert.equal(details(answer, one), null);
   assert.equal(details(answer, one), null);
   assert.equal(jobs.length, 1, 'asked once');
-  assert.deepEqual(jobs[0].input, { readings: 1, coverage: 2, zone: 'UTC', plan: 3, efficiency: 0.9, battery: { capacity: 5, power: 2 }, strategy: 'any' });
+  assert.deepEqual(jobs[0].input, { readings: 1, coverage: 2, zone: 'UTC', plan: 3, efficiency: 0.9, ownUse: 20, reserve: 0.1, battery: { capacity: 5, power: 2 }, strategy: 'any' });
   details(answer, two);
   jobs[0].finish(STALE);
   jobs[1].finish({ result: 'second' });

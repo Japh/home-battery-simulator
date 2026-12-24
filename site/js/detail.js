@@ -1,6 +1,6 @@
 // One battery over the whole period, for the charts of an answer. docs/METHOD.md, section 7.
 
-import { runBattery } from './battery.js';
+import { everydayCapacity, runBattery } from './battery.js';
 import { createSchedule, findZone, STATUSES } from './plan.js';
 import { annualTotal, dayTable, DAYS_IN_YEAR, readCalendar } from './results.js';
 import { DAY, labelParts } from './time.js';
@@ -13,15 +13,18 @@ const FULL = 1e-6; // kWh; a battery this close to full is full, and to empty is
 // Why a cell of the picture has no value.
 export const [KNOWN, NO_READINGS, OUTSIDE, SKIPPED] = [0, 1, 2, 3];
 
+// What the battery changes, from runBattery().
+export const BATTERY_FLOWS = ['delivered', 'gridCharge', 'solarCharge', 'ownSolar', 'ownBought', 'ownStored'];
+
 // Everything the charts of one battery need: { picture, months, days, typical, parts }.
-export function examineBattery({ readings, coverage, plan, zone, battery, strategy, efficiency }) {
+export function examineBattery({ readings, coverage, plan, zone, battery, strategy, efficiency, ownUse, reserve }) {
   const schedule = createSchedule(plan, zone);
-  const flows = runBattery(readings, schedule, battery, strategy, efficiency);
-  const series = { import: readings.import, export: readings.export, ...only(flows, ['delivered', 'gridCharge', 'solarCharge']) };
+  const flows = runBattery(readings, schedule, battery, strategy, { efficiency, ownUse, reserve });
+  const series = { import: readings.import, export: readings.export, ...only(flows, BATTERY_FLOWS) };
   const { dear, dearSupplied, dearMinutes, empty, dearEmpty, ...picture } = drawnDays(readings, { ...series, ...closely(readings, flows, schedule, efficiency) }, coverage, zone);
   return {
-    picture, months: monthHours(picture, { dear, dearSupplied, dearMinutes, empty, dearEmpty }),
-    days: eachDay(readings, coverage, zone, { schedule, flows, capacity: battery.capacity, efficiency }),
+    picture, months: { ...monthHours(picture, { dear, dearSupplied, dearMinutes, empty, dearEmpty }), hasReserve: reserve > 0 },
+    days: eachDay(readings, coverage, zone, { schedule, flows, capacity: everydayCapacity(battery.capacity, reserve), efficiency }),
     typical: dayTable(readings, series, zone, plan.clock),
     parts: billParts(readings, flows, schedule, zone)
   };
@@ -38,7 +41,7 @@ function closely(readings, flows, schedule, efficiency) {
   const only = (values) => values.map((value, i) => (status[i] === highest ? value : 0));
   let stored = 0;
   const empty = Float64Array.from(readings.import, (bought, i) => {
-    stored = Math.max(stored + flows.solarCharge[i] + flows.gridCharge[i] - flows.delivered[i] / efficiency, 0);
+    stored = Math.max(stored + flows.solarCharge[i] + flows.gridCharge[i] - (flows.delivered[i] + flows.ownStored[i]) / efficiency, 0);
     return stored < FULL ? Math.max(bought - flows.delivered[i], 0) : 0;
   });
   return { dear: only(readings.import), dearSupplied: only(flows.delivered), dearMinutes: only(Float64Array.from(readings.minutes)), empty, dearEmpty: only(empty) };
@@ -55,7 +58,7 @@ function monthHours(picture, more) {
     if (list.at(-1)?.month === month && list.at(-1).year === year) list.at(-1).length++;
     else list.push({ year, month, from: day, length: 1 });
   }
-  const series = { ...only(picture, ['import', 'export', 'delivered', 'gridCharge', 'solarCharge']), ...more };
+  const series = { ...only(picture, ['import', 'export', ...BATTERY_FLOWS]), ...more };
   const hours = () => new Float64Array(list.length * 24);
   const found = { list, known: hours(), isMissing: new Uint8Array(list.length * 24), ...Object.fromEntries(Object.keys(series).map((name) => [name, hours()])) };
   list.forEach(({ from, length }, index) => {
@@ -121,7 +124,7 @@ export function drawnDays(readings, series, coverage, zoneName) {
 export function cellFlows(picture, side, cell) {
   const [bought, sent] = [picture.import[cell], picture.export[cell]];
   if (side === 'without') return [bought, sent];
-  return [Math.max(bought + picture.gridCharge[cell] - picture.delivered[cell], 0), Math.max(sent - picture.solarCharge[cell], 0)];
+  return [Math.max(bought + picture.gridCharge[cell] + picture.ownBought[cell] - picture.delivered[cell], 0), Math.max(sent - picture.solarCharge[cell] - picture.ownSolar[cell], 0)];
 }
 
 const SHARE = 0.995;
@@ -154,7 +157,7 @@ function mostInAnHour(picture) {
     let [taken, given] = [0, 0];
     for (let cell = first; cell < first + each; cell++) {
       const share = shareOf(picture, cell);
-      taken += (picture.import[cell] + (picture.gridCharge?.[cell] ?? 0)) * share;
+      taken += (picture.import[cell] + (picture.gridCharge?.[cell] ?? 0) + (picture.ownBought?.[cell] ?? 0)) * share;
       given += picture.export[cell] * share;
     }
     up = Math.max(up, taken);
@@ -166,7 +169,8 @@ function mostInAnHour(picture) {
 // The totals of every local day: kWh bought and sent, kWh bought at the highest rate of the month (`dear`) and the cost of the
 // energy, without and with the battery; the
 // minutes `known`, those of the period `missing` from it, and those before the period starts or after it ends (`outside`);
-// whether the battery became full in it (`full`), and what it held at the end (`stored`). The cost leaves out the supply
+// whether the battery became full in it (`full`), what it held at the end (`stored`), and what it used itself (`own`), with the
+// parts of that from solar and from the grid. The cost leaves out the supply
 // charge, which a battery does not change.
 function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, efficiency }) {
   const zone = findZone(zoneName);
@@ -175,7 +179,7 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
   const { first, count } = daysOf(coverage, zone);
   const list = () => new Float64Array(count);
   const days = {
-    first, count, known: list(), missing: list(), outside: list(), stored: list(), full: new Uint8Array(count), gridCharge: list(),
+    first, count, known: list(), missing: list(), outside: list(), stored: list(), full: new Uint8Array(count), gridCharge: list(), ownSolar: list(), ownBought: list(), own: list(),
     without: { import: list(), export: list(), dear: list(), cost: list() }, with: { import: list(), export: list(), dear: list(), cost: list() }
   };
   for (let day = 0; day < count; day++) {
@@ -192,7 +196,7 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
     const wasFull = stored > capacity - FULL;
     stored += flows.solarCharge[i] + flows.gridCharge[i];
     const fills = !wasFull && stored > capacity - FULL;
-    stored -= flows.delivered[i] / efficiency;
+    stored -= (flows.delivered[i] + flows.ownStored[i]) / efficiency;
     // An interval that runs past midnight is shared between the two days by time.
     for (let at = readings.start[i]; at < end;) {
       const label = zone.toLocal(at) - first * DAY;
@@ -202,6 +206,9 @@ function eachDay(readings, coverage, zoneName, { schedule, flows, capacity, effi
       days.missing[day] -= part;
       days.known[day] += part;
       days.gridCharge[day] += flows.gridCharge[i] * share;
+      days.ownSolar[day] += flows.ownSolar[i] * share;
+      days.ownBought[day] += flows.ownBought[i] * share;
+      days.own[day] += (flows.ownSolar[i] + flows.ownBought[i] + flows.ownStored[i]) * share;
       if (fills && at === readings.start[i]) days.full[day] = 1;
       for (; last < day; last++) days.stored[last + 1] = days.stored[last];
       days.stored[day] = stored;
@@ -234,7 +241,7 @@ export function daysTogether(days, start, length = WEEK) {
   const flowsOf = (side) => ({ import: total(side.import), export: total(side.export), dear: total(side.dear), cost: total(side.cost) });
   const [without, withIt] = [flowsOf(days.without), flowsOf(days.with)];
   return {
-    start, length: last - start, without, with: withIt, gridCharge: total(days.gridCharge), fullDays: total(days.full),
+    start, length: last - start, without, with: withIt, gridCharge: total(days.gridCharge), ownSolar: total(days.ownSolar), own: total(days.own), fullDays: total(days.full),
     known: total(days.known), missing: total(days.missing) + outside, gained: days.stored[last - 1] - (days.stored[start - 1] ?? 0),
     saved: without.cost - withIt.cost
   };

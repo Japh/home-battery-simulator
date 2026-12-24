@@ -20,11 +20,11 @@ export function judge(quote, quality) {
   if (missingMinutes * 100 > periodMinutes) reasons.push(missing);
   if (thinMonths.length > 0) reasons.push(thin);
   if (estimatedIntervals * 10 > intervals) reasons.push(estimated);
-  return { kind: kindOf(quote), doubtful: reasons.length > 0, reasons };
+  return { kind: kindOf(quote, quote.strategies[quote.best]), doubtful: reasons.length > 0, reasons };
 }
 
-function kindOf({ price, best, strategies }) {
-  const { annualSavings, gain } = strategies[best];
+// For what a battery saves in one way of running it, at its price.
+export function kindOf({ price }, { annualSavings, gain }) {
   if (annualSavings <= 0) return 'does-not-save';
   if (Math.abs(gain) <= 0.05 * price) return 'too-close';
   return gain > 0 ? 'pays-back' : 'does-not-pay-back';

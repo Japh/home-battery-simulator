@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { clockTime, date, dateRange, middleCut, money, monthRange, payback, percent, shownDollars } from '../site/js/page/format.js';
 import { billMonths, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, monthlySavings, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
 import { calculate } from '../site/js/results.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 
@@ -110,7 +110,7 @@ test('a month of the bills is complete if only the edges of the file are absent,
     const hours = 365 * 24 - cut;
     const readings = readingsFrom(YEAR.start, 60, new Array(hours).fill(1));
     const coverage = { ...fullCoverage(readings), gaps };
-    const exam = { zone, coverage, months: calculate({ readings, coverage, plan: planOf(0.3), zone, quotes: [], efficiency: 1, wear: 0 }).months };
+    const exam = { zone, coverage, months: calculate({ readings, coverage, plan: planOf(0.3), zone, quotes: [], efficiency: 1, ...PLAIN, wear: 0 }).months };
     return billMonths(exam).map((month) => isWholeMonth(month, exam));
   };
   const all = new Array(12).fill(true);
@@ -138,7 +138,7 @@ test('lengths of readings are written with a hyphen', () => {
 test('a few hours of a month are not compared with a bill', () => {
   // On UTC+10, a year of whole days ends an hour into January on Sydney clocks.
   const readings = readingsFrom(YEAR.start, 60, new Array(365 * 24).fill(1));
-  const options = { readings, coverage: fullCoverage(readings), plan: planOf(0.3), quotes: [], efficiency: 1, wear: 0 };
+  const options = { readings, coverage: fullCoverage(readings), plan: planOf(0.3), quotes: [], efficiency: 1, ...PLAIN, wear: 0 };
   const count = (zone) => {
     const { months } = calculate({ ...options, zone });
     return [months.length, billMonths({ months }).length];
@@ -152,7 +152,7 @@ test('monthly bills add up to the yearly ones, with credits and an estimated mon
   const summer = (date) => date.getUTCMonth() < 3 || date.getUTCMonth() > 8;
   const readings = keep(hourlyReadings('2025-01-01', '2026-01-01', () => ({ 19: 3 }), (date) => ({ 12: summer(date) ? 60 : 6 })), (date) => date.getUTCMonth() !== 5);
   const quotes = [{ id: '1', name: 'Quote 1', price: 5000, capacity: 5, power: 5, warrantyYears: 10 }];
-  const result = calculate({ readings, coverage: fullCoverage(readings), plan: planOf(0.3), zone: 'UTC', quotes, efficiency: 0.9, wear: 0 });
+  const result = calculate({ readings, coverage: fullCoverage(readings), plan: planOf(0.3), zone: 'UTC', quotes, efficiency: 0.9, ...PLAIN, wear: 0 });
   const [quote] = result.quotes;
   const figures = quote.strategies[quote.best];
   const months = monthlySavings(result, figures);

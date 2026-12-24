@@ -14,12 +14,16 @@ import { calculationErrorText, cannotSayText } from './words.js';
 
 const lead = (text) => el('p', { class: 'lead' }, unbroken(text));
 
+// `note` is false where the page has said it already.
+export const forecastText = ({ forecast }, { note = true } = {}) => forecast && el('div', { class: 'range' }, forecast.texts.length > 0 && el('p', null, unbroken(forecast.texts.join(' '))),
+  note && el('p', { class: 'small' }, forecast.note));
+
 const care = (words) => words.care.length > 0 && el('p', { class: 'care' }, el('strong', null, 'Treat this with care.'), ` ${words.care.join(' ')}`);
 
 // The slider with other prices. It shows what an answer would be, and changes nothing that was entered.
 export function otherPrices(app, quoted, quote, symbol) {
   const { breakEvenPrice } = quoted.strategies[quoted.best];
-  if (breakEvenPrice === null) return el('p', { class: 'small' }, 'No price would make this battery pay for itself, so there is no other price to try.');
+  if (breakEvenPrice === null) return el('p', { class: 'small' }, `${quoted.strategies.grid?.forecast?.breakEvenPrice ? 'Without a perfect forecast, no' : 'No'} price would make this battery pay for itself, so there is no other price to try.`);
   const points = pricePoints(quoted.price, breakEvenPrice);
   const isTried = quote.price !== quoted.price;
   const { payback: until } = quote.strategies[quote.best];
@@ -65,7 +69,7 @@ function oneTop(app) {
   const tried = triedPrice(app);
   const { quotes: [quote], words } = tried === null ? answer : answerAt(answer, inputs, tried);
   return [
-    el('div', { class: 'opening' }, el('div', { class: 'said', id: 'said' }, heading(words.headline), lead(words.lead), care(words)), otherPrices(app, answer.quotes[0], quote, symbol)),
+    el('div', { class: 'opening' }, el('div', { class: 'said', id: 'said' }, heading(words.headline), lead(words.lead), forecastText(words), care(words)), otherPrices(app, answer.quotes[0], quote, symbol)),
     el('div', { class: 'beside' }, timesNote(app, 'answer'), savingsCard(quote, inputs.wear, symbol))
   ];
 }
@@ -74,7 +78,7 @@ export function answerTop(app) {
   const { words, quotes } = app.answer();
   if (quotes.length === 1) return oneTop(app);
   const note = timesNote(app, 'answer');
-  return [el('div', { class: 'opening' }, heading(words.headline), lead(words.lead), care(words)), note && el('div', { class: 'beside' }, note)];
+  return [el('div', { class: 'opening' }, heading(words.headline), lead(words.lead), forecastText(words), care(words)), note && el('div', { class: 'beside' }, note)];
 }
 
 export function cannotTop(app) {

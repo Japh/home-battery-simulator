@@ -33,21 +33,22 @@ export function weekName(first, length) {
 const inDays = (length) => (length === 1 ? 'this day' : `these ${numberWord(length)} days`);
 
 // What the battery did in some days in a row from daysTogether(), or null if there are hardly any readings.
-export function weekStory({ saved, length, without, with: withIt, gridCharge, fullDays, known, missing, gained }) {
+export function weekStory({ saved, length, without, with: withIt, gridCharge, ownSolar, own, fullDays, known, missing, gained }) {
   if (known <= 60) return null; // an hour can be left where the days of the file are on another clock
   const texts = [];
   if (missing > 0) texts.push('Some readings are missing, so these are not the whole amounts.');
-  const stored = without.export - withIt.export;
+  const stored = without.export - withIt.export - ownSolar;
+  const costsMore = Math.round(saved * 100) < 0;
   const kWh = (value) => `${groupDigits(value)} kWh`;
-  if (stored + gridCharge < 0.05) texts.push(without.export < 0.05 ? 'There was no spare solar to store.' : 'The battery took in almost nothing.');
-  else if (Math.round(saved * 100) < 0) texts.push(`What the battery gave back was worth less than what went into it.${gained >= 0.05 ? ' The battery ends with more stored than at the start, to use later.' : ''}`);
+  if (stored + gridCharge < 0.05) texts.push(without.export < 0.05 ? 'There was no spare solar to store.' : 'The battery took in almost nothing.', costsMore && own > 0 ? 'The power it used to run itself cost more than it saved.' : '');
+  else if (costsMore) texts.push(`What the battery gave back was worth less than what went into it${own > 0 ? ' and the power it used to run itself' : ''}.${gained >= 0.05 ? ' The battery ends with more stored than at the start, to use later.' : ''}`);
   else if (gridCharge >= 0.5) texts.push(`The battery took ${kWh(gridCharge)} from the grid at the lowest rate, to use when power costs more.`);
   else if (withIt.import < without.import * 0.15) texts.push('The battery supplies nearly everything the home would have bought.');
-  else if (withIt.export < without.export * 0.15) texts.push('Nearly all the spare solar goes into the battery.');
+  else if (withIt.export + ownSolar < without.export * 0.15) texts.push('Nearly all the spare solar goes into the battery.');
   else if (fullDays === length) texts.push(length === 1 ? 'The battery fills up.' : 'The battery fills up every day.');
   else if (fullDays > 0) texts.push(`The battery fills up on ${numberWord(fullDays)} of ${inDays(length)}.`);
   else texts.push('The battery does not fill up on any of these days.');
-  return texts.join(' ');
+  return texts.filter(Boolean).join(' ');
 }
 
 // ---- A typical day
@@ -68,11 +69,14 @@ export function standardTime({ clock }, zone, year) {
 const MUCH = 0.05; // kWh in an hour, or it is not worth a sentence
 
 // How a day goes, from the kWh in each hour of dayHours().
-export function dayStory({ supplied, stored, charged }) {
+export function dayStory({ supplied, stored, charged, own }) {
   const busy = (hours) => (sum(hours) < 0.1 ? null : busiestHours(hours, 0.7));
   const between = (found) => (found.length === 24 ? 'through the whole day' : `between ${hoursText(found)}`);
   const [used, solar, grid] = [supplied, stored, charged].map(busy);
-  if (!used) return solar || grid ? 'The battery charges, but gives almost nothing back on a day like this.' : 'The battery does almost nothing on a day like this.';
+  if (!used) {
+    return solar || grid ? 'The battery charges, but gives almost nothing back on a day like this.'
+      : `The battery does almost nothing on a day like this${sum(own) < 0.1 ? '' : ', apart from using power to run itself'}.`;
+  }
   return [
     solar && `Most of the spare solar that is stored goes into the battery ${between(solar)}.`, grid && `Most of what it takes from the grid goes in ${between(grid)}.`,
     `Most of what the battery supplies is used ${between(used)}.`
@@ -80,13 +84,14 @@ export function dayStory({ supplied, stored, charged }) {
 }
 
 // What the battery does in one hour. `rate` is the price of a kWh then, or null if it is not always the same.
-export function hourStory({ supplied, stored, charged, rate, feedIn, currency }) {
+export function hourStory({ supplied, stored, charged, own, rate, feedIn, currency }) {
   const costs = rate === null ? null : Math.round(supplied * rate * 100);
   if (supplied >= MUCH && costs !== 0) {
     return costs === null ? 'The battery supplies power that would have been bought.' : `The battery avoids about ${costs < 100 ? centsText(costs / 100, currency.id) : exactMoney(costs / 100, currency.symbol)} of bought power in this hour.`;
   }
   if (charged >= MUCH) return 'The battery charges from the grid.';
   if (stored >= MUCH) return feedIn > 0 ? `Solar that would earn ${centsText(feedIn, currency.id)} a kWh is kept for later.` : 'Solar that would earn nothing is kept for later.';
+  if (own >= MUCH) return 'The battery saves little or nothing in this hour, and uses power to run itself.';
   return 'The battery makes little difference in this hour.';
 }
 

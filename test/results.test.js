@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { InputError } from '../site/js/errors.js';
 import { calculate, typicalDay } from '../site/js/results.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
 const quoteOf = (rest = {}) => ({ id: 'q1', name: 'Quote', price: 1000, capacity: 1, power: 1, warrantyYears: 10, ...rest });
 
 function results(readings, plan, quotes = [quoteOf()], rest = {}) {
-  return calculate({ readings, coverage: fullCoverage(readings), plan, zone: 'UTC', quotes, efficiency: 1, wear: 0, ...rest });
+  return calculate({ readings, coverage: fullCoverage(readings), plan, zone: 'UTC', quotes, efficiency: 1, ...PLAIN, wear: 0, ...rest });
 }
 
 const solarYear = hourlyReadings('2025-01-01', '2026-01-01', () => ({ 18: 1 }), () => ({ 12: 2 }));
@@ -52,6 +52,17 @@ test('two rates without solar: only grid charging saves', () => {
   assert.equal(quote.strategies.any.gain, -1000);
   assertClose(assert, quote.strategies.grid.annualSavings, 0.4 * 365.25);
   assertClose(assert, quote.strategies.grid.energy.gridCharge, 2 * 365.25);
+});
+
+test('power the battery uses itself adds to the bills of a home it does nothing for', () => {
+  // 100 W is 2.4 kWh a day, at 0.30 or 0.72. A quote with no capacity uses it too.
+  const readings = hourlyReadings('2025-01-01', '2026-01-01', () => ({ 18: 1 }));
+  for (const capacity of [1, 0]) {
+    const { any } = results(readings, planOf(0.3), [quoteOf({ capacity })], { ownUse: 100 }).quotes[0].strategies;
+    assertClose(assert, any.annualSavings, -0.72 * 365.25);
+    assertClose(assert, any.energy.ownBought, 2.4 * 365.25);
+    assert.deepEqual([any.payback, any.breakEvenPrice], [null, null]);
+  }
 });
 
 test('import and export are not netted, even within an interval', () => {
@@ -333,7 +344,7 @@ test('typical day intervals that span two slots are shared by time', () => {
 });
 
 test('missing or malformed quotes, plans and zones are refused, not crashed on', () => {
-  const run = (rest) => () => calculate({ readings: solarYear, coverage: fullCoverage(solarYear), plan: planOf(0.3), zone: 'UTC', quotes: [], efficiency: 1, wear: 0, ...rest });
+  const run = (rest) => () => calculate({ readings: solarYear, coverage: fullCoverage(solarYear), plan: planOf(0.3), zone: 'UTC', quotes: [], efficiency: 1, ...PLAIN, wear: 0, ...rest });
   const refuses = (code) => (error) => error instanceof InputError && error.code === code;
   assert.throws(run({ quotes: undefined }), refuses('quotes-invalid'));
   assert.throws(run({ quotes: null }), refuses('quotes-invalid'));

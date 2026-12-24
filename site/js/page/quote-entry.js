@@ -1,4 +1,4 @@
-// The battery quotes as they are typed, and the two assumptions used for all of them.
+// The battery quotes as they are typed, and the assumptions used for all of them.
 // Every problem is { id, text, link }, where id is the field's.
 
 import { checkAmount, readAmount } from './amounts.js';
@@ -6,7 +6,7 @@ import { currencyOf, money, warranty } from './format.js';
 
 export const MOST_QUOTES = 6;
 export const NAME_LENGTH = 40;
-export const ASSUMED = { efficiency: '88', wear: '2.5' };
+export const ASSUMED = { efficiency: '88', wear: '2.5', ownUse: '20', reserve: '0' }; // as typed: %, %, W and %
 
 const newQuote = (id) => ({ id, name: `Quote ${id}`, price: '', capacity: '', power: '', warranty: '' });
 
@@ -67,7 +67,7 @@ const FIELDS = [
   ['power', 'power', 'power limit'], ['warranty', 'warranty', 'warranty in years']
 ];
 
-// { problems, quotes, efficiency, wear }: quotes are what calculate() takes, or null if there are problems.
+// { problems, quotes, efficiency, wear, ownUse, reserve }: quotes are what calculate() takes, or null if there are problems.
 export function checkQuoteEntry(entry, currencyId) {
   const currency = currencyOf(currencyId);
   const problems = [];
@@ -94,17 +94,20 @@ export function checkQuoteEntry(entry, currencyId) {
   });
   const efficiency = check('quotes-efficiency', entry.efficiency, 'efficiency', 'round-trip efficiency');
   const wear = check('quotes-wear', entry.wear, 'wear', 'wear each year');
-  return { problems, quotes: problems.length > 0 ? null : quotes, efficiency, wear };
+  const ownUse = check('quotes-ownUse', entry.ownUse, 'ownUse', 'power it uses itself');
+  const reserve = check('quotes-reserve', entry.reserve, 'reserve', 'share kept for blackouts');
+  return { problems, quotes: problems.length > 0 ? null : quotes, efficiency, wear, ownUse, reserve };
 }
 
 // The number as typed, without its unit, or null if it is not one.
-const digitsOf = (text) => readAmount(text, 'percent').digits ?? null;
+const digitsOf = (text, unit = 'percent') => readAmount(text, unit).digits ?? null;
 
 export function assumptions(entry) {
-  const changed = (field) => digitsOf(entry[field]) !== ASSUMED[field];
+  const changed = (field, unit) => digitsOf(entry[field], unit) !== ASSUMED[field];
   return {
     efficiency: `${digitsOf(entry.efficiency) ?? '?'}%`, wear: `${digitsOf(entry.wear) ?? '?'}%`,
-    efficiencyChanged: changed('efficiency'), wearChanged: changed('wear')
+    ownUse: `${digitsOf(entry.ownUse, 'watts') ?? '?'}\u00A0W`, reserve: `${digitsOf(entry.reserve) ?? '?'}%`,
+    efficiencyChanged: changed('efficiency'), wearChanged: changed('wear'), ownUseChanged: changed('ownUse', 'watts'), reserveChanged: changed('reserve')
   };
 }
 
@@ -113,13 +116,15 @@ export function summariseQuotes(entry, currencyId, { named }) {
   const { symbol } = currencyOf(currencyId);
   const quotes = checkQuoteEntry(entry, currencyId).quotes ?? [];
   if (quotes.length > 1) return quotes.map(({ name, price }) => [name, money(price, symbol)]);
-  const { efficiency, wear, efficiencyChanged, wearChanged } = assumptions(entry);
+  const { efficiency, wear, ownUse, reserve, efficiencyChanged, wearChanged, ownUseChanged, reserveChanged } = assumptions(entry);
   return quotes.flatMap(({ name, price, capacity, power, warrantyYears }) => [
     [named ? name : 'Price', money(price, symbol)],
     ['Size', `${capacity} kWh, ${power} kW`],
     ['Warranty', warranty(warrantyYears)],
     [efficiencyChanged ? 'Efficiency' : 'Efficiency (assumed)', efficiency],
-    [wearChanged ? 'Wear' : 'Wear (assumed)', `${wear} a year`]
+    [wearChanged ? 'Wear' : 'Wear (assumed)', `${wear} a year`],
+    [ownUseChanged ? 'Uses itself' : 'Uses itself (assumed)', ownUse],
+    ...(reserveChanged ? [['Kept for blackouts', reserve]] : [])
   ]);
 }
 

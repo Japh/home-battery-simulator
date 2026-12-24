@@ -5,7 +5,7 @@ import { billParts, daysTogether, drawnDays, examineBattery, KNOWN, NO_READINGS,
 import { createSchedule } from '../site/js/plan.js';
 import { averageDay, calculate, typicalDay } from '../site/js/results.js';
 import { DAY } from '../site/js/time.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, planOf, readingsFrom, utc } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
 const total = (list) => list.reduce((sum, value) => sum + value, 0);
 const dayOf = (text) => utc(`${text}T00:00Z`) / DAY;
@@ -26,7 +26,7 @@ const TWO_RATES = planOf(0.27, [period(0.44, 15, 21, { name: 'Peak' })]);
 const BATTERY = { capacity: 5, power: 2 };
 
 function examine(readings, { plan = TWO_RATES, zone = 'UTC', battery = BATTERY, strategy = 'any', efficiency = 0.9 } = {}) {
-  return examineBattery({ readings, coverage: coverageOf(readings), plan, zone, battery, strategy, efficiency });
+  return examineBattery({ readings, coverage: coverageOf(readings), plan, zone, battery, strategy, efficiency, ...PLAIN });
 }
 
 const home = (from = '2025-01-01', to = '2026-01-01') => hourlyReadings(from, to, (date) => ({ 7: 0.8, 18: 1.5 + date.getUTCDate() / 20, 19: 2 }),
@@ -52,7 +52,7 @@ test('the parts of a bill add up to the annual bill, without and with the batter
     for (const [fileName, readings] of Object.entries(files)) {
       for (const zone of ['UTC', 'Australia/Hobart']) {
         const quotes = [{ id: '1', name: 'Quote 1', price: 5000, warrantyYears: 10, ...BATTERY }];
-        const result = calculate({ readings, coverage: coverageOf(readings), plan, zone, quotes, efficiency: 0.9, wear: 0 });
+        const result = calculate({ readings, coverage: coverageOf(readings), plan, zone, quotes, efficiency: 0.9, ...PLAIN, wear: 0 });
         for (const strategy of result.strategies) {
           const { parts } = examine(readings, { plan, zone, strategy });
           const about = `${planName}, ${fileName}, ${zone}, ${strategy}`;
@@ -96,7 +96,7 @@ test('the bills of every day add up to the energy cost of the whole period, howe
     for (const zone of ['UTC', 'Australia/Hobart', 'Australia/Lord_Howe']) {
       const readings = keep(home('2025-03-01', '2025-05-02'), (date) => date.getUTCDate() !== 11 || date.getUTCHours() > 4);
       const schedule = createSchedule(TWO_RATES, zone);
-      const flows = runBattery(readings, schedule, BATTERY, strategy, 0.9);
+      const flows = runBattery(readings, schedule, BATTERY, strategy, { ...PLAIN, efficiency: 0.9 });
       const { rate } = schedule.forReadings(readings);
       const cost = (from) => total([...rate].map((price, i) => from.import[i] * price - from.export[i] * 0.05));
       const { days } = examine(readings, { zone, strategy });
@@ -213,7 +213,7 @@ test('the typical day by month and kind of day is that of typicalDay()', () => {
   for (const strategy of FLOWS) {
     const { typical } = examine(readings, { strategy, zone: 'Australia/Hobart', plan: { ...TWO_RATES, clock: 'standard' } });
     const schedule = createSchedule({ ...TWO_RATES, clock: 'standard' }, 'Australia/Hobart');
-    const flows = runBattery(readings, schedule, BATTERY, strategy, 0.9);
+    const flows = runBattery(readings, schedule, BATTERY, strategy, { ...PLAIN, efficiency: 0.9 });
     for (const months of [null, [1, 2], [6]]) {
       for (const days of ['all', 'weekdays', 'weekends']) {
         const day = averageDay(typical, { months, days });

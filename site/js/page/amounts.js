@@ -7,6 +7,7 @@ const UNITS = {
   kwh: /^(kwh)?$/i,
   kw: /^(kw)?$/i,
   years: /^(years?|yrs?|y)?$/i,
+  watts: /^(w|watts?)?$/i,
   percent: /^(%|percent|per cent)?$/i
 };
 
@@ -48,11 +49,13 @@ const LIMITS = {
   power: { unit: 'kw', positive: true, most: 100, example: '5', tooMuch: () => 'Enter 100 kW or less. If the quote says watts, divide by 1,000.' },
   warranty: { unit: 'years', least: 1, most: 30, example: '10', outside: 'Enter 1 to 30 years.' },
   efficiency: { unit: 'percent', least: 50, most: 100, example: '88', outside: 'Enter 50 to 100.' },
-  wear: { unit: 'percent', least: 0, most: 20, example: '2.5', outside: 'Enter 0 to 20.' }
+  wear: { unit: 'percent', least: 0, most: 20, example: '2.5', outside: 'Enter 0 to 20.' },
+  ownUse: { unit: 'watts', least: 0, most: 1000, example: '20', outside: 'Enter 0 to 1,000 W.' },
+  reserve: { unit: 'percent', least: 0, most: 100, example: '20', outside: 'Enter 0 to 100.' }
 };
 
 // Checks one number. `label` is the field's name in lower case. The result has `value` in dollars, kWh,
-// kW, years or a share from 0 to 1; or `problem`, the text to show, and `link`, a short form of it that
+// kW, years, watts or a share from 0 to 1; or `problem`, the text to show, and `link`, a short form of it that
 // makes sense away from the field. `note` is advice that does not stop anything.
 export function checkAmount(text, kind, label, currency) {
   const { unit, positive, least, most, example = '31.5', outside, tooMuch } = LIMITS[kind];

@@ -51,3 +51,6 @@ export function planOf(baseRate, periods = [], rest = {}) {
 export function assertClose(assert, actual, expected, message) {
   assert.ok(Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${message ?? 'value'}: ${actual} is not ${expected}`);
 }
+
+// The assumptions about a battery that uses no power itself and keeps nothing for blackouts.
+export const PLAIN = { ownUse: 0, reserve: 0 };

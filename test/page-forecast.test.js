@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { waysNote } from '../site/js/page/bill-parts.js';
+import { atPrice, calculate } from '../site/js/results.js';
+import { describeRange, forecastRange, paybackText, savingsText } from '../site/js/page/forecast-words.js';
+import { cardForecast, describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
+import { fullCoverage, hourlyReadings, period, PLAIN, planOf } from './helpers.js';
+
+const plain = (text) => text.replaceAll('\u00A0', ' ');
+
+// A quote whose ways to run it save these amounts in the first year, `forecast` with grid charging and a forecast.
+function quoteOf({ any = 0, grid, forecast = null }, { price = 5400, id = '1', name = 'Quote 1' } = {}) {
+  const strategies = { any: { annualSavings: any }, grid: { annualSavings: grid, forecast: forecast === null ? null : { annualSavings: forecast } } };
+  return atPrice({ id, name, price, capacity: 10, power: 5, warrantyYears: 10, best: grid > any ? 'grid' : 'any', strategies }, price, 0);
+}
+const say = (...quotes) => {
+  const result = {
+    quotes, ranking: quotes.map(({ id }) => id), strategies: ['any', 'highest', 'grid'], baseline: { energy: { import: 4000, export: 100 } },
+    dataQuality: { missingMinutes: 0, periodMinutes: 525600, intervals: 17520, estimatedIntervals: 0, thinMonths: [], exportMissing: false }
+  };
+  const words = describeAnswer(rankQuotes(result), result, { plan: planOf(0.3), wear: 0, ownUse: 20 }, 'dollar');
+  return { ...words, texts: words.forecast?.texts.map(plain) ?? null };
+};
+
+test('a range is shown if the forecast saves 10 a year and 2% more, or changes the verdict', () => {
+  const isShown = (savings, rest) => forecastRange(quoteOf(savings, rest)) !== null;
+  assert.equal(isShown({ grid: 400 }), false);
+  assert.equal(isShown({ grid: 400, forecast: 409 }), false);
+  assert.equal(isShown({ grid: 400, forecast: 410 }), true);
+  assert.equal(isShown({ grid: 1000, forecast: 1019 }), false);
+  assert.equal(isShown({ grid: 1000, forecast: 1020 }), true);
+  assert.equal(isShown({ any: 410, grid: 300, forecast: 400 }), false); // less than another way saves
+  // Within 5% of 5,400 is up to 5,670 over ten years.
+  assert.equal(forecastRange(quoteOf({ grid: 565, forecast: 569 })).kind, 'pays-back');
+  assert.equal(isShown({ grid: 566.8, forecast: 567.2 }), false); // both are shown as 567
+});
+
+test('the range in words, for the way that is best and for another', () => {
+  assert.deepEqual(say(quoteOf({ grid: 640, forecast: 710 })).texts, [
+    'This battery would save $640 to $710 in the first year, and pay for itself in 7.6 to 8.4 years.', 'The better figures are about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is kept for the highest rate.'
+  ]);
+  assert.deepEqual(say(quoteOf({ any: 640, grid: 500, forecast: 710 })).texts.at(-1), 'The better figures are about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is kept for the highest rate.');
+  assert.equal(say(quoteOf({ grid: 640 })).forecast, null);
+  assert.equal(say(quoteOf({ grid: 640, forecast: 710 })).forecast.note, 'The charts and tables use the more cautious figures. A real battery could do worse than those too, and one run in another way could save more than the better figures.');
+  const words = (savings, rest) => plain(describeRange(forecastRange(quoteOf(savings, rest)), { it: 'it', would: 'would', symbol: '$' }).join(' '));
+  assert.match(words({ any: -20, grid: -30, forecast: 90 }), /It would do anything from adding \$20 to your bills to saving \$90 in the first year, and pay for itself in more than 25 years at best\./);
+  assert.match(words({ any: -80, grid: -90, forecast: -30 }), /^It would add \$30 to \$80 to your bills in the first year\. The better figure is about the most that grid charging could save/);
+});
+
+test('a perfect forecast that gives another verdict says which', () => {
+  const first = (savings) => say(quoteOf(savings)).texts[0];
+  assert.equal(first({ grid: 500, forecast: 600 }), 'With a perfect forecast, this battery would clearly pay for itself before its warranty ends.');
+  assert.equal(first({ grid: 500, forecast: 540 }), 'With a perfect forecast, this battery would be too close to call.');
+  assert.equal(first({ any: 0, grid: -50, forecast: 100 }), 'With a perfect forecast, this battery would lower your bills, but not by enough to pay for itself before its warranty ends.');
+  assert.match(say(quoteOf({ any: 0, grid: -50, forecast: 100 })).lead, /That is the same whichever way it is run, unless it is run by a forecast of your use and solar\.$/);
+  assert.match(say(quoteOf({ any: 0, grid: -50 })).lead, /goes into it and the power it uses to run itself\. That is the same whichever way it is run\.$/);
+});
+
+test('with several quotes the first is described and the others are named', () => {
+  const [a, b] = [quoteOf({ grid: 700, forecast: 800 }, { name: 'Alpha' }), quoteOf({ grid: 600, forecast: 640 }, { id: '2', name: 'Beta' })];
+  const { texts } = say(a, b);
+  assert.match(texts[0], /^“Alpha” would save \$700 to \$800/);
+  assert.equal(texts.at(-1), '“Beta” could also save more, with grid charging and a perfect forecast. Its card says how much.');
+  assert.deepEqual(say(quoteOf({ grid: 700 }, { name: 'Alpha' }), b).texts, ['“Beta” could save more, with grid charging and a perfect forecast. Its card says how much.']);
+  const [ranked] = rankQuotes({ quotes: [b], ranking: ['2'], dataQuality: { missingMinutes: 0, periodMinutes: 1, intervals: 1, estimatedIntervals: 0, thinMonths: [] } });
+  assert.match(plain(cardForecast(ranked, '$')), /^It would save \$600 to \$640 in the first year, and pay for itself in 8\.4 to 9 years\. The better figures need grid charging and a perfect forecast\.$/);
+});
+
+test('the range in the table of ways', () => {
+  const text = (savings) => { const range = forecastRange(quoteOf(savings), 'grid'); return [savingsText(range, '$'), paybackText(range) && plain(paybackText(range))]; };
+  assert.deepEqual(text({ any: 900, grid: 640, forecast: 710 }), ['$640 to $710', '7.6 to 8.4 years']);
+  assert.deepEqual(text({ grid: -5, forecast: 710 }), ['−$5 to $710', 'never, or 7.6 years']);
+  assert.deepEqual(text({ grid: 100, forecast: 710 }), ['$100 to $710', '7.6 to more than 25 years']);
+  assert.deepEqual(text({ grid: 10, forecast: 30 }), ['$10 to $30', null]);
+});
+
+test('with several quotes it says which would be put first and which would get another verdict', () => {
+  const [alpha, beta, gamma] = ['Alpha', 'Beta', 'Gamma'].map((name, i) => (savings, price) => quoteOf(savings, { id: String(i + 1), name, price }));
+  // Over ten years: Alpha is 1,600 ahead, and Beta 600 or 2,600.
+  const changed = say(alpha({ grid: 700 }), beta({ grid: 600, forecast: 800 }));
+  assert.deepEqual(changed.texts, ['“Beta” could save more, with grid charging and a perfect forecast. Its card says how much.', 'With a perfect forecast for each quote, “Beta” would come out furthest ahead.']);
+  assert.match(changed.forecast.note, /^The order of the quotes, the charts and the tables use the more cautious figures\./);
+  // Alpha gains as much, so it stays first.
+  assert.equal(say(alpha({ grid: 700, forecast: 900 }), beta({ grid: 600, forecast: 800 })).texts.some((text) => /for each quote/.test(text)), false);
+  // To the dollar they are level.
+  assert.equal(say(alpha({ grid: 700 }), beta({ grid: 600, forecast: 700 })).texts.at(-1), 'With a perfect forecast for each quote, “Alpha” and “Beta” would come out furthest ahead, with almost nothing between them.');
+  // Another verdict further down, for one and for two.
+  assert.deepEqual(say(alpha({ grid: 900 }), beta({ grid: 500, forecast: 600 })).texts.slice(1), ['“Beta” would then clearly pay for itself before its warranty ends.']);
+  assert.deepEqual(say(alpha({ grid: 900 }), beta({ grid: 500, forecast: 600 }), gamma({ grid: 490, forecast: 610 })).texts.slice(1), ['“Beta” and “Gamma” would then clearly pay for themselves before their warranties end.']);
+  assert.deepEqual(say(alpha({ grid: 900 }), beta({ grid: 500, forecast: 540 })).texts.slice(1), ['“Beta” would then be too close to call.']);
+  // Alpha is 400 ahead on a price of 9,000, which is too close to call, so a Beta that clearly pays is put first.
+  assert.deepEqual(say(alpha({ grid: 940 }, 9000), beta({ grid: 400, forecast: 430 }, 4000)).texts.slice(1), [
+    '“Beta” would then clearly pay for itself before its warranty ends.', 'With a perfect forecast for each quote, “Beta” would be the furthest ahead that clearly pays for itself.'
+  ]);
+  // None pays for itself either way.
+  assert.equal(say(alpha({ grid: 300 }), beta({ grid: 200, forecast: 400 })).texts.at(-1), 'With a perfect forecast for each quote, “Beta” would come closest to clearly paying for itself.');
+  // A cheap one that saves nothing is less short than either.
+  assert.equal(say(gamma({ grid: 0 }, 100), alpha({ grid: 300 }), beta({ grid: 200, forecast: 400 })).texts.at(-1), 'With a perfect forecast for each quote, “Beta” would be the closest that lowers your bills.');
+});
+
+test('a forecast of what to buy is not said to be the most a battery could save', () => {
+  // Every day a cheap window, a dear evening and a rate in between, with 1 kWh used in each hour and no solar.
+  const readings = hourlyReadings('2025-01-01', '2026-01-01', () => Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [hour, 1])));
+  const plan = planOf(0.35, [period(0.05, 11, 14, { name: 'Cheap' }), period(0.5, 16, 21, { name: 'Peak' })]);
+  const { quotes: [quote] } = calculate({
+    readings, coverage: fullCoverage(readings), plan, zone: 'UTC', quotes: [{ id: '1', name: 'Quote 1', price: 9000, warrantyYears: 10, capacity: 10, power: 5 }], efficiency: 0.88, wear: 0, ...PLAIN
+  });
+  const { grid } = quote.strategies;
+  const range = forecastRange(quote, 'grid');
+  assert.equal(range, null);
+  // Filled at the cheap rate, used at any other: each day it gives the 5 kWh of the evening and then the rest at 0.35.
+  const stored = 10;
+  const given = stored * Math.sqrt(0.88);
+  const free = 365 * (5 * 0.5 + (given - 5) * 0.35 - (stored / Math.sqrt(0.88)) * 0.05);
+  assert.ok(free > Math.max(grid.annualSavings, grid.forecast?.annualSavings ?? 0) + 100, `${free} and ${grid.annualSavings}`);
+  assert.match(waysNote(range), /Buying less before those periods, .* would save about the same\. A smarter schedule could save more, for example by using stored power at other times too\.$/);
+  assert.match(waysNote({}), /A smarter schedule could save more than either\./);
+});

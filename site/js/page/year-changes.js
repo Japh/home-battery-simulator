@@ -21,9 +21,9 @@ const total = (values) => values.reduce((sum, value) => sum + value, 0);
 // The average power in each block of a month and an hour, in kW: { without, with, strong }. It is above zero if more is bought
 // than sent, and below if more is sent. `strong` has the power bought and the power sent that get the strongest colour, the same
 // for every view and both sides. All but a few blocks are at or below it.
-export function gatherBlocks({ list, known, import: bought, export: sent, delivered, gridCharge, solarCharge }) {
+export function gatherBlocks({ list, known, import: bought, export: sent, delivered, gridCharge, solarCharge, ownSolar, ownBought }) {
   const average = (net) => Float64Array.from({ length: list.length * HOURS }, (_, at) => (known[at] > 0 ? (net(at) * 60) / known[at] : 0));
-  const [without, withIt] = [average((at) => bought[at] - sent[at]), average((at) => bought[at] + gridCharge[at] - delivered[at] - sent[at] + solarCharge[at])];
+  const [without, withIt] = [average((at) => bought[at] - sent[at]), average((at) => bought[at] + gridCharge[at] + ownBought[at] - delivered[at] - sent[at] + solarCharge[at] + ownSolar[at])];
   const strongest = (sign) => {
     const powers = [...without, ...withIt].map((value) => value * sign).filter((value) => value > 0.001).sort((a, b) => a - b);
     return powers[Math.floor(powers.length * STRONG)] ?? 1;
@@ -131,7 +131,7 @@ export function describeChanges(hours, blocks, view) {
     const names = namesOf(months, columns);
     add('empty', 'When it runs out', columns, (_, hour) => inWindow(window)(hour), (has) => [
       look('with', 1, has).most >= VISIBLE && 'Some purple stays.',
-      `The battery is empty while ${kWh(short)} is still bought${name === 'empty' ? '' : ' at the highest rate'}, mostly ${between(window)}${names ? `, ${names}` : ''}.`
+      `The battery is ${hours.hasReserve ? 'down to what is kept for blackouts' : 'empty'} while ${kWh(short)} is still bought${name === 'empty' ? '' : ' at the highest rate'}, mostly ${between(window)}${names ? `, ${names}` : ''}.`
     ]);
   }
   return found;

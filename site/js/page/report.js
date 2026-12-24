@@ -1,5 +1,7 @@
 // What is below the top of an answer, or of the screens in place of it. `app` is described in main.js.
 
+import { ownUseIn } from '../battery.js';
+import { DAYS_IN_YEAR } from '../results.js';
 import { billSection, monthsSection, waysSection } from './bill-parts.js';
 import { drawCoverage } from './charts.js';
 import { shownQuote } from './close-ups.js';
@@ -17,7 +19,7 @@ import { answerAt, triedPrice } from './price-range.js';
 import { assumptions, quoteTexts } from './quote-entry.js';
 import { billMonths, dataNotes, describePoorMonths, describeQuality, gapLength, isWholeMonth } from './report-data.js';
 import { seasonsOf } from './seasons.js';
-import { timeZone } from '../time.js';
+import { DAY, timeZone } from '../time.js';
 import { daySection } from './typical-day.js';
 import { weeksSection } from './weeks-section.js';
 import { yearSection } from './year-section.js';
@@ -32,9 +34,12 @@ const leavesOut = () => block('leaves-out', 'What this leaves out',
   el('div', { class: 'print-only' }, el('p', null, 'Any of these could change the answer.'), leavesOutList()));
 
 function assumes({ state, derived }) {
-  const { efficiency, wear } = assumptions(state.quotes);
+  const { efficiency, wear, ownUse, reserve } = assumptions(state.quotes);
+  const { ownUse: watts, reserve: kept } = derived.quotes;
   return block('assumes', 'What this assumes', el('p', null, 'Your use, solar and rates stay the same.',
     ` The battery returns ${efficiency} of the power put into it, and savings ${wear === '0%' ? 'do not fall as it wears' : `fall by ${wear} each year as it wears`}.`,
+    watts > 0 ? ` It uses ${ownUse} all the time to run itself, about ${groupDigits(ownUseIn(watts, DAY) * DAYS_IN_YEAR)} kWh a year.` : watts === 0 && ' Power it uses to run itself is left out.',
+    kept > 0 && ` ${reserve} of its capacity is kept for blackouts and never used from day to day.`,
     derived.meter.exam?.quality?.missingMinutes > 0 && ' Missing readings are spread evenly through each month.'));
 }
 

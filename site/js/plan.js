@@ -158,8 +158,9 @@ export function createSchedule(plan, zoneName) {
     const rate = new Float64Array(count);
     const status = new Uint8Array(count);
     const lowestUntilHighest = new Float64Array(count).fill(Infinity);
+    const highestAhead = new Int32Array(count);
     let splitIntervals = 0;
-    if (count === 0) return { rate, status, lowestUntilHighest, splitIntervals };
+    if (count === 0) return { rate, status, lowestUntilHighest, highestAhead, splitIntervals };
 
     const list = stretches(start[0], start[count - 1] + LOOK_AHEAD + 1);
     // Lowest-rate minutes before each stretch. The one rate of a flat month is its lowest too.
@@ -180,6 +181,7 @@ export function createSchedule(plan, zoneName) {
       rate[i] = list[k].rate;
       status[i] = list[k].status;
       const next = nextHighest[k];
+      highestAhead[i] = next;
       // The next month's highest rate can be this month's lowest, and then charging gains nothing.
       if (status[i] === LOWEST && list[next].rate > rate[i]) {
         lowestUntilHighest[i] = lowestBefore[next] - lowestBefore[k] - (start[i] - list[k].at);
@@ -191,7 +193,7 @@ export function createSchedule(plan, zoneName) {
         }
       }
     }
-    return { rate, status, lowestUntilHighest, splitIntervals };
+    return { rate, status, lowestUntilHighest, highestAhead, splitIntervals };
   }
 
   // The rates by name, and which one each interval starts in: { names, index }. The first name is null, for all
@@ -223,7 +225,8 @@ export function createSchedule(plan, zoneName) {
     namesFor,
     // For each interval: its rate, its status and the lowest-rate minutes left before the next
     // highest-rate start (Infinity if it is not at the lowest rate, or that start is no dearer).
-    // Also how many intervals contain a rate change. Worked out once for each set of readings.
+    // `highestAhead` is a number for that start, the same for all intervals before it. Also how many intervals
+    // contain a rate change. Worked out once for each set of readings.
     forReadings(readings) {
       if (!described.has(readings)) described.set(readings, describe(readings));
       return described.get(readings);

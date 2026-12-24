@@ -55,7 +55,7 @@ function exampleYear() {
   const { inputs: { exam: { readings, coverage, zone }, quotes, ...rest } } = derive(exampleState(parseNem12(exampleNem12()), null));
   const { quotes: [{ best }] } = calculate({ readings, coverage, zone, quotes, ...rest });
   const [{ capacity, power }] = quotes;
-  return examineBattery({ readings, coverage, zone, plan: rest.plan, efficiency: rest.efficiency, battery: { capacity, power }, strategy: best }).picture;
+  return examineBattery({ readings, coverage, zone, plan: rest.plan, efficiency: rest.efficiency, ownUse: rest.ownUse, reserve: rest.reserve, battery: { capacity, power }, strategy: best }).picture;
 }
 
 export const JOBS = new Map([['read', read], ['convert', convertTable], ['calculate', calculate], ['examine', examineBattery], ['exampleYear', exampleYear]]);

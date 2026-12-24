@@ -108,3 +108,7 @@ test('without solar, a season, a capacity or a known hemisphere it still says on
   assert.equal(say(need(20, 7), need(20, 14), 10, months), 'From Dec to Feb and from Jun to Aug, there is enough spare solar to fill it every day. It holds at least as much as this home usually buys outside its solar hours from Dec to Feb, but not from Jun to Aug.');
   assert.equal(months.summer.day, 'A day in Dec to Feb');
 });
+
+test('with all of it kept for blackouts there is nothing to compare', () => {
+  assert.equal(describeSize(typicalNeeds(YEAR, 'UTC', SOUTH), seasonNames({ ...SOUTH, known: true }), 0), 'All of the battery is kept for blackouts, so there is none to use from day to day.');
+});

@@ -1,7 +1,8 @@
 // The answer in words. docs/METHOD.md, section 9.
 
 import { savedAfter } from '../results.js';
-import { judge } from '../verdict.js';
+import { judge, kindOf } from '../verdict.js';
+import { cautiousNote, describeRange, forecastRange, kindText } from './forecast-words.js';
 import { capitalise, currencyOf, list, money, numberWord, payback, shownDollars, warranty, warrantyAdjective } from './format.js';
 import { isNamed, nameInText } from './quote-entry.js';
 import { ratesInUse } from './report-data.js';
@@ -30,7 +31,7 @@ export const WAYS = {
 export function describeWay(way, { energy }) {
   if (energy.export > 0) return WAYS[way].about;
   return way === 'grid' ? 'Fills up from the grid before each highest-rate period, and is used only when power costs the most.'
-    : 'Charges only from solar power that would go to the grid. Your home sends none, so the battery would stay empty.';
+    : 'Charges only from solar power that would go to the grid. Your home sends none, so there would be nothing to store.';
 }
 
 // What is alike about a plan with no better time to use stored power.
@@ -65,7 +66,7 @@ export function balanceText(quote, figures, symbol) {
 
 export const paybackShort = ({ payback: years }) => (years === null ? 'Never' : capitalise(payback(years)));
 
-function whyNothingSaved({ strategies, baseline }, plan) {
+function whyNothingSaved({ strategies, baseline }, { plan, ownUse }) {
   const rates = [plan.baseRate, ...plan.periods.map(({ rate }) => rate)];
   if (strategies.length === 1 && baseline.energy.export === 0) {
     return `${sameRates(plan)}, and your home sends no spare solar to the grid. That leaves nothing for a battery to save.`;
@@ -74,7 +75,7 @@ function whyNothingSaved({ strategies, baseline }, plan) {
     return 'You are paid as much for spare solar as you pay for power, so storing it does not help.';
   }
   // True of any battery that saves nothing: savings are what it gives back less what goes into it.
-  return 'What the battery gives back is worth no more than what goes into it.';
+  return `What the battery gives back is worth no more than what goes into it${ownUse > 0 ? ' and the power it uses to run itself' : ''}.`;
 }
 
 function howLong({ payback: years }) {
@@ -86,7 +87,7 @@ function howLong({ payback: years }) {
 const inAbout = ({ payback: years }) => `in ${years < 0.95 || years > 25 ? '' : 'about '}${payback(years)}`;
 
 // `tried` is for a price other than the quoted one.
-function describeOne(quote, result, plan, symbol, tried) {
+function describeOne(quote, result, inputs, symbol, tried) {
   const { kind, doubtful } = quote.verdict;
   const figures = quote.strategies[quote.best];
   const would = doubtful ? 'would probably' : 'would';
@@ -103,11 +104,12 @@ function describeOne(quote, result, plan, symbol, tried) {
     'pays-back': () => [`That is before ${term} ends, leaving you about ${left} ahead.`],
     'too-close': () => [`It ${would} roughly break even over ${term}.`],
     'does-not-pay-back': () => [howLong(figures), `When ${term} ends, you ${would} be about ${left} short.`],
-    'does-not-save': () => [whyNothingSaved(result, plan)]
+    'does-not-save': () => [whyNothingSaved(result, inputs)]
   }[kind]();
   return { headline, lead, featured: quote };
 }
 
+const gainOf = ({ strategies, best }) => strategies[best].gain;
 const leftOf = (quote) => balance(quote, quote.strategies[quote.best]);
 
 // The quotes that are left with as much as the first of them, to the dollar shown.
@@ -127,7 +129,8 @@ function whyAhead(quote, quotes, wear) {
 
 // The quotes are ranked by dollars, but one that clearly pays for itself comes first: a dear battery that is too close to
 // call can rank above it. `marked` are the quotes that are put first, and `mark` says in a few words why.
-function describeSeveral(quotes, result, { plan, wear }, symbol) {
+function describeSeveral(quotes, result, inputs, symbol) {
+  const { wear } = inputs;
   const count = quotes.length;
   const { doubtful } = quotes[0].verdict; // about the data, so the same for all
   const ofKind = (kind) => quotes.filter((quote) => quote.verdict.kind === kind);
@@ -158,7 +161,7 @@ function describeSeveral(quotes, result, { plan, wear }, symbol) {
   }
   const savers = quotes.filter((quote) => quote.verdict.kind !== 'does-not-save');
   const [saver] = savers;
-  if (!saver) return { headline: `${none} ${would} lower your bills.`, lead: [whyNothingSaved(result, plan)], featured: quotes[0], mark: null, marked: [] };
+  if (!saver) return { headline: `${none} ${would} lower your bills.`, lead: [whyNothingSaved(result, inputs)], featured: quotes[0], mark: null, marked: [] };
   const level = levelWith(saver, savers);
   const isClosest = saver === quotes[0] && levelWith(saver, quotes).length === level.length;
   const marked = isClosest ? level : [saver];
@@ -171,18 +174,76 @@ function describeSeveral(quotes, result, { plan, wear }, symbol) {
   return { headline, lead: [...lead, whyAhead(saver, quotes, wear)], featured: saver, mark: isClosest ? 'Comes closest' : 'Closest that lowers your bills', marked };
 }
 
-// Everything the top of the page says about an answer: { headline, lead, care, featured, mark, marked }.
-// `quotes` come from rankQuotes(), and `result` and `inputs` (its plan and its wear) from and for calculate().
+const savesWithForecast = ({ strategies }) => strategies.grid?.forecast?.annualSavings > 0;
+
+// How sure the verdicts are.
+const wouldOf = ({ verdict: { doubtful } }) => (doubtful ? 'would probably' : 'would');
+
+// The same quote with a perfect forecast, if that saves more than any way without one.
+function withForecast(quote) {
+  const better = quote.strategies.grid?.forecast;
+  if (!better || better.annualSavings <= quote.strategies[quote.best].annualSavings) return quote;
+  return { ...quote, best: 'grid', strategies: { ...quote.strategies, grid: better }, verdict: { ...quote.verdict, kind: kindOf(quote, better) } };
+}
+
+// Why quotes are put first, by the mark that describeSeveral() gives them.
+const FIRSTS = {
+  'Furthest ahead': () => 'come out furthest ahead',
+  'Joint furthest ahead': () => 'come out furthest ahead, with almost nothing between them',
+  'Clearly pays for itself': (many) => `be the furthest ahead that clearly ${many ? 'pay for themselves' : 'pays for itself'}`,
+  'Comes closest': (many) => `come closest to clearly paying for ${many ? 'themselves' : 'itself'}`,
+  'Closest that lowers your bills': () => 'be the closest that lowers your bills'
+};
+
+// Which quotes would be put first with a perfect forecast, by the same rules, or null if they are the ones that are now.
+function describeOtherFirst(quotes, now, result, inputs, symbol) {
+  const { marked, mark } = describeSeveral(quotes.map(withForecast).sort((a, b) => gainOf(b) - gainOf(a)), result, inputs, symbol);
+  const ids = now.map(({ id }) => id);
+  if (marked.length === 0 || (marked.length === ids.length && marked.every(({ id }) => ids.includes(id)))) return null;
+  return `With a perfect forecast for each quote, ${list(marked.map(({ name }) => nameInText(name)))} would ${FIRSTS[mark](marked.length > 1)}.`;
+}
+
+// What a perfect forecast would change, as { texts, note }, or null. `note` is for beside the figures of all the page.
+// `marked` are the quotes that are put first without one.
+function describeForecast(quotes, { featured, marked }, result, inputs, symbol) {
+  const several = quotes.length > 1;
+  const range = forecastRange(featured);
+  const others = quotes.filter((quote) => quote !== featured).map((quote) => ({ name: nameInText(quote.name), range: forecastRange(quote) })).filter((other) => other.range !== null);
+  const otherFirst = several ? describeOtherFirst(quotes, marked.length > 0 ? marked : [featured], result, inputs, symbol) : null;
+  if (!range && others.length === 0 && !otherFirst) return null;
+  const kinds = [...new Set(others.map((other) => other.range.kind))].filter(Boolean);
+  return {
+    texts: [
+      ...(range ? describeRange(range, { it: several ? nameInText(featured.name) : 'this battery', would: wouldOf(featured), symbol }) : []),
+      others.length > 0 && `${list(others.map(({ name }) => name))} ${range ? 'could also' : 'could'} save more, with grid charging and a perfect forecast. ${others.length === 1 ? 'Its card says' : 'Their cards say'} how much.`,
+      ...kinds.map((kind) => {
+        const names = others.filter((other) => other.range.kind === kind).map(({ name }) => name);
+        return kindText(kind, list(names), wouldOf(featured).replace('would', 'would then'), names.length > 1);
+      }),
+      otherFirst
+    ].filter(Boolean),
+    note: cautiousNote(several)
+  };
+}
+
+// The same on the card of one of several quotes, or null.
+export function cardForecast(quote, symbol) {
+  const range = forecastRange(quote);
+  return range && describeRange(range, { it: 'it', would: wouldOf(quote), symbol, brief: true }).join(' ');
+}
+
+// Everything the top of the page says about an answer: { headline, lead, forecast, care, featured, mark, marked }.
+// `quotes` come from rankQuotes(), and `result` and `inputs` (its plan, wear and ownUse) from and for calculate().
 export function describeAnswer(quotes, result, inputs, currencyId, { tried = false } = {}) {
   const { symbol } = currencyOf(currencyId);
   const several = quotes.length > 1;
-  const { headline, lead, featured, mark = null, marked = [] } = several ? describeSeveral(quotes, result, inputs, symbol) : describeOne(quotes[0], result, inputs.plan, symbol, tried);
+  const { headline, lead, featured, mark = null, marked = [] } = several ? describeSeveral(quotes, result, inputs, symbol) : describeOne(quotes[0], result, inputs, symbol, tried);
   if (result.strategies.length > 1) {
-    lead.push(featured.verdict.kind === 'does-not-save' ? `That is the same whichever way ${several ? 'they are' : 'it is'} run.`
+    lead.push(featured.verdict.kind === 'does-not-save' ? `That is the same whichever way ${several ? 'they are' : 'it is'} run${quotes.some(savesWithForecast) ? ', unless it is run by a forecast of your use and solar' : ''}.`
       : `This is with ${several ? nameInText(featured.name) : 'the battery'} ${WAYS[featured.best].how}.`);
   }
   if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? nameInText(featured.name) : undefined));
-  return { headline, lead: lead.filter(Boolean).join(' '), featured, mark, marked, care: featured.verdict.reasons.map(careText) };
+  return { headline, lead: lead.filter(Boolean).join(' '), forecast: describeForecast(quotes, { featured, marked }, result, inputs, symbol), featured, mark, marked, care: featured.verdict.reasons.map(careText) };
 }
 
 const kwhOf = ({ capacity }) => `${capacity}\u00A0kWh`;

@@ -1,7 +1,8 @@
 // Annual figures, payback and averages. docs/METHOD.md, sections 7 to 9.
 
-import { checkEfficiency, isNotNegative, requireNumber, runBattery } from './battery.js';
+import { checkSettings, isNotNegative, requireNumber, runBattery } from './battery.js';
 import { InputError } from './errors.js';
+import { forecastTargets } from './forecast.js';
 import { createSchedule, findZone } from './plan.js';
 import { DAY, labelParts, toLabel } from './time.js';
 
@@ -10,8 +11,9 @@ const DAYS_IN_MONTH = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const THIN_DAYS = 7; // a month with less data than this is thin
 const ROUNDING = 1e-6; // dollars; smaller differences between bills are only rounding
 
-export function calculate({ readings, coverage, plan, zone, quotes, efficiency, wear }) {
-  checkEfficiency(efficiency);
+export function calculate({ readings, coverage, plan, zone, quotes, efficiency, ownUse, reserve, wear }) {
+  const settings = { efficiency, ownUse, reserve };
+  checkSettings(settings);
   requireNumber(wear, (value) => value >= 0 && value <= 1, { field: 'wear' });
   if (!Array.isArray(quotes)) throw new InputError('quotes-invalid');
   quotes.forEach((quote, index) => {
@@ -32,12 +34,23 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
   const results = quotes.map((quote) => {
     const strategies = {};
     let best = null;
-    for (const strategy of schedule.strategies) {
-      const figures = yearOf(runBattery(readings, schedule, quote, strategy, efficiency));
+    const figuresOf = (strategy, targets = null) => {
+      const figures = yearOf(runBattery(readings, schedule, quote, strategy, settings, targets));
       const difference = baseline.annualBill - figures.annualBill;
       const annualSavings = Math.abs(difference) < ROUNDING ? 0 : difference;
-      figures.energy.losses = figures.energy.delivered / efficiency - figures.energy.delivered;
-      strategies[strategy] = { ...figures, annualSavings, ...worthOf(quote, annualSavings, wear) };
+      const given = figures.energy.delivered + figures.energy.ownStored;
+      figures.energy.losses = given / efficiency - given;
+      return { ...figures, annualSavings, ...worthOf(quote, annualSavings, wear) };
+    };
+    for (const strategy of schedule.strategies) {
+      const figures = figuresOf(strategy);
+      const { annualSavings } = figures;
+      strategies[strategy] = figures;
+      if (strategy === 'grid') {
+        // The same with a perfect forecast, or null if that saves no more.
+        const forecast = figuresOf(strategy, forecastTargets(readings, schedule, quote, settings));
+        figures.forecast = forecast.annualSavings > annualSavings + ROUNDING ? forecast : null;
+      }
       if (best === null || annualSavings > strategies[best].annualSavings + ROUNDING) best = strategy;
     }
     const { id, name, price, capacity, power, warrantyYears } = quote;
@@ -84,8 +97,10 @@ function worthOf({ price, warrantyYears }, annualSavings, wear) {
 // which strategy saves the most.
 export function atPrice(quote, price, wear) {
   requireNumber(price, isNotNegative, { field: 'price', quoteId: quote.id });
-  const strategies = Object.fromEntries(Object.entries(quote.strategies).map(([strategy, figures]) =>
-    [strategy, { ...figures, ...worthOf({ ...quote, price }, figures.annualSavings, wear) }]));
+  const moved = (figures) => ({
+    ...figures, ...worthOf({ ...quote, price }, figures.annualSavings, wear), ...(figures.forecast && { forecast: moved(figures.forecast) })
+  });
+  const strategies = Object.fromEntries(Object.entries(quote.strategies).map(([strategy, figures]) => [strategy, moved(figures)]));
   return { ...quote, price, strategies };
 }
 
@@ -153,7 +168,7 @@ function annualFigures(flows, rate, schedule, { monthIndex, daysOfData }) {
     cost[monthIndex[i]] += flows.import[i] * rate[i] - flows.export[i] * schedule.exportRate;
   }
   const energy = {};
-  for (const flow of ['import', 'export', 'solarCharge', 'gridCharge', 'delivered']) {
+  for (const flow of ['import', 'export', 'solarCharge', 'gridCharge', 'delivered', 'ownSolar', 'ownBought', 'ownStored']) {
     if (!flows[flow]) continue;
     const totals = new Array(12).fill(0);
     for (let i = 0; i < rate.length; i++) totals[monthIndex[i]] += flows[flow][i];

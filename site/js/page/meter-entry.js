@@ -137,7 +137,7 @@ const NO_QUOTE = { price: 1, best: 'any', strategies: { any: { annualSavings: 0,
 function examine(data, { offsetMinutes, zone, ...choices }) {
   try {
     const { readings, coverage, issues } = buildReadings({ ...data, offsetMinutes }, choices);
-    const { dataQuality, months } = calculate({ readings, coverage, plan: NO_PLAN, zone, quotes: [], efficiency: 1, wear: 0 });
+    const { dataQuality, months } = calculate({ readings, coverage, plan: NO_PLAN, zone, quotes: [], efficiency: 1, ownUse: 0, reserve: 0, wear: 0 });
     const { kind, reasons } = judge(NO_QUOTE, dataQuality);
     const total = (list) => list.reduce((sum, value) => sum + value, 0);
     const days = total(readings.minutes) / DAY;

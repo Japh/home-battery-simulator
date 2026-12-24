@@ -221,7 +221,7 @@ export const yearPicture = ({ picture, label, ...options }) =>
 export function daysOfPicture(picture, from, count) {
   const { first, slots, strong } = picture;
   const part = (values) => values.subarray(from * slots, (from + count) * slots);
-  const cells = Object.fromEntries(['why', 'minutes', 'import', 'export', 'delivered', 'gridCharge', 'solarCharge'].map((name) => [name, part(picture[name])]));
+  const cells = Object.fromEntries(['why', 'minutes', 'import', 'export', 'delivered', 'gridCharge', 'solarCharge', 'ownSolar', 'ownBought'].map((name) => [name, part(picture[name])]));
   return { first: first + from, count, slots, strong, ...cells };
 }
 

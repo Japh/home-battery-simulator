@@ -1,7 +1,7 @@
 // Several quotes next to each other: a card for each, when each one gets back to even, what going bigger adds and a table.
 // `app` is described in main.js.
 
-import { otherPrices, savingsCard } from './answer-top.js';
+import { forecastText, otherPrices, savingsCard } from './answer-top.js';
 import { el, jumpTo, svg, unbroken } from './dom.js';
 import { px, rect } from './draw.js';
 import { money, warranty } from './format.js';
@@ -9,7 +9,7 @@ import { button, choice, disclosure, section, sectionHead, table } from './forms
 import { answerAt, triedPrice } from './price-range.js';
 import { nameInText } from './quote-entry.js';
 import { describeQuoteLines, drawQuotes, letterOf, quoteLinesLabel, quotesByYear } from './quotes-chart.js';
-import { balanceText, changeText, describeBigger, describeCard, KIND_NAMES, NOT_ADVICE, paybackShort } from './verdict-words.js';
+import { balanceText, cardForecast, changeText, describeBigger, describeCard, KIND_NAMES, NOT_ADVICE, paybackShort } from './verdict-words.js';
 
 const TALL = 130; // px, the inside of the largest battery
 
@@ -26,6 +26,7 @@ const letter = (index) => el('span', { class: `letter-tag quote-${index + 1}`, '
 function quoteCard(app, quote, { index, most, symbol, mark }) {
   const words = describeCard(quote, symbol);
   const it = nameInText(quote.name);
+  const forecast = cardForecast(quote, symbol);
   return el('li', { class: `card quote-card quote-${index + 1}${mark ? ' first' : ''}` },
     batteryPicture(quote.capacity, most),
     el('div', null,
@@ -34,6 +35,7 @@ function quoteCard(app, quote, { index, most, symbol, mark }) {
       el('p', null, el('span', { class: 'time' }, words.time), ' ', words.toDo),
       el('p', null, el('strong', null, words.left), ` ${words.after}`),
       el('p', { class: 'small muted' }, words.about),
+      forecast && el('p', { class: 'small' }, unbroken(forecast)),
       el('div', { class: 'buttons' },
         button('See details', () => {
           app.look({ quoteId: quote.id, price: null });
@@ -122,7 +124,7 @@ export function chosenQuote({ app, answer, quote, inputs, currency: { symbol } }
     sectionHead({ title: unbroken(`The details of ${nameInText(quote.name)}`), id: 'chosen' }),
     choice('Show the details of', result.quotes.map(({ id, name }) => [id, name]), quote.id, (quoteId) => app.look({ quoteId, price: null })),
     el('div', { class: 'halves chosen-price' },
-      el('div', { class: 'stack' }, el('div', { class: 'stack', id: 'said' }, el('h3', null, words.headline), el('p', null, unbroken(words.lead))), otherPrices(app, quoted, now, symbol),
+      el('div', { class: 'stack' }, el('div', { class: 'stack', id: 'said' }, el('h3', null, words.headline), el('p', null, unbroken(words.lead)), forecastText(words, { note: false })), otherPrices(app, quoted, now, symbol),
         quoted.strategies[quoted.best].breakEvenPrice !== null && el('p', { class: 'small muted screen-only' }, 'Trying a price changes only the details of this quote. The comparison above stays at the quoted prices.')),
       savingsCard(now, inputs.wear, symbol)));
 }

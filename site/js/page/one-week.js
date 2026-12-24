@@ -10,11 +10,11 @@ import { shortDay } from './format.js';
 import { table } from './forms.js';
 import { nameHours } from './report-data.js';
 
-const HOURS = ['home', 'supplied', 'charged', 'sent', 'stored'];
+const HOURS = ['home', 'supplied', 'charged', 'ownBought', 'sent', 'stored', 'ownSolar'];
 
 // kWh in each hour of some days: lists of what the home still buys, what the battery supplies and takes from the grid, and
-// what is still sent and stored; and whether there are no readings. The hour or two that another clock leaves out of a day
-// do not count as that. An hour that comes twice, as clocks go back, has the average of the two.
+// what is still sent and stored; what the battery uses itself, bought and from solar; and whether there are no readings. The
+// hour or two that another clock leaves out of a day do not count as that. An hour that comes twice, as clocks go back, has the average of the two.
 export function weekHours(picture, start, length) {
   const { slots, why } = picture;
   const each = slots / 24;
@@ -30,8 +30,10 @@ export function weekHours(picture, start, length) {
       found.home[hour] += Math.max(picture.import[cell] - picture.delivered[cell], 0) * share;
       found.supplied[hour] += picture.delivered[cell] * share;
       found.charged[hour] += picture.gridCharge[cell] * share;
-      found.sent[hour] += Math.max(picture.export[cell] - picture.solarCharge[cell], 0) * share;
+      found.sent[hour] += Math.max(picture.export[cell] - picture.solarCharge[cell] - picture.ownSolar[cell], 0) * share;
       found.stored[hour] += picture.solarCharge[cell] * share;
+      found.ownBought[hour] += picture.ownBought[cell] * share;
+      found.ownSolar[hour] += picture.ownSolar[cell] * share;
     }
     if (known) found.isMissing[hour] = false;
   }
@@ -64,8 +66,8 @@ export function drawWeek(node, width, { hours, scale, peaks, first, length }) {
   const nameDay = ({ weekday, day: date }) => (day < 36 ? String(date) : shortDay(weekday));
   frame(node, width, top + tall + 26,
     peaks.bands.map(([at, size]) => rect((at / 4) * step, top, (size / 4) * step, tall, 'peak')),
-    path(['home', 'supplied', 'charged'], false, 'is-charged'), path(['home', 'supplied'], false, 'is-supplied'), path(['home'], false, 'is-bought'),
-    path(['sent', 'stored'], true, 'is-stored'), path(['sent'], true, 'is-sent'),
+    path(['home', 'supplied', 'charged', 'ownBought'], false, 'is-own'), path(['home', 'supplied', 'charged'], false, 'is-charged'), path(['home', 'supplied'], false, 'is-supplied'), path(['home'], false, 'is-bought'),
+    path(['sent', 'stored', 'ownSolar'], true, 'is-own'), path(['sent', 'stored'], true, 'is-stored'), path(['sent'], true, 'is-sent'),
     gaps(runs(hours.isMissing).map(([at, size]) => [at * step, size * step]), top, tall), line(0, base, width, base, 'base'),
     Array.from({ length }, (_, i) => text(day * (i + 0.5), top + tall + 20, 'middle', nameDay(labelParts((first + i) * DAY)))));
 }

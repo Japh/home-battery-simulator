@@ -5,7 +5,7 @@ import { createSchedule } from '../site/js/plan.js';
 import { clockChange, shortHours } from '../site/js/page/clock-strips.js';
 import { describeCell, describeHours, describePlan, hasOverlap, isExact, isSeasonal, marksOf, OTHER, paint, partsOfDay, rowsOf } from '../site/js/page/paint.js';
 import { addGroup, checkPlanEntry, newPlan, newTime } from '../site/js/page/plan-entry.js';
-import { fullCoverage, hourlyReadings, utc } from './helpers.js';
+import { fullCoverage, hourlyReadings, PLAIN, utc } from './helpers.js';
 
 const [WEEK, WEEKEND, BOTH] = [[0], [1], [0, 1]];
 const plain = (text) => text.replaceAll('\u00A0', ' ');
@@ -256,7 +256,7 @@ test('a painted plan gives the same answer as the same plan typed', () => {
   const readings = hourlyReadings('2025-01-01', '2026-01-01', (date) => ({ 7: 0.8, 17: 1.4, 18: 2, 19: 1 + (date.getUTCDate() % 3) / 2, 23: 0.5 }), () => ({ 11: 3, 12: 2.5 }));
   const answer = (entry) => calculate({
     readings, coverage: fullCoverage(readings), zone: 'Australia/Hobart', plan: checkPlanEntry(entry, { clocksMove: true }).plan,
-    quotes: [{ id: '1', name: 'Quote 1', price: 6100, capacity: 9.6, power: 4, warrantyYears: 10 }], efficiency: 0.88, wear: 0.025
+    quotes: [{ id: '1', name: 'Quote 1', price: 6100, capacity: 9.6, power: 4, warrantyYears: 10 }], efficiency: 0.88, ...PLAIN, wear: 0.025
   });
   const typed = withTimes(['weekdays', '07:00', '10:00'], ['every', '16:00', '21:00'], ['every', '23:00', '02:00']);
   const painted = withTimes();

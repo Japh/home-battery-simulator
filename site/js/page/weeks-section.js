@@ -167,7 +167,7 @@ export function weeksSection(context) {
         draw: (node, width) => drawWeek(node, width, { hours, scale: picture.hour, peaks, first, length: size })
       }),
       el('p', { class: 'key', 'aria-hidden': 'true' }, swatch('supplied', 'Supplied by battery'), swatch('bought', 'Still bought'), charges && swatch('charged', 'Bought to fill the battery'),
-        sends && [swatch('stored', 'Stored from solar'), swatch('sent', 'Still sent')], peaks.bands.length > 0 && swatch('peak', peaks.name), hours.isMissing.includes(true) && swatch('striped', 'No readings')),
+        sends && [swatch('stored', 'Stored from solar'), swatch('sent', 'Still sent')], weeks.some(({ own }) => own > 0) && swatch('own', 'Used to run the battery'), peaks.bands.length > 0 && swatch('peak', peaks.name), hours.isMissing.includes(true) && swatch('striped', 'No readings')),
       el('p', null, weekStory(weeks[now.week])),
       disclosure('week-table', 'Show as a table', weekTable(days, start, size, symbol))
     ];

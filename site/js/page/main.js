@@ -49,7 +49,7 @@ let shownReport = [];
 function isReportNew() {
   const { state, derived } = app;
   const { hour, year, weeks, stripMonth, brush, cell, stuck, ...view } = state.view; // changes of these are shown by their own part
-  const now = [derived.shown, derived.answer, app.closeUp(), derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, JSON.stringify(view)];
+  const now = [derived.shown, derived.answer, app.closeUp(), derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, state.quotes.ownUse, state.quotes.reserve, JSON.stringify(view)];
   const isNew = now.length !== shownReport.length || now.some((value, i) => value !== shownReport[i]);
   shownReport = now;
   return isNew;

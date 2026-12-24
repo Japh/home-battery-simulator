@@ -80,11 +80,15 @@ test('the example is apart from what someone entered', () => {
 });
 
 test('the example is what the design promises', () => {
-  const state = exampleState(parseNem12(exampleNem12()));
-  answer(state);
-  const { quotes: [quote] } = state.answer.result;
-  assert.equal(Math.round(quote.strategies[quote.best].annualSavings), 787);
-  assert.equal(quote.strategies[quote.best].payback.toFixed(1), '8.5');
+  const figuresOf = (ownUse) => {
+    const state = exampleState(parseNem12(exampleNem12()));
+    if (ownUse !== undefined) state.quotes.ownUse = ownUse;
+    answer(state);
+    const { quotes: [{ best, strategies }] } = state.answer.result;
+    return [Math.round(strategies[best].annualSavings), strategies[best].payback.toFixed(1)];
+  };
+  assert.deepEqual(figuresOf('0'), [787, '8.5']);
+  assert.deepEqual(figuresOf(), [747, '9.0']);
 });
 
 test('too little data gives no answer, whatever else is entered', () => {

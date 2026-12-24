@@ -160,9 +160,9 @@ function quoted(values = {}) {
 }
 
 test('a finished quote is what the calculations take', () => {
-  const { quotes, efficiency, wear } = checkQuoteEntry(quoted(), 'dollar');
+  const { quotes, efficiency, wear, ownUse, reserve } = checkQuoteEntry(quoted(), 'dollar');
   assert.deepEqual(quotes, [{ id: '1', name: 'Quote 1', price: 6100, capacity: 9.6, power: 4, warrantyYears: 10 }]);
-  assert.deepEqual([efficiency, wear], [0.88, 0.025]);
+  assert.deepEqual([efficiency, wear, ownUse, reserve], [0.88, 0.025, 20, 0]);
   for (const [field, text] of [['price', '0'], ['price', '-5'], ['capacity', '9600'], ['power', '5000'], ['warranty', '0'], ['warranty', '31']]) {
     assert.deepEqual(ids(checkQuoteEntry(quoted({ [field]: text }), 'dollar')), [`quote-1-${field}`], `${field} ${text}`);
   }
@@ -185,8 +185,15 @@ test('assumptions say so until they are changed', () => {
   const entry = quoted();
   assert.equal(assumptions(entry).efficiencyChanged, false);
   entry.efficiency = '90%';
-  assert.deepEqual(assumptions(entry), { efficiency: '90%', wear: '2.5%', efficiencyChanged: true, wearChanged: false });
-  assert.deepEqual(summariseQuotes(entry, 'dollar', { named: false }).slice(-2), [['Efficiency', '90%'], ['Wear (assumed)', '2.5% a year']]);
+  assert.deepEqual(assumptions(entry), { efficiency: '90%', wear: '2.5%', ownUse: '20\u00A0W', reserve: '0%', efficiencyChanged: true, wearChanged: false, ownUseChanged: false, reserveChanged: false });
+  assert.deepEqual(summariseQuotes(entry, 'dollar', { named: false }).slice(-3), [['Efficiency', '90%'], ['Wear (assumed)', '2.5% a year'], ['Uses itself (assumed)', '20\u00A0W']]);
+  Object.assign(entry, { ownUse: '35 watts', reserve: '20 %' });
+  const { ownUse, reserve } = checkQuoteEntry(entry, 'dollar');
+  assert.deepEqual([ownUse, reserve], [35, 0.2]);
+  assert.deepEqual(summariseQuotes(entry, 'dollar', { named: false }).slice(-2), [['Uses itself', '35\u00A0W'], ['Kept for blackouts', '20%']]);
+  for (const [field, text] of [['ownUse', '-1'], ['ownUse', '1001'], ['ownUse', '0.02 kW'], ['ownUse', ''], ['reserve', '101'], ['reserve', '-5']]) {
+    assert.deepEqual(ids(checkQuoteEntry({ ...quoted(), [field]: text }, 'dollar')), [`quotes-${field}`], `${field} ${text}`);
+  }
 });
 
 test('any quote name reads well on buttons, in messages and in links to a problem', () => {
