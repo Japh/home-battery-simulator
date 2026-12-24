@@ -1,16 +1,19 @@
 // The yearly bill by part, the savings of each month and the ways to run the battery. `context` is described in report.js.
 
 import { chargesFromGrid } from '../battery.js';
+import { comparedSavings } from '../results.js';
 import { addsUp, billTitle, byMonth, describeMonths, partName } from './answer-words.js';
 import { drawMonths } from './charts.js';
 import { el } from './dom.js';
 import { frame, rect, text, textWidth } from './draw.js';
-import { capitalise, money, MONTHS, shownDollars } from './format.js';
+import { capitalise, groupDigits, money, MONTHS, shownDollars, warranty } from './format.js';
 import { bullets, disclosure, sectionHead, table } from './forms.js';
 import { forecastRange, paybackText, savingsText } from './forecast-words.js';
 import { centsText } from './plan-entry.js';
+import { isNamed } from './quote-entry.js';
 import { monthlySavings } from './report-data.js';
 import { askInstaller, balanceText, describeWay, oneWayText, paybackShort, WAYS } from './verdict-words.js';
+import { anyEarly, endsEarly, energyText, lengthText, limitText } from './warranty-words.js';
 
 const heading = (id, title) => el('h2', { id: `${id}-title`, tabindex: '-1' }, title);
 
@@ -119,22 +122,47 @@ export function describeBest(quote, ways) {
   const ranges = new Map(ways.filter(chargesFromGrid).map((way) => [way, forecastRange(quote, way)]).filter(([, range]) => range !== null));
   const { annualSavings, warrantySavings } = quote.strategies[quote.best];
   const isSaving = warrantySavings > 0 || ways.some((way) => quote.strategies[way].annualSavings > 0);
-  const most = (way) => shownDollars((ranges.get(way)?.better ?? quote.strategies[way]).warrantySavings);
+  const most = (way) => shownDollars(comparedSavings(quote, ranges.get(way)?.better ?? quote.strategies[way]));
   const isOther = isSaving ? [...ranges.keys()].some((way) => way !== quote.best && most(way) > most(quote.best))
     : [...ranges.values()].some(({ better }) => better.annualSavings > 0);
   const without = isOther ? ' without a forecast' : '';
   // The table has the first year, in which another way can save more.
   const over = annualSavings > 0 && ways.every((way) => shownDollars(quote.strategies[way].annualSavings) <= shownDollars(annualSavings)) ? '' : ' over the warranty';
-  return { ranges, without, over, text: isSaving ? `The answer above uses the way that ${warrantySavings > 0 ? 'saves the most' : 'costs you the least'} over the warranty${without}.` : `None of these ways would lower your bill${without}.` };
+  // Ways that all cost money are compared over the quoted years, whenever the limit of each would be reached.
+  const uses = warrantySavings > 0 || !anyEarly(quote) ? `${warrantySavings > 0 ? 'saves the most' : 'costs you the least'} over the warranty${without}`
+    : `costs you the least over ${warranty(quote.warrantyYears)}${without}, as if the warranty had no energy limit`;
+  return { ranges, without, over, text: isSaving ? `The answer above uses the way that ${uses}.` : `None of these ways would lower your bill${without}.` };
+}
+
+// How much each battery is used, as { about, head, rows }. `result` is from calculate().
+export function describeCycles({ quotes }, ownUse) {
+  const several = quotes.length > 1;
+  const isLimited = quotes.some(({ warrantyEnergy }) => warrantyEnergy !== null);
+  const limitOf = (quote) => (quote.warrantyEnergy === null ? 'None entered'
+    : `${limitText(quote)}, ${endsEarly(quote) ? `reached after ${lengthText(quote)}` : `not reached within ${lengthText(quote)}`}`);
+  return {
+    about: `These are estimates, with ${several ? 'each battery' : 'the battery'} run the way its answer uses. A full cycle is its usable capacity emptied once. The energy is all that it gives out, to your home${ownUse > 0 ? ' and to run itself' : ''}, until its warranty ends.`,
+    head: [several ? 'Quote' : 'Battery', 'Full cycles in the first year', 'Energy over the warranty', ...(isLimited ? ['Energy limit of the warranty'] : [])],
+    rows: quotes.map((quote) => {
+      const { cycles, warrantyGiven } = quote.strategies[quote.best];
+      return [several || isNamed(quote.name) ? quote.name : 'This battery', cycles > 0 && cycles < 1 ? 'Less than 1' : `About ${groupDigits(cycles)}`, `About ${energyText(warrantyGiven)}`, ...(isLimited ? [limitOf(quote)] : [])];
+    })
+  };
+}
+
+function cyclesPart(result, ownUse) {
+  const { about, head, rows } = describeCycles(result, ownUse);
+  return disclosure('cycles', 'Estimated cycles and energy', el('p', null, about), table({ label: 'Estimated cycles and energy', head, rows }));
 }
 
 // `quote` may be at a price that is being tried, and `tried` says so.
-export function waysSection({ result, inputs: { plan }, currency: { symbol }, forName }, quote, tried) {
+export function waysSection({ result, inputs: { plan, ownUse }, currency: { symbol }, forName }, quote, tried) {
   const box = (...contents) => el('section', { id: 'ways', class: 'part', 'aria-labelledby': 'ways-title' }, contents);
-  if (result.strategies.length === 1) return box(heading('ways', 'There is one way to run it'), forName(), el('p', null, oneWayText(plan)));
+  if (result.strategies.length === 1) return box(heading('ways', 'There is one way to run it'), forName(), el('p', null, oneWayText(plan)), cyclesPart(result, ownUse));
   const longest = Math.max(...result.strategies.map((way) => quote.strategies[way].annualSavings));
-  const order = [...result.strategies].sort((a, b) => quote.strategies[b].warrantySavings - quote.strategies[a].warrantySavings || (b === quote.best) - (a === quote.best));
+  const order = [...result.strategies].sort((a, b) => comparedSavings(quote, quote.strategies[b]) - comparedSavings(quote, quote.strategies[a]) || (b === quote.best) - (a === quote.best));
   const { ranges, without, over, text } = describeBest(quote, result.strategies);
+  const isEarly = anyEarly(quote);
   return box(sectionHead({
     id: 'ways', title: 'How you run it matters',
     about: [forName(), el('p', null, `Many batteries let you choose. ${text}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
@@ -149,10 +177,11 @@ export function waysSection({ result, inputs: { plan }, currency: { symbol }, fo
         return {
           best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && el('span', { class: 'plain' }, ` (saves most${over}${without})`)), el('span', { class: 'about' }, describeWay(way, result.baseline))],
             el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, longest, best ? 'is-supplied' : 'is-stored') }), el('strong', null, shown.saved)),
-            money(figures.annualBill, symbol), shown.time, balanceText(quote, figures, symbol)]
+            money(figures.annualBill, symbol), shown.time, el('div', null, balanceText(quote, figures, symbol), isEarly && el('span', { class: 'about' }, `after ${lengthText(quote, figures)}`))]
         };
       })
     })),
     (chargesFromGrid(quote.best) || without) && bullets([askInstaller()]),
-    el('p', { class: 'small muted' }, waysNote(result.strategies.filter(chargesFromGrid), [...ranges.keys()])));
+    el('p', { class: 'small muted' }, waysNote(result.strategies.filter(chargesFromGrid), [...ranges.keys()])),
+    cyclesPart(result, ownUse));
 }

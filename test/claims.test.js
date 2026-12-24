@@ -9,7 +9,7 @@ import { createSchedule, findZone } from '../site/js/plan.js';
 import { annualTotal, calculate, readCalendar } from '../site/js/results.js';
 import { DAY, labelParts, timeZone, toLabel } from '../site/js/time.js';
 import { billTitle, dayStory, describeMonths, hourStory, weekStory } from '../site/js/page/answer-words.js';
-import { describeBest, flowsByMonth, waysNote } from '../site/js/page/bill-parts.js';
+import { describeBest, describeCycles, flowsByMonth, waysNote } from '../site/js/page/bill-parts.js';
 import { MONTHS } from '../site/js/page/format.js';
 import { peakQuarters } from '../site/js/page/one-week.js';
 import { checkMeterEntry, newChoices } from '../site/js/page/meter-entry.js';
@@ -400,7 +400,7 @@ function inventQuotes({ pick, chance, between, whole }) {
     id: String(i + 1), name,
     price: isAlike ? Math.round(price) + pick([0, 0, 1, 40]) : pick([Math.round(between(200, 25000)), Math.round(between(100, 4000)), Math.round(between(100, 4000) * 100) / 100]),
     capacity: isAlike ? Math.round(capacity) + pick([0, 0, 0.1]) : pick([Math.round(between(1, 25)), 5, 10]),
-    power: isAlike ? 5 : pick([3, 5, 7.4]), warrantyYears: isAlike ? 10 : pick([2, 10, 10, 10, 15, 30])
+    power: isAlike ? 5 : pick([3, 5, 7.4]), warrantyYears: isAlike ? 10 : pick([2, 10, 10, 10, 15, 30]), warrantyEnergy: chance(0.5) ? null : Math.round(between(0.3, chance(0.5) ? 15 : 60) * 10) * 100
   }));
 }
 
@@ -424,28 +424,44 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   // tenth is run, and those in between are on a line by the capacity.
   const schedule = createSchedule(plan, zone);
   const { monthIndex, daysOfData } = readCalendar(readings, findZone(zone));
-  const costOf = (flows) => {
-    const { rate } = schedule.forReadings(readings);
+  const { rate } = schedule.forReadings(readings);
+  const inYear = (amountAt) => {
     const months = new Array(12).fill(0);
-    rate.forEach((one, i) => { months[monthIndex[i]] += flows.import[i] * one - flows.export[i] * plan.exportRate; });
+    rate.forEach((one, i) => { months[monthIndex[i]] += amountAt(i, one); });
     return annualTotal(months, daysOfData);
   };
+  const costOf = (flows) => inYear((i, one) => flows.import[i] * one - flows.export[i] * plan.exportRate);
   const before = costOf(readings);
   const yearsOf = ({ capacity, power, best }) => {
-    const known = new Map();
+    const [known, given] = [new Map(), new Map()];
     const left = (year) => (1 - wear) ** (year - 1);
     const run = (year) => {
-      if (!known.has(year)) known.set(year, before - costOf(runBattery(readings, schedule, { capacity: capacity * left(year), power }, best, { efficiency, ownUse, reserve })));
+      if (!known.has(year)) {
+        const flows = runBattery(readings, schedule, { capacity: capacity * left(year), power }, best, { efficiency, ownUse, reserve });
+        known.set(year, before - costOf(flows));
+        given.set(year, inYear((i) => flows.delivered[i] + flows.ownStored[i]));
+      }
       return known.get(year);
     };
-    return (year) => {
+    const yearly = (year) => {
       if (wear === 0) return run(1);
       const from = year - ((year - 45) % 10);
       if (year <= 45 || year === from) return run(year);
       return run(from) + ((run(from + 10) - run(from)) * (left(from) - left(year))) / (left(from) - left(from + 10));
     };
+    yearly.given = (year) => { run(wear === 0 ? 1 : year); return given.get(wear === 0 ? 1 : year); }; // for up to 45 years
+    return yearly;
   };
-  const listOf = ({ savingsByYear }) => (year) => savingsByYear[year - 1] ?? 0;
+  const listOf = ({ savingsByYear, givenByYear }) => Object.assign((year) => savingsByYear[year - 1] ?? 0, { given: (year) => givenByYear[year - 1] });
+  // When a warranty ends, after its years or once the battery has given out the energy that it covers.
+  const endOf = ({ warrantyYears, warrantyEnergy }, yearly) => {
+    for (let [year, sum] = [1, 0]; warrantyEnergy !== null && year <= warrantyYears; year++) {
+      const given = yearly.given(year);
+      if (sum + given >= warrantyEnergy) return year - 1 + (warrantyEnergy - sum) / given;
+      sum += given;
+    }
+    return warrantyYears;
+  };
   const savedBy = (yearly, years) => {
     let sum = 0;
     for (let year = 1; year <= Math.floor(years); year++) sum += yearly(year);
@@ -462,16 +478,22 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     return null;
   };
   const worth = (quote, yearly) => {
-    const saved = savedBy(yearly, quote.warrantyYears);
-    return { yearly, annual: Math.abs(yearly(1)) < NEAR ? 0 : yearly(1), saved, paid: paidAfter(yearly, quote.price), gain: saved - quote.price, left: Math.floor(saved + NEAR) - Math.round(quote.price) };
+    const end = endOf(quote, yearly);
+    const saved = savedBy(yearly, end);
+    // Ways that save nothing are compared over all the quoted years, so that none looks better for ending its warranty sooner.
+    const compared = saved > 0 ? saved : Math.min(saved, savedBy(yearly, quote.warrantyYears));
+    return { yearly, end, compared, isEarly: end < quote.warrantyYears - 1e-6, annual: Math.abs(yearly(1)) < NEAR ? 0 : yearly(1), saved, paid: paidAfter(yearly, quote.price), gain: saved - quote.price, left: Math.floor(saved + NEAR) - Math.round(quote.price) };
   };
   const facts = new Map(result.quotes.map((quote) => {
     // With a perfect forecast, by the way of those that charge from the grid that saves the most over the warranty.
-    const smart = Object.values(quote.strategies).reduce((most, { forecast }) => (forecast && (most === null || forecast.warrantySavings > most.warrantySavings) ? forecast : most), null);
+    const comparedOf = (figures) => worth(quote, listOf(figures)).compared;
+    const smart = Object.values(quote.strategies).reduce((most, { forecast }) => (forecast && (most === null || comparedOf(forecast) > comparedOf(most)) ? forecast : most), null);
     const own = worth(quote, yearsOf(quote));
     const { savingsByYear } = quote.strategies[quote.best];
     for (let year = 1; year <= 28; year++) assert.ok(about(savingsByYear[year - 1], own.yearly(year), 1e-5), `${note}: ${quote.name} saves ${own.yearly(year)} in year ${year}, not ${savingsByYear[year - 1]}`);
-    for (const way of result.strategies) assert.ok(savedBy(yearsOf({ ...quote, best: way }), quote.warrantyYears) <= own.saved + 1e-4, `${note}: ${way} saves more than ${quote.best}`);
+    for (const way of result.strategies) {
+      assert.ok(worth(quote, yearsOf({ ...quote, best: way })).compared <= own.compared + 1e-4, `${note}: ${way} saves more than ${quote.best}`);
+    }
     return [quote.name, { quote, smart, ...own }];
   }));
   const all = [...facts.values()];
@@ -479,8 +501,8 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   const isClose = ({ gain, quote }) => Math.abs(gain) <= 0.05 * quote.price;
   const clearlyPays = (one) => one.gain > 0 && !isClose(one);
   const saves = ({ annual }) => annual > 0;
-  const fallsBack = ({ paid, gain, quote }) => gain < 0 && paid !== null && paid <= quote.warrantyYears; // paid off, and then behind again
-  const savesEver = ({ yearly, quote }) => Array.from({ length: Math.ceil(quote.warrantyYears) }, (_, i) => yearly(i + 1)).some((saved) => saved > NEAR);
+  const fallsBack = ({ paid, gain, end }) => gain < 0 && paid !== null && paid <= end; // paid off, and then behind again
+  const savesEver = ({ yearly, end }) => Array.from({ length: Math.ceil(end) }, (_, i) => yearly(i + 1)).some((saved) => saved > NEAR);
   // The same quote as if it saved what it does with a perfect forecast.
   const smarter = (one) => (one.smart === null ? one : { ...one, ...worth(one.quote, listOf(one.smart)) });
   const kindOf = (one) => (one.annual <= 0 ? 'none' : isClose(one) ? 'close' : one.gain > 0 ? 'pays' : 'short');
@@ -488,7 +510,7 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   const hasRange = (one) => {
     if (one.smart === null) return false;
     const best = smarter(one);
-    if (best.saved < one.saved - NEAR || isLess(one.paid, best.paid)) return false;
+    if (best.compared < one.compared - NEAR || isLess(one.paid, best.paid)) return false;
     return (kindOf(one) !== kindOf(best) && Math.round(best.annual) > Math.round(one.annual)) || best.annual - one.annual >= Math.max(10, Math.abs(one.annual) * 0.02);
   };
   const nearly = (a, b) => Math.abs(a - b) <= 1;
@@ -497,18 +519,29 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     if (/more than 25/.test(text)) return paid === null || paid > 24.99;
     return paid !== null && (/less than a year/.test(text) ? paid < 0.96 : about(Number(text.match(/[\d.]+/)[0]), paid, 0.071));
   };
-  const isTerm = ({ quote }, years) => quote.warrantyYears === Number(years);
+  // The years are only named if the warranty lasts for them, and otherwise a length says about when it ends.
+  const isTerm = ({ quote, isEarly }, years) => (years === undefined ? isEarly : !isEarly && quote.warrantyYears === Number(years));
+  const LASTS = '(about [\\d.]+ years?|less than a year|just under [\\d.]+ years|[\\d.]+ years)';
+  const isLength = ({ quote, end, isEarly }, text) => {
+    const years = Number(text.match(/[\d.]+/)?.[0]);
+    if (/^less/.test(text)) return isEarly && end < 1;
+    if (/^just/.test(text)) return isEarly && years === quote.warrantyYears && end > years - 0.06;
+    return /^about/.test(text) ? isEarly && about(years, end, 0.051) : !isEarly && years === quote.warrantyYears;
+  };
+  const isEnergy = ({ quote }, text) => about(Number(text) * 1000, quote.warrantyEnergy, 1e-6);
+  const EARLY = `would end after ${LASTS}, when the battery has given out the (\\S+) MWh that the warranty covers\\.`;
   const isLeft = ({ left }, amount, way) => about(amountOf(amount), Math.abs(left), 0.01) && (way === 'short') === (left < 0);
   const would = doubtful ? 'would probably' : 'would';
   const TIME = '((?:about )?[\\d.]+ years?|less than a year|more than 25 years)';
   const pattern = (text) => new RegExp(text.replaceAll('WOULD', would).replaceAll('TIME', TIME));
   const said = (one) => [
-    [pattern('When its (\\S+)-year warranty ends, you WOULD be about (\\S+) short\\.'), (years, amount) => isTerm(one, years) && isLeft(one, amount, 'short')],
-    [pattern('That is before its (\\S+)-year warranty ends, leaving you about (\\S+) ahead\\.'), (years, amount) => isTerm(one, years) && one.paid < one.quote.warrantyYears && isLeft(one, amount, 'ahead')],
-    [pattern('It WOULD roughly break even over its (\\S+)-year warranty\\.'), (years) => isTerm(one, years) && isClose(one)],
-    [pattern('It would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears],
+    [pattern('When its(?: (\\S+)-year)? warranty ends, you WOULD be about (\\S+) short\\.'), (years, amount) => isTerm(one, years) && isLeft(one, amount, 'short')],
+    [pattern('That is before its(?: (\\S+)-year)? warranty ends, leaving you about (\\S+) ahead\\.'), (years, amount) => isTerm(one, years) && one.paid < one.end && isLeft(one, amount, 'ahead')],
+    [pattern('It WOULD roughly break even over its(?: (\\S+)-year)? warranty\\.'), (years) => isTerm(one, years) && isClose(one)],
+    [new RegExp(`Its warranty ${EARLY}`), (length, energy) => one.isEarly && isLength(one, length) && isEnergy(one, energy)],
+    [pattern('It would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.end],
     [/As it wears it saves less, and its savings would never add up to its price\./, () => wear > 0 && one.paid === null && one.annual > 0 && one.yearly(400) < one.annual],
-    [/Its savings would reach its price in about ([\d.]+ years?|less than a year), but it would add to your bills later on as it wears\./, (time) => isTime(one, time) && one.paid <= one.quote.warrantyYears && one.gain < 0 && one.yearly(Math.ceil(one.quote.warrantyYears)) < 0],
+    [pattern('Its savings would reach its price in TIME, but it would add to your bills later on as it wears\\.'), (time) => isTime(one, time) && one.paid <= one.end && one.gain < 0 && one.yearly(Math.ceil(one.end)) < 0],
     // Why nothing is saved.
     [/(?:Your plan has one rate|Your rates change with the season but not within a day), and your home sends no spare solar to the grid\. That leaves nothing for a battery to save\./, () => result.strategies.length === 1 && result.baseline.energy.export === 0 && all.every(({ annual }) => annual <= 0)],
     [/You are paid as much for spare solar as you pay for power, so storing it does not help\./, () => plan.exportRate >= Math.max(plan.baseRate, ...plan.periods.map(({ rate }) => rate)) && result.baseline.energy.export > 0],
@@ -558,6 +591,8 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
       [pattern(`${it} WOULD add (\\S+) to (\\S+) to your bills in the first year\\.`), (high, low) => about(-amountOf(low), one.annual, 0.51) && about(-amountOf(high), best.annual, 0.51) && best.annual < 0.51],
       [/The better figures? (?:is|are) about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is (kept for the highest rate|used at every rate above the lowest)\./, (use) => best.annual > one.annual
         && one.quote.strategies[use.startsWith('kept') ? 'grid' : 'grid-above-lowest'].forecast === one.smart],
+      [new RegExp(`With the better figures, the warranty ${EARLY}`), (length, energy) => best.isEarly && isLength(best, length) && isEnergy(best, energy) && !about(best.end, one.end, 0.0001)],
+      [new RegExp(`With the better figures, the warranty would last its ${LASTS}\\.`), (length) => !best.isEarly && one.isEarly && isLength(best, length)],
       [/The better figures? needs? grid charging and a perfect forecast\./, () => best.annual > one.annual],
       [/((?:“\w+”(?:, | and )?)+) could (?:also )?save more, with grid charging and a perfect forecast\. (?:Its card says|Their cards say) how much\./, (names) => {
         return isSame(namesIn(names).map((name) => facts.get(name)), others(one, list));
@@ -587,6 +622,7 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     const one = facts.get(quote.name);
     check(own.words.headline, headlines(one), note);
     check(own.words.lead, said(one), note);
+    assert.equal(/that the warranty covers/.test(own.words.lead), one.isEarly && one.annual > 0, note);
     checkForecast(own.words.forecast?.texts.join(' ') ?? '', one, [one]);
     assert.equal(/set to|whichever/.test(own.words.lead), result.strategies.length > 1, note);
     const { price } = tried.quotes[0];
@@ -598,9 +634,10 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     checkForecast(tried.words.forecast?.texts.join(' ') ?? '', other, [other]);
 
     // Beside the chart of its savings.
-    const lasts = Array.from({ length: Math.ceil(quote.warrantyYears) }, (_, i) => one.yearly(i + 1));
+    const lasts = Array.from({ length: Math.ceil(one.end) }, (_, i) => one.yearly(i + 1));
     const isSaid = (amount, way, value) => about(amountOf(amount), Math.abs(value), 0.51) && (way === 'in' ? value > -0.51 : value < 0);
     check(savingsNote(quote, '$'), [
+      [/(\S+) (in|added to your bills in) the first year\./, (amount, way) => isSaid(amount, way, one.annual) && lasts.length === 1],
       [/(\S+) (in|added to your bills in) the first year, and the same in every other year\./, (amount, way) => isSaid(amount, way, one.annual) && lasts.every((saved) => about(saved, one.annual, NEAR))],
       [/(\S+) (in|added to your bills in) the first year, and about the same in every year of the warranty\./, (amount, way) => isSaid(amount, way, one.annual) && lasts.every((saved) => about(saved, one.annual, Math.max(1, Math.abs(one.annual) * 0.01) + 0.01))],
       [/(\S+) (in|added to your bills in) the first year and (\S+) (in|added to your bills in) year (\d+), as the battery wears\./, (first, way, last, then, year) => isSaid(first, way, one.annual) && Number(year) === lasts.length && isSaid(last, then, lasts.at(-1)) && wear > 0]
@@ -608,9 +645,9 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     check(savingsLabel(describeSavings(quote, '$'), quote.strategies[quote.best].payback, '$'), [
       [/What the battery saves, added up year by year\./, () => true],
       [pattern('They reach the price of (\\S+) after TIME\\.'), (amount, time) => about(amountOf(amount), quote.price, 0.51) && isTime(one, time)],
-      [pattern('They would take TIME to reach the price of (\\S+)\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears],
+      [pattern('They would take TIME to reach the price of (\\S+)\\.'), (time) => isTime(one, time) && one.paid > one.end],
       [/They never reach the price of (\S+)\./, () => one.paid === null],
-      [/When the warranty ends after ([\d.]+) years, you are (\S+) (ahead|short)\./, (years, amount, way) => isTerm(one, years) && isLeft(one, amount, way)]
+      [new RegExp(`When the warranty ends after ${LASTS}, you are (\\S+) (ahead|short)\\.`), (length, amount, way) => isLength(one, length) && isLeft(one, amount, way)]
     ], note);
 
     // Below the ways to run it.
@@ -618,7 +655,13 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     const ranged = ways.filter((way) => forecastRange(quote, way) !== null);
     // Above them, where "without a forecast" is for a table in which something saves more with one.
     const { text } = describeBest(quote, result.strategies);
-    const shownWith = (way) => (ranged.includes(way) ? quote.strategies[way].forecast : quote.strategies[way])[text.startsWith('None') ? 'annualSavings' : 'warrantySavings'];
+    const shownWith = (way) => {
+      const { annual, compared } = worth(quote, listOf(ranged.includes(way) ? quote.strategies[way].forecast : quote.strategies[way]));
+      return text.startsWith('None') ? annual : compared;
+    };
+    const isAnyEarly = result.strategies.some((way) => worth(quote, listOf(quote.strategies[way])).isEarly);
+    if (!text.startsWith('None')) assert.equal(plain(text).includes(`costs you the least over ${quote.warrantyYears} years`) && /as if the warranty had no energy limit/.test(text), one.saved <= 0 && isAnyEarly, `${note}: ${text}`);
+    if (!text.startsWith('None')) assert.equal(/saves the most over the warranty/.test(text), one.saved > 0, `${note}: ${text}`);
     if (text.startsWith('None')) assert.ok(result.strategies.every((way) => quote.strategies[way].annualSavings <= 0) && text.includes('without') === ranged.some((way) => shownWith(way) > 0), note);
     else assert.equal(text.includes('without'), ranged.some((way) => Math.round(shownWith(way)) > Math.round(shownWith(quote.best))), `${note}: ${text}`);
     const says = ways.length > 0 ? waysNote(ways, ranged) : '';
@@ -629,7 +672,7 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     if (ways.length > 0) assert.match(says, /A smarter schedule could save more/, note);
     if (/would save about the same/.test(says)) {
       const named = Object.keys(WAYS).filter((way) => says.includes(`For “${WAYS[way].name}” a forecast`));
-      assert.ok((named.length > 0 ? named : ways).every(isAlike), note);
+      assert.ok((named.length > 0 ? named : ways).every(isAlike), `${note}: ${says}`);
     }
     for (const way of ranged) assert.ok(quote.strategies[way].forecast.annualSavings > quote.strategies[way].annualSavings, note);
 
@@ -639,11 +682,30 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     if (card.time === 'Never') assert.ok(one.paid === null && card.toDo === 'pays for itself', note);
     else assert.ok(isTime(one, plain(card.time).toLowerCase()), `${note}: ${card.time} for ${one.paid}`);
     check(`${card.left} ${card.after}. ${card.about}`, [
-      [/(\S+) (ahead|short) after ([\d.]+) years\./, (amount, way, years) => isTerm(one, years) && isLeft(one, amount, way)],
+      [new RegExp(`(\\S+) (ahead|short) after ${LASTS}\\.`), (amount, way, length) => isLength(one, length) && isLeft(one, amount, way)],
       [/(\S+) kWh, (\S+) kW\./, (size, power) => Number(size) === quote.capacity && Number(power) === quote.power],
       [/(\S+), (saving|adding|changing) (.+?) in the first year\./, (price, way, amount) => about(amountOf(price), quote.price, 0.51)
         && (way === 'changing' ? Math.abs(one.annual) < 1 : about(amountOf(amount), Math.abs(one.annual), 0.51) && (way === 'saving') === (one.annual > 0))]
     ], note);
+  }
+
+  // How much each is used.
+  const { about: aboutCycles, rows } = describeCycles(result, ownUse);
+  assert.equal(/and to run itself/.test(aboutCycles), ownUse > 0, note);
+  for (const [name, cycles, energy, limit] of rows) {
+    const one = facts.get(name);
+    const given = one.yearly.given(1);
+    const count_ = one.quote.capacity * efficiency;
+    assert.ok(cycles === 'Less than 1' ? given > 0 && given < count_ : about(amountOf(cycles), given / count_, 0.51), `${note}: ${cycles}`);
+    const whole = Math.floor(one.end);
+    const all_ = total(Array.from({ length: whole }, (_, i) => one.yearly.given(i + 1))) + (one.end > whole ? (one.end - whole) * one.yearly.given(whole + 1) : 0);
+    const isMwh = energy.endsWith('MWh');
+    assert.ok(about(amountOf(energy) * (isMwh ? 1000 : 1), all_, isMwh ? (all_ < 10000 ? 5.1 : 51) : 0.51), `${note}: ${energy} for ${all_}`);
+    assert.equal(limit === undefined, all.every(({ quote }) => quote.warrantyEnergy === null), note);
+    if (limit === undefined) continue;
+    if (one.quote.warrantyEnergy === null) { assert.equal(limit, 'None entered', note); continue; }
+    const [, size, word, length] = plain(limit).match(/^(\S+) MWh, (reached after|not reached within) (.+)$/);
+    assert.ok(isEnergy(one, size) && (word === 'reached after') === one.isEarly && isLength(one, length), `${note}: ${limit}`);
   }
 
   // Together.
@@ -652,7 +714,7 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   const first = facts.get(featured.name);
   const inOrder = quotes.map(({ name }) => facts.get(name));
   const now = marked.length > 0 ? marked.map(({ name }) => name) : [featured.name];
-  const withIt = putFirst(inOrder.map((one) => (one.smart !== null && smarter(one).saved > one.saved + NEAR ? smarter(one) : one)));
+  const withIt = putFirst(inOrder.map((one) => (one.smart !== null && smarter(one).compared > one.compared + NEAR ? smarter(one) : one)));
   const otherFirst = !all.some(hasRange) || withIt.names.length === 0 || isSame(withIt.names, now) ? null : withIt;
   checkForecast(forecast?.texts.join(' ') ?? '', first, all, otherFirst);
   assert.equal(forecast === null, !all.some(hasRange), note);
@@ -661,12 +723,12 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   const areLevel = (text, list) => { const some = namesIn(text).map((name) => facts.get(name)); return some.includes(first) && some.every((one) => list.includes(one) && nearly(one.left, first.left)) && list.every((one) => some.includes(one) || !nearly(one.left, first.left)); };
   // The quotes that save and would be ahead of the first one when their own, shorter warranties end.
   const outlasted = !saves(first) ? [] : all.filter((one) => {
-    const years = one.quote.warrantyYears;
-    return saves(one) && one.gain <= first.gain && one !== first && years < first.quote.warrantyYears && one.gain - (savedBy(first.yearly, years) - first.quote.price) > 1;
+    const years = one.end;
+    return saves(one) && one.gain <= first.gain && one !== first && years < first.end && one.gain - (savedBy(first.yearly, years) - first.quote.price) > 1;
   });
   const closest = [/((?:“\w+”(?:, | and )?)+) comes? closest\./, (names) => isMost(first, all) && areLevel(names, all)];
   const closestSaver = [/“(\w+)” is the closest that lowers your bills( in the first year)?\./, (name, early) => (early !== undefined) === all.some((one) => !saves(one) && savesEver(one)) && name === featured.name && isMost(first, all.filter(saves)) && all.some((one) => !saves(one) && one.gain >= first.gain - 1.01)];
-  const payText = [pattern('“(\\w+)” WOULD pay for itself in TIME, before its (\\S+)-year warranty ends\\.'), (name, time, years) => name === featured.name && clearlyPays(first) && isTime(first, time) && isTerm(first, years)];
+  const payText = [pattern('“(\\w+)” WOULD pay for itself in TIME, before its(?: (\\S+)-year)? warranty ends\\.'), (name, time, years) => name === featured.name && clearlyPays(first) && isTime(first, time) && isTerm(first, years)];
   check(headline, [
     [/Of your (\w+) quotes, “(\w+)” comes out furthest ahead\./, (many, name) => many === count && name === featured.name && all.every((one) => one === first || (first.gain > one.gain && !nearly(first.left, one.left)))],
     [/((?:“\w+”(?:, | and )?)+) come out furthest ahead, with almost nothing between them\./, (names) => isMost(first, all) && areLevel(names, all.filter(clearlyPays)) && namesIn(names).length > 1 && all.every((one) => clearlyPays(one) || one.left < first.left - 1)],
@@ -678,22 +740,24 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   ], note);
   const it = `(?:It|${inText(featured.name)})`;
   check(lead, [
-    [pattern(`${it} WOULD pay for itself in TIME, before its (\\S+)-year warranty ends, leaving you about (\\S+) ahead\\.`), (time, years, amount) => clearlyPays(first) && isTime(first, time) && isTerm(first, years) && isLeft(first, amount, 'ahead')],
+    [pattern(`${it} WOULD pay for itself in TIME, before its(?: (\\S+)-year)? warranty ends, leaving you about (\\S+) ahead\\.`), (time, years, amount) => clearlyPays(first) && isTime(first, time) && isTerm(first, years) && isLeft(first, amount, 'ahead')],
     [/((?:“\w+”(?:, | and )?)+) comes? out (further|at least about as far) ahead in dollars, but (?:it is|they are) too close to call\./, (names, how) => {
       const above = namesIn(names).map((name) => facts.get(name));
       return above.every((one) => isClose(one) && one.left >= first.left - 1 && (how !== 'further' || one.left > first.left + 1)) && all.every((one) => above.includes(one) || one.gain <= first.gain + 0.01);
     }],
-    [pattern(`${it} WOULD roughly break even over its (\\S+)-year warranty\\.`), (years) => isClose(first) && isTerm(first, years)],
+    [pattern(`${it} WOULD roughly break even over its(?: (\\S+)-year)? warranty\\.`), (years) => isClose(first) && isTerm(first, years)],
+    [new RegExp(`The warranty of “(\\w+)” ${EARLY}`), (name, length, energy) => name === featured.name && first.isEarly && isLength(first, length) && isEnergy(first, energy)],
     closest, closestSaver,
     [pattern('((?:“\\w+”(?:, | and )?)+) WOULD be further short in dollars, but (?:it is|they are) too close to call\\.'), (names) => namesIn(names).every((name) => isClose(facts.get(name)) && facts.get(name).left < first.left - 1)],
-    [/More years of savings are counted for “(\w+)”, because its warranty is longer\. When (?:the (\S+)-year warranty of “(\w+)” ends, “(\w+)”|the warranties of (.+) end, each) would leave you better off than “(\w+)”\./, (name, years, one, same, names, than) => {
+    [/More years of savings are counted for “(\w+)”, because its warranty (is longer|would last longer)\. When (?:the (?:(\S+)-year )?warranty of “(\w+)” ends, “(\w+)”|the warranties of (.+) end, each) would leave you better off than “(\w+)”\./, (name, how, years, one, same, names, than) => {
       const listed = namesIn(names ?? `“${one}”`).map((some) => facts.get(some));
-      return name === featured.name && than === name && one === same && (names === undefined ? isTerm(listed[0], years) : listed.length > 1)
+      return name === featured.name && than === name && one === same && (how === 'is longer') === ![first, ...listed].some(({ isEarly }) => isEarly) && (names === undefined ? isTerm(listed[0], years) : listed.length > 1)
         && listed.length === outlasted.length && listed.every((some) => outlasted.includes(some) && some.annual > 0);
     }],
-    [pattern(`${it} WOULD be (\\S+) short after ([\\d.]+) years\\.`), (amount, years) => isLeft(first, amount, 'short') && isTerm(first, years)],
+    [pattern(`${it} WOULD be (\\S+) short after ${LASTS}\\.`), (amount, length) => isLeft(first, amount, 'short') && isLength(first, length)],
     ...said(first)
   ], note);
+  assert.equal(/that the warranty covers/.test(lead), first.isEarly && saves(first), note);
   assert.equal(lead.includes('More years of savings are counted'), outlasted.length > 0, `${note}: ${headline} ${lead}`);
   // The headline, the mark on the cards and their order agree: whatever is above has another verdict that is named.
   for (const one of all) if (one.gain > first.gain + 0.01 && first.annual > 0) assert.ok(clearlyPays(first) ? isClose(one) && lead.includes(`“${one.quote.name}”`) : !saves(one), note);
@@ -703,15 +767,15 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
 
   // On one chart, and one size against the next.
   const lines = describeQuoteLines(result.quotes, '$');
-  assert.equal(lines.shared !== null, new Set(all.map(({ quote }) => quote.warrantyYears)).size === 1, note);
+  assert.equal(lines.shared !== null, new Set(all.map(({ end }) => end)).size === 1, note);
   for (const { name, words, left, paid } of lines.lines) {
     const one = facts.get(name);
     check(`${words}.`, [
-      [pattern('Pays for itself in TIME\\.'), (time) => isTime(one, time) && one.paid <= one.quote.warrantyYears + 0.01], [pattern('Would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.quote.warrantyYears - 0.01],
+      [pattern('Pays for itself in TIME\\.'), (time) => isTime(one, time) && one.paid <= one.end + 0.01], [pattern('Would take TIME\\.'), (time) => isTime(one, time) && one.paid > one.end - 0.01],
       [/Never pays for itself\./, () => one.paid === null]
     ], note);
     assert.equal(paid !== null, one.paid !== null && one.paid <= lines.years, note); // every crossing that is drawn has its circle
-    assert.ok(about(left(one.quote.warrantyYears), one.gain, 0.01) && (paid === null || about(left(paid), 0, 0.01)), note);
+    assert.ok(about(left(one.end), one.gain, 0.01) && (paid === null || about(left(paid), 0, 0.01)), note);
   }
   const bigger = describeBigger(quotes, '$');
   assert.equal(bigger === null, new Set(all.map(({ quote }) => quote.capacity)).size === 1, note);
@@ -722,7 +786,8 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     assert.ok(about(costs, to.quote.price - from.quote.price, 1.01), note);
     assert.equal(isBills, [from, to].some(({ annual, saved }) => annual < 0 || saved < 0), note); // nothing that costs money is called a saving
     assert.ok(about(isBills ? -adds : adds, to.gain + to.quote.price - from.gain - from.quote.price, 1.01), note);
-    const isSame = from.quote.warrantyYears === to.quote.warrantyYears;
+    const isEarly = from.isEarly || to.isEarly;
+    const isSame = !isEarly && from.quote.warrantyYears === to.quote.warrantyYears;
     assert.equal(plain(addsLabel), `${isBills ? 'Bills' : 'Saves'} over ${isSame ? `${to.quote.warrantyYears} years` : 'its own warranty'}`, note);
     const [price, year] = [to.quote.price - from.quote.price, to.annual - from.annual];
     const up = (amount, change) => change > 0 && about(amountOf(amount), change, 1.01);
@@ -747,9 +812,10 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
           && (how === 'as well' ? change === 0 : how.endsWith('better') === (change > 0) && amountOf(how) === Math.abs(change));
       }],
       [/Its power limit is also (higher|lower): (\S+) kW, not (\S+) kW\./, (way, now, was) => Number(now) === to.quote.power && Number(was) === from.quote.power && (way === 'higher') === (to.quote.power > from.quote.power)],
-      [/Its warranty is also (longer|shorter): (\S+) years, not (\S+) years\./, (way, now, was) => isTerm(to, now) && isTerm(from, was) && (way === 'longer') === (Number(now) > Number(was))]
+      [/Its warranty is also (longer|shorter): (\S+) years, not (\S+) years\./, (way, now, was) => isTerm(to, now) && isTerm(from, was) && !isEarly && (way === 'longer') === (Number(now) > Number(was))],
+      [new RegExp(`Its warranty would also last (longer|less time): ${LASTS}, not ${LASTS}\\.`), (way, now, was) => isEarly && isLength(to, now) && isLength(from, was) && (way === 'longer') === (to.end > from.end)]
     ], note);
-    assert.equal(notes.length, 1 + (from.quote.power !== to.quote.power) + !isSame, note);
+    assert.ok(isEarly || notes.length === 1 + (from.quote.power !== to.quote.power) + !isSame, note);
   }
 }
 

@@ -1,11 +1,13 @@
 // The third step: the battery quotes. `app` is described in main.js.
 
+import { checkAmount } from './amounts.js';
 import { el, unbroken } from './dom.js';
 import { currencyOf } from './format.js';
 import { button, disclosure, textField } from './forms.js';
 import { addQuote, ASSUMED, assumptions, MOST_QUOTES, NAME_LENGTH, nameInText, quoteName, quoteTexts, removeQuote, undoRemove } from './quote-entry.js';
 import { sizeCard } from './size-chart.js';
 import { stepPage } from './step-frame.js';
+import { limitText } from './warranty-words.js';
 
 function quoteFields(app, quote, index) {
   const { quotes, plan } = app.state;
@@ -21,10 +23,16 @@ function quoteFields(app, quote, index) {
     field('warranty', 'Warranty', { hint: 'For the battery itself.', unit: 'years', big: true }),
     field('capacity', 'Usable capacity', { hint: 'How much it can store and use.', unit: 'kWh', big: true }),
     field('power', 'Power limit', { hint: 'Look for “continuous power”.', unit: 'kW', big: true }));
+  const { value: most } = checkAmount(quote.energy, 'energy', '');
+  const limit = disclosure(`quote-${quote.id}-more`, most === undefined ? 'Does the warranty also limit energy? (optional)' : `Energy limit of the warranty: ${limitText({ warrantyEnergy: most * 1000 })}`,
+    field('energy', 'Energy limit', {
+      hint: 'Some warranties end early once the battery has given out a set amount of energy. Look for “throughput” in the warranty, and check how it is measured. This counts the energy the battery gives out. Leave it blank if there is no limit.',
+      unit: 'MWh'
+    }));
   const id = `quote-${quote.id}`;
-  if (!several) return el('div', { id }, four);
+  if (!several) return el('div', { id, class: 'stack' }, four, limit);
   return el('fieldset', { class: 'card stack', id }, el('legend', { class: 'heading' }, name),
-    field('name', 'Name', { wide: true, most: NAME_LENGTH, numeric: false }), four,
+    field('name', 'Name', { wide: true, most: NAME_LENGTH, numeric: false }), four, limit,
     button(remove, () => app.remove('quotes-undo', nameInText(name), () => removeQuote(quotes, quote.id)), { kind: 'link' }));
 }
 

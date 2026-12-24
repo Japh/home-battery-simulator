@@ -80,8 +80,9 @@ export function yearsOf(run, capacity, first, { wear, charted, listed }) {
 }
 
 // The same with a forecast, given the years of the same way without one, `rule`. targetsFor(capacity) has the forecast. No year is worse
-// than without it, as the battery can still fill up as it would then. After the charts what a forecast adds goes down to nothing
-// with the capacity.
+// than without it, as the battery can still fill up as it would then. Nor does it give out more, as without a forecast it is at least as
+// full before each use: years that are estimated from others can come out a little higher, and are held to that. After the charts what
+// a forecast adds goes down to nothing with the capacity.
 export function yearsWithForecast(run, targetsFor, capacity, first, rule, { wear, charted, listed }) {
   if (wear === 0) return new Array(listed).fill(first);
   const yearly = (year) => {
@@ -97,7 +98,7 @@ export function yearsWithForecast(run, targetsFor, capacity, first, rule, { wear
     const part = leftIn(year, wear) / leftIn(charted, wear);
     known.push({ savings: rule[year - 1].savings + added.savings * part, given: rule[year - 1].given + added.given * part });
   }
-  return known.map((one, i) => (one.savings > rule[i].savings ? one : rule[i]));
+  return known.map((one, i) => (one.savings > rule[i].savings ? { savings: one.savings, given: Math.min(one.given, rule[i].given) } : rule[i]));
 }
 
 const leftIn = (year, wear) => (1 - wear) ** (year - 1);

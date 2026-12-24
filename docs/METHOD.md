@@ -232,16 +232,20 @@ The page holds `C`, the usable capacity without what is kept for blackouts, agai
 
 The data says what a battery would have saved in the past. Payback and savings over a warranty go on past it, so they stand on an assumption: they are what would happen if this use and these rates repeated every year, with the battery wearing as assumed. The tool does not predict how a household, its use or its rates will change.
 
-**Wear is lost capacity.** `w` is yearly wear. In year `N` the battery holds `capacity x (1 - w)^(N - 1)`, less the share kept for blackouts. The savings of that year are what the strategy saves with that capacity over the same typical year, worked out as in sections 6 and 7. The power limit, the efficiency and the power the battery uses itself stay the same. So a battery with capacity to spare loses little by wear, one that is used in full every day loses the full share, and one that has become small can cost more to run than it saves. A perfect forecast chooses its targets again for the capacity of each year. No year with one counts as worse than the same year by the fixed rule. The figures of the first year have no wear in them.
+**Wear is lost capacity.** `w` is yearly wear. In year `N` the battery holds `capacity x (1 - w)^(N - 1)`, less the share kept for blackouts. The savings of that year are what the strategy saves with that capacity over the same typical year, worked out as in sections 6 and 7. The power limit, the efficiency and the power the battery uses itself stay the same. So a battery with capacity to spare loses little by wear, one that is used in full every day loses the full share, and one that has become small can cost more to run than it saves. A perfect forecast chooses its targets again for the capacity of each year. No year with one counts as worse than the same year by the fixed rule, or gives out more energy, as the fixed rule has the battery as full as it can be before each use. The figures of the first year have no wear in them.
 
 Savings are spread evenly within a year.
 
 - **Payback** is the first time that total savings reach the price, or never.
-- **Savings over the warranty** adds up the years of the quoted warranty, including a part year.
+- **Savings over the warranty** adds up the years until the warranty ends, including a part year.
 - **Gain or loss** = savings over the warranty - price.
 - **Break-even price** = savings over the warranty, or none if that is 0 or less.
 
-Interest, price rises and any value after the warranty are left out.
+**A limit on energy.** A quote can have a limit `L` on the energy that its warranty covers, entered in MWh. The energy of a year is all that the battery gives out in it, to the home and for its own use, after losses. It is spread evenly within the year. If the total reaches `L` before the quoted years are up, the warranty ends then: after `n` whole years that gave `G` in total, and a next one that gives `g`, at `n + (L - G) / g` years. Each strategy has its own end, and so has each with a forecast. Everything over the warranty uses it: savings, gain, break-even price, verdict and ranking. So does the choice of strategy, but a strategy that saves nothing by its end is compared over all the quoted years. Otherwise one that costs more each year could be chosen for wearing out the warranty sooner. Payback does not. A limit that is not reached changes nothing. Warranties measure energy in different ways, so the page asks people to check. The limit belongs to a quote, so where sizes are compared (section 9) each quote has its own.
+
+**Cycles.** The full cycles of the first year are the energy given out in it, divided by `efficiency x capacity`: how often the usable capacity would be emptied to give that much. `capacity` is all of it, with what is kept for blackouts. These and the energy over the warranty are for the strategy of the verdict without a forecast, and are shown as estimates.
+
+Price rises and any value after the warranty are left out. So are interest and other returns that the purchase price could have earned, and interest paid on borrowing it.
 
 **Which years are run.** Year 1 to 28, or to one and a half times the longest warranty if that is later, are run one by one without a forecast. After them, and with a forecast, only some years are run. The years between are read off a parabola through three of them, by the capacity. Two more years are run to check it, and if it is more than 25 cents or 5 kWh off in either, the same is done for each half. In tests against running every year, this moved savings over a warranty by less than 1 dollar.
 
@@ -251,7 +255,7 @@ Interest, price rises and any value after the warranty are left out.
 
 ## 9. Verdict
 
-Each quote is judged over its own warranty, using the strategy with the highest savings over that warranty, as wear takes more from some strategies than from others. Ties go to the first in the order of the table in section 6. The verdict names the strategy. Grid charging counts here by its fixed rule, never by its forecast.
+Each quote is judged over its own warranty, up to when a limit on energy ends it, using the strategy with the highest savings over that warranty, as wear takes more from some strategies than from others. Ties go to the first in the order of the table in section 6. The verdict names the strategy. Grid charging counts here by its fixed rule, never by its forecast.
 
 In this order:
 
@@ -271,7 +275,7 @@ With several quotes, the page also names the others that would get another verdi
 
 With several quotes, the one put first is the highest ranked that pays back. If none does, it is the highest ranked that saves anything, whether or not it is too close to call: that is the one that comes closest. Quotes whose gains or losses, in whole dollars, are within 1 of the first are put first with it: only those that also pay back if the first does, and otherwise any that save. A quote that is too close to call can come out as far ahead as the one put first or further, which is then said.
 
-A longer warranty counts more years of savings, so a quote can be put first that is behind for as long as another one lasts. If a quote that ranks below the first lowers the bills, has a shorter warranty, and would be ahead of it by more than 1 when that shorter warranty ends, the page says so.
+A longer warranty counts more years of savings, so a quote can be put first that is behind for as long as another one lasts. If a quote that ranks below the first lowers the bills, has a warranty that ends sooner, and would be ahead of it by more than 1 when that warranty ends, the page says so.
 
 Batteries of different capacity are compared in steps, from each capacity to the next one up, using the highest ranked quote of each capacity. A step gives the change in price, in the first year's savings and in the savings over the warranty, each quote over its own. It also gives any change in the power limit or the warranty. If either battery adds to the bills, the bills are compared instead of the savings.
 
@@ -345,4 +349,4 @@ The suggestion is used without asking only if the Tariff 93 labels settle it: th
 
 ## 11. Not included
 
-Demand charges, tiered rates, wholesale prices, export rates that vary by time of day, virtual power plant payments, quotes that bundle new solar, limits on warranty throughput, and separately metered circuits. Efficiency can also be lower than entered when a battery supplies only a little power at a time, which matters most for large systems. What backup power is worth in a blackout is not counted. Each could change the answer. Peaks shorter than the meter's interval are not visible in the data.
+Demand charges, tiered rates, wholesale prices, export rates that vary by time of day, virtual power plant payments, quotes that bundle new solar, limits on warranty throughput that are not entered, and separately metered circuits. Efficiency can also be lower than entered when a battery supplies only a little power at a time, which matters most for large systems. What backup power is worth in a blackout is not counted. Each could change the answer. Peaks shorter than the meter's interval are not visible in the data. Where use goes above the battery's power limit inside an interval, the rest comes from the grid, so savings can be overstated, most of all with a low power limit.

@@ -24,6 +24,7 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
     if (quote === null || typeof quote !== 'object') throw new InputError('quote-malformed', { index });
     for (const field of ['price', 'capacity', 'power']) requireNumber(quote[field], isNotNegative, { field, quoteId: quote.id });
     requireNumber(quote.warrantyYears, (value) => value > 0, { field: 'warrantyYears', quoteId: quote.id });
+    if (quote.warrantyEnergy != null) requireNumber(quote.warrantyEnergy, (value) => value > 0, { field: 'warrantyEnergy', quoteId: quote.id });
   });
   const schedule = createSchedule(plan, zone);
   if (readings.start.length === 0) throw new InputError('no-readings');
@@ -52,8 +53,12 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
     // Adds what later years come to, given a list of them.
     const withYears = (figures, years, empty) => {
       const savingsByYear = years.map(({ savings }) => unlessNothing(savings));
-      const all = { ...figures, savingsByYear, givenByYear: years.map(({ given }) => given), savingsLater: laterSavings(savingsByYear.at(-1), empty, wear) };
-      return { ...all, ...worthOf(quote, all) };
+      const givenByYear = years.map(({ given }) => given);
+      const all = {
+        ...figures, savingsByYear, givenByYear, earlyEnd: earlyEnd(quote, givenByYear),
+        cycles: quote.capacity > 0 ? givenByYear[0] / (efficiency * quote.capacity) : 0, savingsLater: laterSavings(savingsByYear.at(-1), empty, wear)
+      };
+      return { ...all, warrantyGiven: addedUp(endOf(quote, all), givenByYear), ...worthOf(quote, all) };
     };
     const inYear = ({ annualSavings, energy }) => ({ savings: annualSavings, given: energy.delivered + energy.ownStored });
 
@@ -74,10 +79,10 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
         figures.forecast = forecast.annualSavings > first.annualSavings + ROUNDING
           ? withYears(forecast, yearsWithForecast(run, targetsFor, quote.capacity, inYear(forecast), years, span), empty) : null;
       }
-      if (best === null || figures.warrantySavings > strategies[best].warrantySavings + ROUNDING) best = strategy;
+      if (best === null || comparedSavings(quote, figures) > comparedSavings(quote, strategies[best]) + ROUNDING) best = strategy;
     }
-    const { id, name, price, capacity, power, warrantyYears } = quote;
-    return { id, name, price, capacity, power, warrantyYears, best, strategies };
+    const { id, name, price, capacity, power, warrantyYears, warrantyEnergy = null } = quote;
+    return { id, name, price, capacity, power, warrantyYears, warrantyEnergy, best, strategies };
   });
 
   const issues = [];
@@ -108,9 +113,35 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
 
 const countOf = (list, value) => list.reduce((count, one) => count + (one === value ? 1 : 0), 0);
 
+// When a battery has given out the energy its warranty covers, in years, or null if that is not before its years are up. The
+// energy of a year is spread evenly within it.
+function earlyEnd({ warrantyYears, warrantyEnergy }, givenByYear) {
+  if (warrantyEnergy == null) return null;
+  let total = 0;
+  for (let i = 0; i < warrantyYears; i++) {
+    if (givenByYear[i] > 0 && total + givenByYear[i] >= warrantyEnergy) {
+      const end = i + (warrantyEnergy - total) / givenByYear[i];
+      return end < warrantyYears - 1e-9 ? end : null;
+    }
+    total += givenByYear[i];
+  }
+  return null;
+}
+
+// The years that a warranty lasts, given the figures of one way of running the battery.
+export const endOf = ({ warrantyYears }, figures) => figures.earlyEnd ?? warrantyYears;
+
+// What the ways of running one battery are compared by: the savings over the warranty of each. A way that saves nothing by then counts
+// for all the quoted years, as it would otherwise look better for wearing out its warranty sooner.
+export function comparedSavings(quote, figures) {
+  const { earlyEnd: early, warrantySavings } = figures;
+  return early == null || warrantySavings > 0 ? warrantySavings : Math.min(warrantySavings, savedAfter(quote.warrantyYears, figures));
+}
+
 // What a battery's savings amount to at a price.
-function worthOf({ price, warrantyYears }, figures) {
-  const warrantySavings = savedAfter(warrantyYears, figures);
+function worthOf(quote, figures) {
+  const { price } = quote;
+  const warrantySavings = savedAfter(endOf(quote, figures), figures);
   return {
     payback: payback(price, figures),
     warrantySavings,
@@ -129,11 +160,13 @@ export function atPrice(quote, price) {
 }
 
 // Total savings after some years, up to the last one listed.
-export function savedAfter(years, { savingsByYear }) {
+export const savedAfter = (years, { savingsByYear }) => addedUp(years, savingsByYear);
+
+function addedUp(years, byYear) {
   const whole = Math.floor(years);
   let total = 0;
-  for (let i = 0; i < whole; i++) total += savingsByYear[i];
-  return whole === years ? total : total + (years - whole) * savingsByYear[whole];
+  for (let i = 0; i < whole; i++) total += byYear[i];
+  return whole === years ? total : total + (years - whole) * byYear[whole];
 }
 
 // The most that can still be saved after the years listed, if savings fall in a straight line from those of the `last` year to

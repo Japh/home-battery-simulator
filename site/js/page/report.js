@@ -13,7 +13,7 @@ import { currencyOf, dateTime, groupDigits, MONTHS, percent } from './format.js'
 import { bullets, disclosure, section, table } from './forms.js';
 import { leavesOutList } from './leaves-out.js';
 import { missingReport, whyNothingShown } from './missing.js';
-import { longestGaps, monthShares, sourceName } from './meter-entry.js';
+import { lengthsOf, longestGaps, monthShares, sourceName } from './meter-entry.js';
 import { periodSection } from './period-choice.js';
 import { fileKey } from './periods.js';
 import { answerAt, triedPrice } from './price-range.js';
@@ -29,10 +29,10 @@ const CARD = { kind: 'card' };
 
 const block = (id, title, ...contents) => el('section', { id, 'aria-labelledby': `${id}-title` }, el('h2', { id: `${id}-title`, tabindex: '-1' }, title), contents);
 
-const leavesOut = () => block('leaves-out', 'What this leaves out',
+const leavesOut = (minutes) => block('leaves-out', 'What this leaves out',
   el('p', { class: 'screen-only' }, 'Any of these could change the answer: demand charges, rates that change with use or the wholesale price, virtual power plant payments, new solar panels and backup power.'),
-  disclosure('leaves-out-all', 'See the full list', leavesOutList()),
-  el('div', { class: 'print-only' }, el('p', null, 'Any of these could change the answer.'), leavesOutList()));
+  disclosure('leaves-out-all', 'See the full list', leavesOutList(minutes)),
+  el('div', { class: 'print-only' }, el('p', null, 'Any of these could change the answer.'), leavesOutList(minutes)));
 
 function assumes({ state, derived }) {
   const { efficiency, wear, ownUse, reserve } = assumptions(state.quotes);
@@ -138,5 +138,5 @@ export function reportContents(app) {
   const { shown } = app.derived;
   return el('div', { class: 'page report' }, app.derived.meter.used?.readings && periodSection(app),
     shown === 'answer' && answerReport(app), shown === 'cannot' && [printedDetails(app), cannotReport(app)],
-    el('div', { class: `ending${shown === 'answer' ? ' three' : ''}` }, shown === 'answer' && quality(app, app.answer()), assumes(app), leavesOut()));
+    el('div', { class: `ending${shown === 'answer' ? ' three' : ''}` }, shown === 'answer' && quality(app, app.answer()), assumes(app), leavesOut(app.derived.meter.used?.readings && lengthsOf(app.derived.meter.used.readings))));
 }

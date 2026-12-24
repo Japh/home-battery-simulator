@@ -19,7 +19,7 @@ It is free, there is no account, and your file stays on your computer. The resul
 1. **Get your meter data**, ideally for the last 12 months or more. [See below](#getting-your-meter-data).
 2. **Choose the file** on the page and say where the home is.
 3. **Enter your rates** from a recent bill: what you pay for power, what you are paid for solar, and the daily supply charge.
-4. **Enter the quote**: the installed price after rebates, usable capacity in kWh, power limit in kW, and warranty in years. You can compare up to six quotes.
+4. **Enter the quote**: the installed price after rebates, usable capacity in kWh, power limit in kW, and warranty in years. If the warranty also ends after a set amount of energy, often called throughput, you can enter that limit in MWh. You can compare up to six quotes.
 
 If your file covers more than a year, the answer uses all of it. Beside the dates on the answer you can choose the last 12 or 24 months instead.
 
@@ -108,13 +108,14 @@ Any of these could change the answer:
 - feed-in rates that vary by time of day
 - payments for joining a virtual power plant
 - quotes that include new solar panels
-- warranties that end early after a set amount of use
+- warranties that end early after a set amount of use, unless you enter that limit with the quote
 - separately metered circuits, such as off-peak hot water
-- price rises and interest
+- price rises
+- interest or other returns you could have earned on the purchase price, or interest on money borrowed to buy the battery
 - any value after the warranty ends
 - what backup power in a blackout is worth to you
 - lower efficiency when a battery supplies only a little power at a time, which matters most for large systems
-- short peaks inside each reading, which the meter does not show.
+- short peaks inside each reading, which the meter does not show. Use can go above the battery's power limit for a short time, and the rest then comes from the grid, so savings may be overstated, especially with a low power limit.
 
 ## Known limits
 

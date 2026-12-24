@@ -1,35 +1,38 @@
 // What grid charging could save with a perfect forecast, in words. docs/METHOD.md, section 9.
 
 import { chargesFromGrid } from '../battery.js';
+import { comparedSavings } from '../results.js';
 import { kindOf } from '../verdict.js';
 import { capitalise, money, payback, shownDollars } from './format.js';
+import { earlyWithForecast } from './warranty-words.js';
 
 // How much more a forecast has to save in a year to be worth showing: this many dollars, and this share of what is saved without.
 const LEAST = 10;
 const SHARE = 0.02;
 
 // The way with grid charging that saves the most over the warranty with a perfect forecast, as { way, figures }, or null if no forecast helps.
-export function bestForecast({ strategies }) {
+export function bestForecast(quote) {
+  const { strategies } = quote;
   let most = null;
   for (const way of Object.keys(strategies).filter(chargesFromGrid)) {
     const figures = strategies[way].forecast;
-    if (figures && (most === null || figures.warrantySavings > most.figures.warrantySavings)) most = { way, figures };
+    if (figures && (most === null || comparedSavings(quote, figures) > comparedSavings(quote, most.figures))) most = { way, figures };
   }
   return most;
 }
 
-// What a quote saves against what it could with a perfect forecast: { cautious, better, way, kind }, or null if that is about the
+// What a quote saves against what it could with a perfect forecast: { quote, cautious, better, way, kind }, or null if that is about the
 // same. For the quote as a whole that is the best way without against the best `way` with a forecast, and for one `of` its ways
 // with grid charging it is that way without and with. `kind` is the verdict with the forecast if it is another one, or null.
 export function forecastRange(quote, of = null) {
   const cautious = quote.strategies[of ?? quote.best];
   const { way, figures: better } = (of === null ? bestForecast(quote) : { way: of, figures: quote.strategies[of].forecast }) ?? {};
-  if (!better || better.warrantySavings < cautious.warrantySavings || (better.payback ?? Infinity) > (cautious.payback ?? Infinity)) return null;
+  if (!better || comparedSavings(quote, better) < comparedSavings(quote, cautious) || (better.payback ?? Infinity) > (cautious.payback ?? Infinity)) return null;
   const more = better.annualSavings - cautious.annualSavings;
   const kind = kindOf(quote, better);
   const isOther = kind !== kindOf(quote, cautious) && shownDollars(better.annualSavings) > shownDollars(cautious.annualSavings);
   if (!isOther && more < Math.max(LEAST, Math.abs(cautious.annualSavings) * SHARE)) return null;
-  return { cautious, better, way, kind: isOther ? kind : null };
+  return { quote, cautious, better, way, kind: isOther ? kind : null };
 }
 
 // "$640 to $710", with a minus sign for what is added to the bills.
@@ -67,7 +70,7 @@ const USED = { grid: 'kept for the highest rate', 'grid-above-lowest': 'used at 
 // The range in sentences: first the other verdict, if there is one. `it` is what to call the battery, and `brief` is for a
 // place where the better figures have been explained.
 export function describeRange(range, { it, would, symbol, brief = false }) {
-  const { cautious, better, way, kind } = range;
+  const { quote, cautious, better, way, kind } = range;
   const time = paybackText(range);
   const pays = time === null ? '' : cautious.payback === null ? `, and pay for itself in ${payback(better.payback)} at best` : `, and pay for itself in ${time}`;
   const [figures, need, are] = time === null ? ['figure', 'needs', 'is'] : ['figures', 'need', 'are'];
@@ -75,7 +78,8 @@ export function describeRange(range, { it, would, symbol, brief = false }) {
     kind && `With a perfect forecast, ${kindText(kind, it, would)}`,
     `${capitalise(it)} ${would} ${savesText(range, symbol)}${pays}.`,
     brief ? `The better ${figures} ${need} grid charging and a perfect forecast.`
-      : `The better ${figures} ${are} about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is ${USED[way]}.`
+      : `The better ${figures} ${are} about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is ${USED[way]}.`,
+    earlyWithForecast(quote, cautious, better)
   ].filter(Boolean);
 }
 

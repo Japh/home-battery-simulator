@@ -10,6 +10,7 @@ import { answerAt, triedPrice } from './price-range.js';
 import { nameInText } from './quote-entry.js';
 import { describeQuoteLines, drawQuotes, letterOf, quoteLinesLabel, quotesByYear } from './quotes-chart.js';
 import { balanceText, cardForecast, changeText, describeBigger, describeCard, KIND_NAMES, NOT_ADVICE, paybackShort, repeatsText } from './verdict-words.js';
+import { earlyText, endsEarly, lengthText } from './warranty-words.js';
 
 const TALL = 130; // px, the inside of the largest battery
 
@@ -35,6 +36,7 @@ function quoteCard(app, quote, { index, most, symbol, mark }) {
       el('p', null, el('span', { class: 'time' }, words.time), ' ', words.toDo),
       el('p', null, el('strong', null, words.left), ` ${words.after}`),
       el('p', { class: 'small muted' }, words.about),
+      earlyText(quote) && el('p', { class: 'small' }, unbroken(earlyText(quote))),
       forecast && el('p', { class: 'small' }, unbroken(forecast)),
       el('div', { class: 'buttons' },
         button('See details', () => {
@@ -58,8 +60,8 @@ function backToEven(chart, words, wear, symbol) {
         // Where there is room for the names in the chart, the key is not needed.
         draw: (node, width) => { node.nextElementSibling.hidden = drawQuotes(node, width, chart, symbol, marked).isWide; }
       }),
-      el('ul', { class: 'line-key', 'aria-hidden': 'true' }, lines.map(({ index, name, words: said, warrantyYears }) => el('li', null, sample(index), letter(index),
-        el('span', null, el('strong', null, `${name}:`), ` ${said.charAt(0).toLowerCase()}${said.slice(1)}.${shared === null ? ` Its warranty lasts ${warranty(warrantyYears)}.` : ''}`)))),
+      el('ul', { class: 'line-key', 'aria-hidden': 'true' }, lines.map(({ quote, index, name, words: said, lasts }) => el('li', null, sample(index), letter(index),
+        el('span', null, el('strong', null, `${name}:`), ` ${said.charAt(0).toLowerCase()}${said.slice(1)}.${shared === null ? ` Its warranty ${lasts === warranty(quote.warrantyYears) ? 'lasts' : 'would last'} ${lasts}.` : ''}`)))),
       el('p', { class: 'small muted' }, shared === null ? 'A diamond marks where the warranty of that battery ends. After it, the line is thinner. ' : 'The dotted line is where the warranties end. After it, the lines are thinner. ', `${repeatsText(wear)} ${NOT_ADVICE}`),
       disclosure('even-table', 'Show as a table', table({
         label: 'How far ahead or behind each quote leaves you', head: ['After', ...lines.map(({ name }) => name)],
@@ -85,18 +87,20 @@ function goingBigger(quotes, symbol) {
 }
 
 function sideBySide({ quotes, words }, symbol) {
-  const isMixed = quotes.some(({ warrantyYears }) => warrantyYears !== quotes[0].warrantyYears);
+  const lasts = quotes.map((quote) => lengthText(quote));
+  const isMixed = lasts.some((one) => one !== lasts[0]);
+  const isEarly = quotes.some((quote) => endsEarly(quote));
   return section('compared', 'Your quotes compared', { kind: 'card' },
     el('p', null, `Each battery is judged over its own warranty.${isMixed ? ' A longer warranty gives a battery more time to pay for itself.' : ''}`),
     table({
       label: 'Your quotes compared', head: ['Quote', 'Price', 'Break-even price', 'Saves in year 1', 'Payback', 'At end of warranty'],
-      rows: quotes.map((quote) => {
+      rows: quotes.map((quote, i) => {
         const figures = quote.strategies[quote.best];
         const { breakEvenPrice } = figures;
         return {
           best: words.marked.includes(quote),
           cells: [[el('span', { class: 'name' }, unbroken(quote.name)), el('span', { class: 'about' }, KIND_NAMES[quote.verdict.kind])], money(quote.price, symbol),
-            breakEvenPrice !== null ? money(Math.floor(breakEvenPrice + 1e-6), symbol) : 'None', money(figures.annualSavings, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
+            breakEvenPrice !== null ? money(Math.floor(breakEvenPrice + 1e-6), symbol) : 'None', money(figures.annualSavings, symbol), paybackShort(figures), el('div', null, balanceText(quote, figures, symbol), isEarly && el('span', { class: 'about' }, `after ${lasts[i]}`))]
         };
       })
     }));

@@ -161,7 +161,8 @@ function quoted(values = {}) {
 
 test('a finished quote is what the calculations take', () => {
   const { quotes, efficiency, wear, ownUse, reserve } = checkQuoteEntry(quoted(), 'dollar');
-  assert.deepEqual(quotes, [{ id: '1', name: 'Quote 1', price: 6100, capacity: 9.6, power: 4, warrantyYears: 10 }]);
+  assert.deepEqual(quotes, [{ id: '1', name: 'Quote 1', price: 6100, capacity: 9.6, power: 4, warrantyYears: 10, warrantyEnergy: null }]);
+  assert.equal(checkQuoteEntry(quoted({ energy: '7.305 MWh' }), 'dollar').quotes[0].warrantyEnergy, 7305); // in kWh
   assert.deepEqual([efficiency, wear, ownUse, reserve], [0.88, 0.025, 20, 0]);
   for (const [field, text] of [['price', '0'], ['price', '-5'], ['capacity', '9600'], ['power', '5000'], ['warranty', '0'], ['warranty', '31']]) {
     assert.deepEqual(ids(checkQuoteEntry(quoted({ [field]: text }), 'dollar')), [`quote-1-${field}`], `${field} ${text}`);

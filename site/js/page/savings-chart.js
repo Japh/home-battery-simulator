@@ -1,17 +1,18 @@
 // The savings added up year by year, against the price. Drawn with draw.js.
 
-import { savedAfter } from '../results.js';
+import { endOf, savedAfter } from '../results.js';
 import { svg } from './dom.js';
 import { frame, line, px, rect, text } from './draw.js';
 import { money, payback, shownDollars, warranty } from './format.js';
 import { balanceText } from './verdict-words.js';
+import { lengthText } from './warranty-words.js';
 
 const boxWidth = (content) => content.length * 8; // of bold text at 14px, a little generous
 const LINE = 18; // px from one line of text to the next
 const PARTS = 60; // of the curve
 const ALIKE = 0.01; // of the first year's savings; years that differ by no more are about the same
 
-// What to draw for a quote: { years, warrantyYears, price, paid, savings, ends }. `savings` gives the total after some
+// What to draw for a quote: { years, end, lasts, price, paid, savings, ends }. The warranty ends after `end` years, which `lasts` says in words. `savings` gives the total after some
 // years, and `paid` when it reaches the price, or null if that is never or more than 25 years away and after the warranty.
 export function describeSavings(quote, symbol) {
   const figures = quote.strategies[quote.best];
@@ -19,21 +20,21 @@ export function describeSavings(quote, symbol) {
   const { price, warrantyYears } = quote;
   const paid = until !== null && (until <= 25 || until <= warrantyYears) ? until : null;
   return {
-    price, warrantyYears, paid, years: Math.ceil(Math.max(warrantyYears * 1.5, (paid ?? 0) * 1.1, warrantyYears + 1)),
+    price, end: endOf(quote, figures), lasts: lengthText(quote), paid, years: Math.ceil(Math.max(warrantyYears * 1.5, (paid ?? 0) * 1.1, warrantyYears + 1)),
     savings: (years) => savedAfter(years, figures), ends: balanceText(quote, figures, symbol)
   };
 }
 
-export function savingsLabel({ price, warrantyYears, paid, ends }, until, symbol) {
+export function savingsLabel({ price, lasts, paid, ends }, until, symbol) {
   const reach = paid !== null ? `They reach the price of ${money(price, symbol)} after ${payback(paid)}.`
     : until === null ? `They never reach the price of ${money(price, symbol)}.` : `They would take ${payback(until)} to reach the price of ${money(price, symbol)}.`;
-  return `What the battery saves, added up year by year. ${reach} When the warranty ends after ${warranty(warrantyYears)}, you are ${ends}.`;
+  return `What the battery saves, added up year by year. ${reach} When the warranty ends after ${lasts}, you are ${ends}.`;
 }
 
 // What is saved in the first year, and in the last one of the warranty unless that is about the same all the time.
 export function savingsNote(quote, symbol) {
-  const { savingsByYear } = quote.strategies[quote.best];
-  const years = savingsByYear.slice(0, Math.ceil(quote.warrantyYears));
+  const figures = quote.strategies[quote.best];
+  const years = figures.savingsByYear.slice(0, Math.ceil(endOf(quote, figures)));
   const [first, last] = [shownDollars(years[0]), shownDollars(years.at(-1))];
   const saved = (dollars, when) => (dollars < 0 ? `${money(-dollars, symbol)} added to your bills ${when}` : `${money(dollars, symbol)} ${when}`);
   const start = saved(first, 'in the first year');
@@ -53,7 +54,7 @@ function place(places, taken) {
 
 // Where everything goes, in px. No label covers another, whatever the price, payback and warranty.
 export function layOut(chart, width, symbol) {
-  const { price, warrantyYears, years, savings, paid, ends } = chart;
+  const { price, end, years, savings, paid, ends } = chart;
   const [top, plot] = [6, width < 480 ? 270 : 320];
   const totals = Array.from({ length: PARTS + 1 }, (_, i) => savings((i / PARTS) * years)); // they can fall again at the end
   const high = Math.max(price, ...totals, 1) * 1.06;
@@ -61,7 +62,7 @@ export function layOut(chart, width, symbol) {
   const x = (year) => (year / years) * width;
   const y = (value) => top + ((high - value) / (high - low)) * plot;
   const bottom = top + plot;
-  const at = { x: x, y, bottom, width, base: y(0), price: y(price), post: x(warrantyYears), points: [] };
+  const at = { x: x, y, bottom, width, base: y(0), price: y(price), post: x(end), points: [] };
   for (const [i, total] of totals.entries()) at.points.push([x((i / PARTS) * years), y(total)]);
 
   const curve = at.points.map(([left, height]) => [{ x: left - 3, y: height - 3, width: 6, height: 6 }, 1]);
@@ -105,14 +106,14 @@ export function yearMarks(years, width) {
 
 export function drawSavings(node, width, chart, symbol) {
   const at = layOut(chart, width, symbol);
-  const { warrantyYears, years, savings } = chart;
+  const { end, years, savings } = chart;
   const curve = (from, to) => Array.from({ length: PARTS + 1 }, (_, i) => from + ((to - from) * i) / PARTS)
     .map((year, i) => `${i ? 'L' : 'M'}${px(at.x(year))} ${px(at.y(savings(year)))}`).join('');
   const shapes = [
     rect(0, 6, at.post, at.bottom - 6, 'in-warranty'),
-    svg('path', { d: `${curve(0, warrantyYears)}V${px(at.base)}H0Z`, class: 'saved-area' }),
+    svg('path', { d: `${curve(0, end)}V${px(at.base)}H0Z`, class: 'saved-area' }),
     line(at.post, 6, at.post, at.bottom, 'warranty-end'), line(0, at.base, width, at.base, 'base'),
-    svg('path', { d: curve(warrantyYears, years), class: 'saved-later' }), svg('path', { d: curve(0, warrantyYears), class: 'saved-line' }),
+    svg('path', { d: curve(end, years), class: 'saved-later' }), svg('path', { d: curve(0, end), class: 'saved-line' }),
     line(0, at.price, width, at.price, 'price-line'),
     at.dot && svg('circle', { cx: px(at.dot[0]), cy: px(at.dot[1]), r: 8, class: 'paid-dot' }),
     text(at.name.x, at.name.y + 14, 'start', at.name.content, 'strong over'),
