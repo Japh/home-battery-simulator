@@ -1,12 +1,16 @@
 // From channels to readings. docs/METHOD.md, section 4. Codes are listed in codes.js.
 
 import { InputError } from './errors.js';
+import { UNKNOWN } from './nem12.js';
 import { DAY } from './time.js';
 
 const LATE_EXPORT = 30 * DAY; // of readings with no export
 
 // Master, average and check measurements of one flow, the most useful first.
 const PREFERENCE = { import: 'EDF', export: 'BAC' };
+
+// What `estimated` holds for each interval, or 0 if it is known not to be an estimate.
+export const [ESTIMATED, NOT_SAID] = [1, 2];
 
 const isKnown = (value) => !Number.isNaN(value);
 
@@ -186,7 +190,8 @@ function addMeter({ minutes: length, values, quality, reversed }, role, minutes,
     } else {
       flows[role][slot] += values[i];
     }
-    if ('SFE'.includes(quality[i])) estimated[slot] = 1;
+    if ('SFE'.includes(quality[i])) estimated[slot] = ESTIMATED;
+    else if (quality[i] === UNKNOWN && estimated[slot] !== ESTIMATED) estimated[slot] = NOT_SAID;
   }
 }
 
@@ -203,7 +208,7 @@ function findGaps(readings, start, end) {
   for (let i = 0; i < readings.start.length; i++) {
     addGap(readings.start[i]);
     covered = readings.start[i] + readings.minutes[i];
-    if (readings.estimated[i]) estimatedMinutes += readings.minutes[i];
+    if (readings.estimated[i] === ESTIMATED) estimatedMinutes += readings.minutes[i];
   }
   addGap(end);
   const first = readings.export.findIndex((value) => value > 0);

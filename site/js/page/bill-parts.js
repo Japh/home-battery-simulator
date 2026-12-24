@@ -4,7 +4,7 @@ import { chargesFromGrid } from '../battery.js';
 import { addsUp, billTitle, byMonth, describeMonths, partName } from './answer-words.js';
 import { drawMonths } from './charts.js';
 import { el } from './dom.js';
-import { frame, rect } from './draw.js';
+import { frame, rect, text, textWidth } from './draw.js';
 import { capitalise, money, MONTHS, shownDollars } from './format.js';
 import { bullets, disclosure, sectionHead, table } from './forms.js';
 import { forecastRange, paybackText, savingsText } from './forecast-words.js';
@@ -18,9 +18,15 @@ const heading = (id, title) => el('h2', { id: `${id}-title`, tabindex: '-1' }, t
 
 const BARS = { rate: ['bought-before', 'is-bought'], other: ['bought-before', 'is-bought'], supply: ['bought-before', 'is-bought'], credit: ['sent-before', 'sent-after'] };
 
-function drawPart(node, width, { kind, without, with: withIt }, most) {
-  const long = (value) => (most === 0 ? 0 : (Math.abs(value) / most) * width);
-  frame(node, width, 21, rect(0, 0, long(without), 9, BARS[kind][0], { rx: 2 }), rect(0, 12, long(withIt), 9, BARS[kind][1], { rx: 2 }));
+// The bars have names, because which of the two colours stands out differs between light and dark. The names go above the
+// bars where there is no room beside them, as with large text on a phone.
+export function drawPart(node, width, { kind, without, with: withIt }, most) {
+  const beside = textWidth('Without') + 6;
+  const isBeside = width >= beside * 2.5;
+  const [left, down, step] = isBeside ? [beside, 3, 18] : [0, 18, 34];
+  const long = (value) => (most === 0 ? 0 : (Math.abs(value) / most) * (width - left));
+  frame(node, width, step * 2, [['Without', without], ['With', withIt]].map(([name, value], i) =>
+    [text(0, i * step + 13, 'start', name), rect(left, i * step + down, long(value), 11, BARS[kind][i], { rx: 2 })]));
 }
 
 export function billSection({ app, details: { parts }, result, figures, inputs: { plan }, currency: { id, symbol }, forName }) {
@@ -38,7 +44,7 @@ export function billSection({ app, details: { parts }, result, figures, inputs: 
           el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawPart(node, width, part, most) })),
         cell(part.without), cell(part.with, true)))),
       el('tfoot', { role: 'rowgroup' }, el('tr', { role: 'row' }, el('th', { role: 'rowheader', scope: 'row' }, 'Your yearly bill'), cell(bills.without), cell(bills.with, true)))),
-    el('p', { class: 'small muted' }, 'The paler bar is without the battery. This uses the rates you entered, not the rates you paid at the time.',
+    el('p', { class: 'small muted' }, 'This uses the rates you entered, not the rates you paid at the time.',
       isSeparate && ' It leaves out your separately metered circuits.', !addsUp(shown, bills) && ' Each amount is rounded, so they may not add up exactly.'));
 }
 

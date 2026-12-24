@@ -77,7 +77,7 @@ const DATA_REASONS = {
 const DATA_ISSUES = {
   'unknown-record': (issue) => `${plural(issue.count, 'line')} could not be recognised and ${isAre(issue.count)} not used. ${firstLine(issue)}`,
   'unit-not-used': ({ value }) => `Readings in ${value ? quoted(value) : 'an unnamed unit'} are not used, because they are not energy.`,
-  'quality-unrecognised': (issue) => `${plural(issue.count, 'quality code')} could not be recognised. Those readings are treated as actual. ${firstLine(issue)}`,
+  'quality-unrecognised': (issue) => `${plural(issue.count, 'quality code')} could not be recognised. So the file does not show whether those readings are estimates. ${firstLine(issue)}`,
   'quality-overlap': (issue) => `${plural(issue.count, 'line')} about reading quality ${issue.count === 1 ? 'overlaps' : 'overlap'} another. The later one is used. ${firstLine(issue)}`,
   'channel-empty': ({ suffix }) => `Channel ${suffix} has a heading but no readings under it, so it is left out.`,
   'channel-unknown': ({ suffix }) => `Channel ${suffix} has no known readings, so any power it measured is left out.`,
@@ -140,7 +140,7 @@ const CONVERTER_REASONS = {
 
 const CONVERTER_ISSUES = {
   'extra-cells': ({ count, line }) => `${plural(count, 'row')} ${count === 1 ? 'has' : 'have'} more values than there are columns. The first is line ${groupDigits(line)}. A comma inside a number can cause this, which would make the figures wrong. Check the file.`,
-  'quality-unrecognised': (issue) => `${plural(issue.count, 'reading')} ${isAre(issue.count)} marked ${quoted(issue.value)} or something else that is not recognised. They are treated as actual readings.`,
+  'quality-unrecognised': (issue) => `${plural(issue.count, 'reading')} ${isAre(issue.count)} marked ${quoted(issue.value)} or something else that is not recognised. So the file does not show whether ${issue.count === 1 ? 'it is an estimate' : 'they are estimates'}.`,
   duplicate: ({ count }) => `${plural(count, 'row')} ${count === 1 ? 'appears' : 'appear'} twice with the same values. One of each is used.`,
   'repeated-hour': ({ count }) => `Clocks go back once a year, and ${plural(count, 'reading')} could belong to either hour. ${count === 1 ? 'It is' : 'They are'} treated as missing.`,
   'skipped-hour': ({ count }) => `Clocks go forward once a year. ${plural(count, 'reading')} for the hour that was skipped ${isAre(count)} ignored.`,

@@ -88,18 +88,25 @@ const READING_NAMES = { 5: '5-minute readings', 15: '15-minute readings', 30: 'h
 
 const knownLengths = new WeakMap(); // as going through many years of readings takes a while
 
-// Sentences about how complete the data is.
+// What the file says about which of the readings that are there are estimates.
+export function estimatesText({ intervals, estimatedIntervals, notSaidIntervals }) {
+  if (notSaidIntervals === intervals) return 'The file does not show whether any of the readings used are estimates.';
+  const estimates = estimatedIntervals > 0 && `${capitalise(percent(estimatedIntervals / intervals))} are estimates or substitutes made by the meter company.`;
+  if (notSaidIntervals === 0) return estimates || 'None are estimates.';
+  const notSaid = `For ${percent(notSaidIntervals / intervals)} of the readings, the file does not show whether they are estimates.`;
+  return estimates ? `${estimates} ${notSaid}` : `${notSaid} None of the others are.`;
+}
+
+// Sentences about how complete the data is, and how good.
 export function describeQuality(exam) {
-  const { missingMinutes, periodMinutes, intervals, estimatedIntervals } = exam.quality;
+  const { missingMinutes, periodMinutes, intervals } = exam.quality;
   if (!knownLengths.has(exam.readings)) knownLengths.set(exam.readings, lengthsOf(exam.readings));
   const lengths = knownLengths.get(exam.readings);
   const period = dateRange(...periodLabels(exam));
   const present = missingMinutes === 0
     ? `All ${groupDigits(intervals)} ${lengths.length === 1 ? READING_NAMES[lengths[0]] : 'readings'} from ${period} are present.`
     : `${capitalise(percent(missingMinutes / periodMinutes))} of readings from ${period} are missing. Missing readings are left out, not counted as zero.`;
-  const estimates = estimatedIntervals === 0 ? 'None are estimates.'
-    : `${capitalise(percent(estimatedIntervals / intervals))} are estimates or substitutes made by the meter company.`;
-  return `${present} ${estimates}`;
+  return `${present} ${estimatesText(exam.quality)}`;
 }
 
 // Far more power than a home uses, often because of the wrong column or unit.

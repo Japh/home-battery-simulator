@@ -26,15 +26,16 @@ export function usage(from, to, minutes, zoneName = HOBART) {
     ({ start: start + i * minutes, minutes, import: (i + 1) / 4000, export: (i * 7 % 1000) / 8000 }));
 }
 
-// The same readings as NEM12 made without the converter. `unknown` says which are missing.
-export function direct(readings, { offset = 600, unknown = () => false, estimated = () => false } = {}) {
+// The same readings as NEM12 made without the converter. `unknown` says which are missing. `quality` is of all that are not
+// estimated: U, as from a table without a quality column, or A.
+export function direct(readings, { offset = 600, unknown = () => false, estimated = () => false, quality = 'U' } = {}) {
   const channel = (direction, suffix) => {
     const days = new Map();
     for (const reading of readings) {
       const label = reading.start + offset;
       const day = Math.floor(label / DAY);
       const count = DAY / reading.minutes;
-      if (!days.has(day)) days.set(day, { minutes: reading.minutes, values: new Float64Array(count).fill(NaN), quality: 'A'.repeat(count) });
+      if (!days.has(day)) days.set(day, { minutes: reading.minutes, values: new Float64Array(count).fill(NaN), quality: quality.repeat(count) });
       const record = days.get(day);
       const slot = (label % DAY) / reading.minutes;
       if (estimated(reading)) record.quality = `${record.quality.slice(0, slot)}E${record.quality.slice(slot + 1)}`;

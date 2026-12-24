@@ -26,7 +26,7 @@ The reader returns one channel for each combination of NMI, suffix and meter ser
     }
 
 - "Import" and "export" are always from the home's point of view: import is power bought from the grid, export is power sent to it. NEM12 documents use the opposite sense.
-- A day number counts days since 1970-01-01 on the file's own fixed clock. `minutes` is the interval length. `values` is a `Float64Array` of kWh, with `NaN` for an unknown reading. `quality` is a string with one letter per interval: `A` actual, `S` or `F` substituted, `E` estimated, `N` missing.
+- A day number counts days since 1970-01-01 on the file's own fixed clock. `minutes` is the interval length. `values` is a `Float64Array` of kWh, with `NaN` for an unknown reading. `quality` is a string with one letter per interval: `A` actual, `S` or `F` substituted, `E` estimated, `N` missing, and `U`, our own, where the file does not say.
 - The reader also returns `offsetMinutes` (the file's clock) and `issues`, a list of `{ code, line, count, ... }`. A file that cannot be used throws an `InputError` with `code`, `line` and details. Page wording is kept separate from these codes.
 - `suggestedTimes`, also returned, holds the days, hours and clock of each rate if this tool's converter stored them in the file (section 10), or null. It never changes the channels, issues or results.
 
@@ -39,7 +39,7 @@ The reader returns one channel for each combination of NMI, suffix and meter ser
 - Units: Wh, kWh and MWh, in any case. Other units make the channel `other`.
 - Quality: `A`, `S`, `F` and `E` carry usable values. `N` was withdrawn from the standard in 2021 but appears in older files; it means unknown, whatever number is given. `V` means the quality is set by the 400 records that follow. Intervals no 400 record covers are unknown. 400 records never change values.
 - Blank values are unknown. On `net` channels values may be negative. On `import` and `export` channels a negative or unreadable value is an error. Values on `other` channels are not checked.
-- A blank or unrecognised quality letter is treated as `A` and reported. 400 records after a 300 record that is not `V` are applied in the same way: they replace the quality of the intervals they cover.
+- Under a blank or unrecognised quality letter the values are used, but whether they are estimates is unknown (`U`). Unrecognised ones are reported. 400 records after a 300 record that is not `V` are applied in the same way: they replace the quality of the intervals they cover.
 - Missing 100 or 900 records, blank lines, either line ending and trailing commas are accepted. NEM13 files, and files with no 300 records, are refused with a clear message.
 - If a day appears twice for one channel, the record with the latest update time is used; without update times, the later one in the file. This is reported if the values differ.
 - Any malformed 200, 300 or 400 record is an error naming the first bad line and the number of bad lines. So is a value above 10,000 kWh in one interval, which is not a home and is usually a misplaced date.
@@ -58,11 +58,11 @@ A **net** channel supplies both import and export. Each value is split at the ch
 
 Readings are parallel arrays, sorted by time and never overlapping:
 
-    { start, minutes, import, export, estimated }   // instant, interval length, kWh, kWh, true or false
+    { start, minutes, import, export, estimated }   // instant, interval length, kWh, kWh, 1, 2 or 0
 
 - Channels with the same role are added together. Import and export are never netted against each other. If any part of a sum is unknown, the sum is unknown; so if a meter is changed partway through a day, that day is usually lost. `separate`, `ignore` and `other` channels have no effect on readings at all.
 - An interval is **complete** when every role in use has a known value. Incomplete intervals are left out of everything and reported. A missing reading is unknown, not zero.
-- `estimated` is true if any reading that went into the interval has quality `S`, `F` or `E`.
+- `estimated` is 1 if any reading that went into the interval has quality `S`, `F` or `E`, otherwise 2 if any has quality `U`, and otherwise 0. The page says that there are no estimates only of intervals with 0. Where every interval has 2, it says that the file does not show whether any of the readings used are estimates.
 - For two meters with the same suffix (a meter change), each day needs only the meters that have data on that day. If both have data on one day they are added together and this is reported; but if their values are identical and not all zero, they are probably the same energy recorded twice, and the day is unknown.
 - If distinct suffixes share a role, all of them are needed, from the first day to the last day each appears. A gap in one makes the interval incomplete.
 - If channels in use have different interval lengths on the same day, the shorter ones are added up to the longest. An interval length may change from one day to another.
@@ -261,7 +261,7 @@ In this order:
 4. **Pays back**: there is a gain.
 5. **Does not pay back**: there is a loss.
 
-A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one calendar month is thin, or more than 10% of the intervals used are `estimated`.
+A verdict other than the first is marked **doubtful** if more than 1% of the period is missing, one calendar month is thin, or more than 10% of the intervals used have an `estimated` of 1.
 
 Quotes are ranked by gain or loss over their own warranties.
 
@@ -286,7 +286,7 @@ The clock is UTC+10. If readings do not line up with whole intervals on that clo
 - **Time columns**: date and time together or apart; the time is the start or the end of the interval. An end of 23:59, or any time ending in :59 seconds, is rounded up to the next minute. Midnight as an end time can carry the date of the day that is ending or of the day that is starting. The order of the rows shows which; if it does not, the date is taken as written. The user can change it, and confirms from the preview.
 - **Dates**: day first, month first, year first, or with month names. If the file's dates fit both day first and month first, the user is asked. Times may be 12 or 24 hour, with or without a colon, such as `0030`. A cell holding a range, such as `00:00 - 00:30`, gives the start. A time with its own offset, such as `Z` or `+10:00`, uses it.
 - **Clock**: local time, standard time, or a fixed offset. The user is asked unless the file states it: an offset in the times or in a column heading, such as `UTC+10:00`; plain `UTC` or `GMT` means an offset of 0. A heading with two offsets, or that says local as well as an offset, does not settle it. The question is only left out where every choice means UTC+10 all year, as in Queensland.
-- **Quality**: an optional column. `A`, `E`, `S`, `F` and `N`, and words starting with actual, estimate, substitute, final or missing, are kept as the matching letter. Without a quality column, or for any other text, known readings are written as `A`. A column headed as a yes or no question about estimates is read as `E` for yes and `A` for no. Where rows are added together the first of `N`, `E`, `S`, `F`, `A` that occurs is kept.
+- **Quality**: an optional column. `A`, `E`, `S`, `F` and `N`, and words starting with actual, estimate, substitute, final or missing, are kept as the matching letter. Without a quality column, or where it is blank or has any other text, the file does not show whether a reading is an estimate, and its quality is `U`. A column headed as a yes or no question about estimates is read as `E` for yes and `A` for no. Where rows are added together the first of `N`, `E`, `S`, `F`, `U`, `A` that occurs is kept.
 - **Energy**: separate import and export columns, of which there may be several, such as peak and off-peak, that are added together; one signed column, with the user saying which sign is import; or one value column plus a column saying what each row is, whose values the user assigns to `import`, `export`, `separate` or `ignore`. Units are kWh, Wh or kW. kW is multiplied by the interval length in hours.
 - **Asking about energy**: the user confirms which columns or types are import and export, unless every heading used plainly says so and no other column of numbers is left unexplained. Columns for a tariff, price, voltage or similar are never suggested. A column that looks like a running total, including one that restarts each day, is always asked about.
 - **Warning**: average import or export above 150 kWh a day is reported, whatever the user chose, because it usually means the wrong column or unit.
@@ -305,6 +305,7 @@ The clock is UTC+10. If readings do not line up with whole intervals on that clo
 - A row with neither a date nor a number, such as a note, and a row labelled as a total, is skipped and counted. Any other row that cannot be read is an error, except rows marked `separate` or `ignore`, which are not read.
 - Files using more than 100 types are refused.
 - Unknown readings are written with quality `N` and the value 0. Days the user's file has no rows for are left out; days whose readings are all unknown are written.
+- NEM12 has no letter for `U`, and `A` would say something the user's file does not. So the quality is left blank, which is read as `U` when the file is loaded again. NEM12 itself does not allow a blank there, so other tools may refuse the file.
 - Values are written in full, never rounded or in exponential form, so that a downloaded file gives identical results when it is loaded again.
 
 ### Times from labels
@@ -328,7 +329,7 @@ This is extra information. The energy, issues and results are the same with and 
 - **The rest** is the label that reads as off-peak. If there is none, or more than one, it is the one of them that covers the most of the week.
 - **Names**: a label that contains "off", "non", "out of" or "outside" and then "peak", with nothing or only spaces and marks between them, becomes "Off-peak". Otherwise one with "shoulder" becomes "Shoulder" and one with "peak" becomes "Peak", in any case. If two labels would get the same name, or a label has none of these words, it is used as written: commas, double quotes, semicolons, vertical bars, line breaks and invisible characters become spaces, it is cut to 30 characters, and a number is added if the name is taken, ignoring case. Nothing is suggested if nothing is left of a name.
 
-**In the NEM12 file** the times are kept with the first 300 record whose readings are all known and `A`, as reason code `0`, free text, and a reason description such as:
+**In the NEM12 file** the times are kept with the first 300 record whose readings are all `A` or all `U`, as reason code `0`, free text, and a reason description such as:
 
     HBSIM times 1;Australia/Hobart;standard;Off-peak;Peak|12345 0700-1000|12345 1600-2100
 

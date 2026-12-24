@@ -32,7 +32,7 @@ To look around first, choose **See it with example data**. The example home and 
 
 Readings must be 5, 15, 30 or 60 minutes apart. Daily or monthly totals are not enough, because a battery changes *when* you use power. If you have a spreadsheet, save it as CSV first.
 
-You can download a converted file and use it here again later. It is NEM12 with two additions of our own: a marker in the header that records the file's clock, and 60 minute readings if your data is hourly. Other tools may not accept it.
+You can download a converted file and use it here again later. It is NEM12 with a few differences of our own: a marker in the header that records the file's clock, 60 minute readings if your data is hourly, and no quality code where your file does not show whether a reading is an estimate. Other tools may not accept it.
 
 Homes outside Australia can use the converter too. Amounts can be in dollars, pounds or euros.
 

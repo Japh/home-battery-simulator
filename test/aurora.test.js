@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { auroraMapping, convertAurora, isAurora } from '../site/js/aurora.js';
+import { NOT_SAID } from '../site/js/readings.js';
 import { readTable } from '../site/js/table.js';
 import { labelParts, timeZone } from '../site/js/time.js';
 import { dateText, dayValues, direct, HOBART, noted, readingsOf, refused, timeText, usage } from './converter-data.js';
@@ -147,6 +148,7 @@ test('missing rows are unknown and other tariffs are for the user to assign', ()
   assert.equal(mapping.energy.roles.get('T41'), null);
   mapping.energy.roles.set('T41', 'separate');
   assert.deepEqual(readingsOf(convertAurora(source, mapping).nem12), readingsOf(direct(readings)));
+  assert.ok(readingsOf(convertAurora(source, mapping).nem12).readings.estimated.every((one) => one === NOT_SAID)); // it has no column for it
   mapping.energy.roles.set('T41', 'import');
   const added = convertAurora(source, mapping);
   assert.equal(noted(added, 'type-missing'), undefined);

@@ -121,12 +121,13 @@ test('400 records after a record that is not V replace the quality they cover', 
   assert.deepEqual([recovered.values[46], recovered.values[47]], [NaN, 1]);
 });
 
-test('a blank or unrecognised quality counts as actual and is reported once per channel', () => {
+test('a blank or unrecognised quality is unknown, and the unrecognised are reported once per channel', () => {
   const result = parse(channelLine('E1'), dayLine('20250301', 1, { quality: '' }), dayLine('20250302', 1, { quality: 'Z' }),
     dayLine('20250303', 1), '400,1,1,?,,');
-  for (const day of result.channels[0].days.values()) assert.equal(day.quality, 'A'.repeat(48));
+  assert.deepEqual([...result.channels[0].days.values()].map(({ quality }) => quality), ['U'.repeat(48), 'U'.repeat(48), `U${'A'.repeat(47)}`]);
+  assert.ok([...result.channels[0].days.values()].every(({ values }) => values.every((value) => value === 1)));
   const found = issue(result.issues, 'quality-unrecognised');
-  assert.deepEqual([result.issues.length, found.line, found.count, found.value], [1, 3, 3, '']);
+  assert.deepEqual([result.issues.length, found.line, found.count, found.value], [1, 4, 2, 'Z']);
 });
 
 test('net values may be negative, and minus zero is zero', () => {
@@ -379,7 +380,7 @@ test('a 200 record without 300 records is reported', () => {
 
 test('a 300 row may end straight after its last value', () => {
   const result = parse(channelLine('E1'), `300,20250301,${new Array(48).fill(0.5).join(',')}`);
-  assert.equal(onlyDay(result).quality, 'A'.repeat(48));
+  assert.equal(onlyDay(result).quality, 'U'.repeat(48));
   assert.equal(onlyDay(result).values[47], 0.5);
 });
 

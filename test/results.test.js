@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { InputError } from '../site/js/errors.js';
+import { ESTIMATED, NOT_SAID } from '../site/js/readings.js';
 import { calculate, typicalDay } from '../site/js/results.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
@@ -188,13 +189,15 @@ test('intervals containing a rate change are reported', () => {
 test('data quality is measured for the verdict', () => {
   // The last 6 days of January and all the other months but December, which has exactly 7 days.
   const readings = hourlyReadings('2025-01-26', '2025-12-08', () => ({ 18: 1 }));
-  readings.estimated.fill(1, 0, 5);
+  readings.estimated.fill(ESTIMATED, 0, 5);
+  readings.estimated.fill(NOT_SAID, 5, 12);
   const coverage = { ...fullCoverage(readings), missingMinutes: 120 };
   assert.deepEqual(results(readings, planOf(0.3), [], { coverage }).dataQuality, {
     periodMinutes: 316 * 1440, // 365 days less 25 in January and 24 in December
     missingMinutes: 120,
     intervals: 316 * 24,
     estimatedIntervals: 5,
+    notSaidIntervals: 7,
     thinMonths: [1],
     exportMissing: false
   });

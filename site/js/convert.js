@@ -27,7 +27,7 @@ import {
 } from './cells.js';
 import { InputError } from './errors.js';
 import { findTimes } from './label-times.js';
-import { LENGTHS, MAX_DAYS, MAX_KWH, writeNem12 } from './nem12.js';
+import { LENGTHS, MAX_DAYS, MAX_KWH, UNKNOWN, writeNem12 } from './nem12.js';
 import { DAY, timeZone } from './time.js';
 
 export { suggestMapping } from './suggest.js';
@@ -214,7 +214,7 @@ function readEntries(table, mapping, report, leftOut) {
     used.push(r);
     const qualityCell = qualityColumn == null ? '' : row[qualityColumn] ?? '';
     const qualityText = isBlank(qualityCell) ? '' : qualityCell;
-    const quality = qualityOf(qualityText) ?? 'A';
+    const quality = qualityOf(qualityText) ?? UNKNOWN;
     if (qualityText && !qualityOf(qualityText)) report.add('quality-unrecognised', r, { value: qualityText.slice(0, 40) });
 
     let problem = null;

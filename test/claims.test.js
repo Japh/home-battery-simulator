@@ -811,7 +811,12 @@ test('what is said of the readings used is true of any file', () => {
     const [bought, sent] = [flowOf(1), flowOf(-1)];
     const lost = chance(0.5) ? whole(1, days.length - 30) : days.length;
     const kept = days.filter((_, i) => i < lost || i > lost + 12);
-    const data = parse(...[['E1', bought], ['B1', sent]].flatMap(([suffix, flow]) => [channelLine(suffix), ...kept.map((day) => dayLine(day, [], { fill: flow.get(day) }))]));
+    // Each day of a flow is measured, estimated or has no quality; in some files all have the same.
+    const { whole: pick } = randomFrom(seed * 7919);
+    const letters = [['A'], [''], ['A', 'E'], ['A', ''], ['', 'E'], ['A', 'A', 'E', '']][seed % 6];
+    const [qualityBought, qualitySent] = [0, 1].map(() => new Map(kept.map((day) => [day, letters[pick(0, letters.length - 1)]])));
+    const data = parse(...[['E1', bought, qualityBought], ['B1', sent, qualitySent]].flatMap(([suffix, flow, quality]) =>
+      [channelLine(suffix), ...kept.map((day) => dayLine(day, [], { fill: flow.get(day), quality: quality.get(day) }))]));
     const file = { data };
     const iso = kept.map((day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`);
     const [first, after] = [iso[0], nextDay(iso.at(-1))];
@@ -839,7 +844,21 @@ test('what is said of the readings used is true of any file', () => {
       const [[day, month, year], [lastDay, lastMonth, lastYear]] = [from[period], nextDay(after, -1)].map(inWords);
       const range = `${day} ${month}${year === lastYear ? '' : ` ${year}`} to ${lastDay} ${lastMonth} ${lastYear}`;
       assert.equal(describePeriod(found), `${range}, ${period === 'all' ? 'your whole file' : `the last ${period} months of your file`}.`, note);
-      assert.ok(describeQuality(found.used).includes(range), note);
+      const quality = describeQuality(found.used);
+      assert.ok(quality.includes(range), note);
+      const each = kept.filter((_, i) => iso[i] >= from[period]).map((day) => `${qualityBought.get(day) || '?'}${qualitySent.get(day) || '?'}`);
+      const share = (test) => each.filter(test).length / each.length;
+      const [estimated, notSaid] = [share((both) => both.includes('E')), share((both) => both.includes('?') && !both.includes('E'))];
+      const isShare = (text, value) => (/less than/i.test(text) ? value > 0 && value < 0.01 : about(parseFloat(text), value * 100, 1));
+      check(quality.replace(/^.*? (present|missing)\.( Missing readings are left out, not counted as zero\.)? /, ''), [
+        [/None are estimates\./, () => estimated === 0 && notSaid === 0],
+        [/The file does not show whether any of the readings used are estimates\./, () => notSaid === 1],
+        [/(\d+%|Less than 1%) are estimates or substitutes made by the meter company\./, (text) => isShare(text, estimated) && estimated > 0],
+        [/For (\d+%|less than 1%) of the readings, the file does not show whether they are estimates\./, (text) => isShare(text, notSaid) && notSaid > 0 && notSaid < 1],
+        [/None of the others are\./, () => estimated === 0]
+      ], note);
+      assert.equal(/the file does not show/i.test(quality), notSaid > 0, note);
+      assert.equal(quality.includes('made by the meter company'), estimated > 0, note);
       assert.equal(found.used.readings.start.length, inside.length * 48, note);
       if (period !== 'all') cuts++;
 

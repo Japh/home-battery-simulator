@@ -8,6 +8,7 @@ export const LENGTHS = [5, 15, 30, 60];
 export const MAX_DAYS = 20 * 365.25;
 const MAX_CHANNELS = 1000;
 export const MAX_KWH = 10000; // in one interval
+export const UNKNOWN = 'U'; // the quality of a reading that the file says nothing about. No letter of NEM12 means that, so it is left blank there
 const MARKER = 'HBSIM';
 const FREE_TEXT = '0'; // the reason code that lets a reason description say anything
 const TO_KWH = new Map([['WH', (value) => value / 1000], ['KWH', (value) => value], ['MWH', (value) => value * 1000]]);
@@ -144,11 +145,12 @@ export function parseNem12(text, { offsetMinutes = 600 } = {}) {
     return record;
   }
 
+  // A blank quality says nothing, and neither does one that is not known.
   function readQuality(field = '', letters, line) {
     const letter = field.charAt(0).toUpperCase();
     if (letter && letters.includes(letter)) return letter;
-    report('quality-unrecognised', line, { value: field.slice(0, 40), channel: stream.channel.id });
-    return 'A';
+    if (letter) report('quality-unrecognised', line, { value: field.slice(0, 40), channel: stream.channel.id });
+    return UNKNOWN;
   }
 
   function readDay(row, line) {
@@ -167,7 +169,7 @@ export function parseNem12(text, { offsetMinutes = 600 } = {}) {
     firstDay = Math.min(firstDay, day);
     lastDay = Math.max(lastDay, day);
     const quality = readQuality(more, 'ASFENV', line);
-    if (more === 'A' && row[end + 1] === FREE_TEXT) reasons.add(row[end + 2] ?? '');
+    if (['A', ''].includes(more) && row[end + 1] === FREE_TEXT) reasons.add(row[end + 2] ?? '');
     return {
       line, day, stream, fields: row.slice(2, end), updated: updateTime(row[end + 3]),
       // Under V, whatever no 400 record covers is unknown.
@@ -287,18 +289,21 @@ function clockMarker(offsetMinutes) {
   return `${MARKER}${offsetMinutes < 0 ? '-' : '+'}${pad(Math.floor(size / 60))}${pad(size % 60)}`;
 }
 
-const isAllActual = ({ values, quality }) => /^A+$/.test(quality) && !values.some(Number.isNaN);
+const fieldOf = (letter) => (letter === UNKNOWN ? '' : letter); // as no letter of NEM12 stands for it
+
+// Without any that are missing, estimated or substituted.
+const isPlain = ({ values, quality }) => /^(A+|U+)$/.test(quality) && !values.some(Number.isNaN);
 
 // `reason` is free text, or ''.
 function writeDay(day, { values, quality }, reason) {
   const letters = [...quality].map((letter, i) => (Number.isNaN(values[i]) ? 'N' : letter));
   const numbers = letters.map((letter, i) => (letter === 'N' ? '0' : fullNumber(values[i])));
   const uniform = letters.every((letter) => letter === letters[0]);
-  const lines = [`300,${dateText(day)},${numbers.join(',')},${uniform ? letters[0] : 'V'},${reason && FREE_TEXT},${reason},,`];
+  const lines = [`300,${dateText(day)},${numbers.join(',')},${uniform ? fieldOf(letters[0]) : 'V'},${reason && FREE_TEXT},${reason},,`];
   for (let first = 0; !uniform && first < letters.length;) {
     let next = first + 1;
     while (letters[next] === letters[first]) next++;
-    lines.push(`400,${first + 1},${next},${letters[first]},,`);
+    lines.push(`400,${first + 1},${next},${fieldOf(letters[first])},,`);
     first = next;
   }
   return lines;
@@ -306,7 +311,7 @@ function writeDay(day, { values, quality }, reason) {
 
 // `other` channels are left out: their unit is not known here, and nothing uses them. Days with
 // nothing known are kept, because a day without a record can mean something else (section 4).
-// suggestedTimes (label-times.js) goes with the first day that is all actual, if it fits.
+// suggestedTimes (label-times.js) goes with the first day that is all actual or all of unknown quality, if it fits.
 export function writeNem12({ channels, offsetMinutes, suggestedTimes = null }) {
   const clean = (field) => field.replace(/[",\r\n]/g, ' ').trim();
   const written = channels.filter((channel) => channel.direction !== 'other');
@@ -323,7 +328,7 @@ export function writeNem12({ channels, offsetMinutes, suggestedTimes = null }) {
         length = record.minutes;
         lines.push(`200,${clean(nmi)},${clean([...suffixes.get(nmi)].join(''))},,${clean(suffix)},,${clean(serial)},KWH,${length},`);
       }
-      const hasReason = reason !== '' && isAllActual(record);
+      const hasReason = reason !== '' && isPlain(record);
       lines.push(...writeDay(day, record, hasReason ? reason : ''));
       if (hasReason) reason = '';
       lastDay = Math.max(lastDay, day);

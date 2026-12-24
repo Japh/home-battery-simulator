@@ -17,6 +17,10 @@ class FakeNode {
     this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, node);
     node.parentNode = this;
   }
+  replaceChildren(...nodes) {
+    for (const node of [...this.childNodes]) node.remove();
+    this.append(...nodes);
+  }
   append(...nodes) { for (const node of nodes) this.insertBefore(typeof node === 'string' ? new FakeText(node) : node, null); }
   get textContent() { return this.childNodes.map((node) => node.textContent).join(''); }
   // Every element inside for which `test` is true.
@@ -72,10 +76,11 @@ const KINDS = { input: FakeInput, option: FakeOption, select: FakeSelect };
 
 // Puts the page in place of the browser's for one test, and gives an element to build in.
 export function fakePage(t) {
-  const { document, Node } = globalThis;
-  t.after(() => Object.assign(globalThis, { document, Node }));
+  const { document, Node, getComputedStyle } = globalThis;
+  t.after(() => Object.assign(globalThis, { document, Node, getComputedStyle }));
   const create = (name) => new (KINDS[name] ?? FakeElement)(name);
   globalThis.Node = { TEXT_NODE: 3 };
+  globalThis.getComputedStyle = () => ({ fontSize: '16px' });
   globalThis.document = { createElement: create, createElementNS: (_, name) => create(name), createTextNode: (text) => new FakeText(text) };
   return create('main');
 }

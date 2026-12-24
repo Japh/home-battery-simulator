@@ -60,7 +60,7 @@ export function exampleYear(app) {
     pointercancel: () => { from = null; }
   };
   return el('section', { id: 'example-year', class: 'example-year', 'aria-label': 'An example year, before and after', 'aria-busy': picture ? null : 'true' },
-    el('div', { class: 'year-sides', role: 'img', 'aria-label': 'An example year. Without a battery there is a band of spare solar by day and a dark band of bought power every evening. With a battery most of the dark evening band is gone.', ...picking },
+    el('div', { class: 'year-sides', role: 'img', 'aria-label': 'An example year. Without a battery there is a band of spare solar by day and a band of bought power every evening. With a battery most of the evening band is gone.', ...picking },
       side('without'), side('with'),
       el('span', { class: 'year-line' }), el('span', { class: 'year-name' }, 'Without battery'), el('span', { class: 'year-name right' }, 'With battery')),
     el('div', { class: 'wrap' },

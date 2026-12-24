@@ -405,9 +405,9 @@ test('a downloaded file gives the same times, readings and issues', () => {
   const { nem12, suggestedTimes, issues } = convertRows(rows);
   const text = 'HBSIM times 1;Australia/Hobart;standard;Off-peak;Peak|12345 0700-1000|12345 1600-2100';
   assert.equal(writeTimes(suggestedTimes), text);
-  // The file starts at 11 pm on 31 December, UTC+10, so 1 January is the first day that is all actual.
+  // The file starts at 11 pm on 31 December, UTC+10, so 1 January is the first whole day.
   assert.match(nem12.split('\r\n')[5], /^300,20250101,/);
-  assert.ok(nem12.split('\r\n')[5].endsWith(`,A,0,${text},,`));
+  assert.ok(nem12.split('\r\n')[5].endsWith(`,,0,${text},,`));
   assert.equal(nem12.split('HBSIM times').length, 2);
   assert.deepEqual(parseNem12(nem12).suggestedTimes, suggestedTimes);
 
@@ -415,13 +415,13 @@ test('a downloaded file gives the same times, readings and issues', () => {
   const source = table('Date,Time,Type,kWh', ...rows);
   const plain = convert(source, long({ energy: { kind: 'columns', import: 3, export: null } }));
   assert.equal(plain.suggestedTimes, null);
-  assert.equal(nem12.replace(`,A,0,${text},,`, ',A,,,,'), plain.nem12);
+  assert.equal(nem12.replace(`,,0,${text},,`, ',,,,,'), plain.nem12);
   assert.deepEqual(issues, plain.issues);
   assert.deepEqual(readingsOf(nem12), readingsOf(plain.nem12));
   assert.deepEqual({ ...parseNem12(nem12), suggestedTimes: null }, parseNem12(plain.nem12));
 });
 
-test('the times go with the first day that is all actual, or are left out', () => {
+test('the times go with the first day that is all actual or all of unknown quality, or are left out', () => {
   const rows = rowsOf(year(60), peakOrNot);
   const withQuality = (qualityOf) => {
     const source = table('Date,Time,Type,kWh,Quality', ...rows.map((row, i) => `${row},${qualityOf(i)}`));
@@ -431,6 +431,9 @@ test('the times go with the first day that is all actual, or are left out', () =
   const [line] = some.nem12.split('\r\n').filter((one) => one.includes('HBSIM times'));
   assert.equal(line.slice(0, 13), '300,20250102,');
   assert.deepEqual(parseNem12(some.nem12).suggestedTimes, peakOnly('standard'));
+  // A day with some of each says more than its record can hold with the times.
+  const mixed = withQuality((i) => (i < 20 ? '' : 'A'));
+  assert.equal(mixed.nem12.split('\r\n').find((one) => one.includes('HBSIM times')).slice(0, 13), '300,20250102,');
   const none = withQuality(() => 'E');
   assert.deepEqual(none.suggestedTimes, peakOnly('standard'));
   assert.equal(none.nem12.includes('HBSIM times'), false);
@@ -479,12 +482,12 @@ test('in a file, bad or unmarked text gives no times and no error', () => {
     assert.equal(change(nem12.replace(times, text)), null, text.slice(0, 40));
   }
   assert.deepEqual(change(nem12.replace(times, (text) => `"${text}"`)), suggestedTimes); // as a spreadsheet may save it
-  assert.equal(change(nem12.replace(',A,0,HBSIM', ',A,79,HBSIM')), null);
-  assert.equal(change(nem12.replace(',A,0,HBSIM', ',A52,0,HBSIM')), null);
+  assert.equal(change(nem12.replace(',,0,HBSIM', ',,79,HBSIM')), null);
+  assert.equal(parseNem12(nem12.replace(',,0,HBSIM', ',A52,0,HBSIM')).suggestedTimes, null);
   // Two versions, as in files that were joined.
-  const [, stored] = /(A,0,HBSIM times[^,]*,,)/.exec(nem12);
-  assert.deepEqual(change(nem12.replace(/A,,,,(?=\r\n300,20250601)/, stored)), suggestedTimes);
-  assert.equal(change(nem12.replace(/A,,,,(?=\r\n300,20250601)/, stored.replace('0700', '0800'))), null);
+  const [, stored] = /(,0,HBSIM times[^,]*,,)/.exec(nem12);
+  assert.deepEqual(change(nem12.replace(/,,,,(?=\r\n300,20250601)/, stored)), suggestedTimes);
+  assert.equal(change(nem12.replace(/,,,,(?=\r\n300,20250601)/, stored.replace('0700', '0800'))), null);
 
   const unmarked = parseNem12(nem12.replace(/^100.*/, '100,NEM12,202601010000,MADEUP,MADEUP'));
   assert.deepEqual([unmarked.converted, unmarked.suggestedTimes], [false, null]);

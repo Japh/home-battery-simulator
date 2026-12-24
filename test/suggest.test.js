@@ -8,6 +8,7 @@ import { dateText, direct, HOBART, pad, readingsOf, table, timeText, usage } fro
 
 const READINGS = usage('2025-06-28', '2025-07-04', 30).map((reading, i) => ({ ...reading, import: (i * 37 % 289 + 1) / 1000 }));
 const EXPECTED = readingsOf(direct(READINGS));
+const ALL_ACTUAL = readingsOf(direct(READINGS, { quality: 'A' }));
 const { toLocal } = timeZone(HOBART);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -49,7 +50,7 @@ const slots = Array.from({ length: 48 }, (_, i) => i * 30);
 
 test('wide, with ranges as headings and a consumption or generation column', () => {
   const heading = slots.map((slot) => `${timeText(slot)} - ${timeText(slot + 30)}`).join();
-  const expected = readingsOf(direct(READINGS, { estimated: isEstimated }));
+  const expected = readingsOf(direct(READINGS, { estimated: isEstimated, quality: 'A' }));
   assert.equal(expected.coverage.estimatedMinutes, DAY);
   for (const [write, yes, no] of [[dateText, 'Yes', 'No'],
     [(label) => dateText(label).replace(/\/(\d\d)\//, (_, month) => `/${MONTHS[month - 1]}/`), 'Y', 'N']]) {
@@ -74,7 +75,7 @@ test('wide, with single times as headings', () => {
 test('long, with a register for each flow and separate start and end times', () => {
   const rows = READINGS.flatMap(({ start, import: bought, export: sold }) => [['E1', bought], ['B1', sold]].map(([register, value]) =>
     `6100000000,Actual,M1,${register},${dateText(toLocal(start))},1,${timeText(toLocal(start))},${timeText(toLocal(start) + 30)},${value},KWH`));
-  const mapping = check(['Nmi,Read Type,Meter,Register,Date,Interval,Start Time,End Time,Value,Unit of Measure', ...rows], { questions: ['clock'] });
+  const mapping = check(['Nmi,Read Type,Meter,Register,Date,Interval,Start Time,End Time,Value,Unit of Measure', ...rows], { questions: ['clock'], expected: ALL_ACTUAL });
   assert.deepEqual(mapping, {
     headerRow: 0, layout: 'long', dateColumn: 4, timeColumn: 6, timeMarks: 'start', midnight: null, dateOrder: 'dmy',
     clock: { type: 'local', zone: HOBART, offsetMinutes: 600 },
@@ -90,12 +91,12 @@ test('long, with joined 12 hour times and ends in :59 seconds', () => {
       return `1234,6100000000,D1,COMMS4D,1${i},${type},${dateText(label)} ${twelveHour(label, '00')},${dateText(label)} ${twelveHour(label + 29, '59')},${value},0,A`;
     }))];
   const change = ({ energy }) => energy.roles.set('Solar', 'export');
-  const mapping = check(lines, { questions: ['clock', 'unit', 'roles', 'energy'], change }); // the register's reading is another number
+  const mapping = check(lines, { questions: ['clock', 'unit', 'roles', 'energy'], change, expected: ALL_ACTUAL }); // the register's reading is another number
   assert.deepEqual([mapping.dateColumn, mapping.timeColumn, mapping.timeMarks, mapping.energy.valueColumn, mapping.energy.typeColumn, mapping.qualityColumn], [6, null, 'start', 8, 5, 10]);
   const source = table(...lines);
   const byEnd = { ...suggest(source).mapping, dateColumn: 7, timeMarks: 'end' };
   change(byEnd);
-  assert.deepEqual(readingsOf(convert(source, byEnd).nem12), EXPECTED);
+  assert.deepEqual(readingsOf(convert(source, byEnd).nem12), ALL_ACTUAL);
 });
 
 test('NMI, date, time and a single column of kWh', () => {

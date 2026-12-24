@@ -41,7 +41,7 @@ export const DATA_CODES = {
   issues: [
     'unknown-record', // { line, count, value }: ignored, and ends the channel before it
     'unit-not-used', // { line, count, value, channel }: not an energy unit, so the channel is `other`
-    'quality-unrecognised', // { line, count, value, channel }: treated as actual
+    'quality-unrecognised', // { line, count, value, channel }: whether they are estimates is not known
     'quality-overlap', // { line, count, channel }: 400 records that overlap; the later is used
     'channel-empty', // { line, count, channel, nmi, suffix }: a 200 record with no 300 records
     'channel-unknown', // { line, count, channel, nmi, suffix }: no known value, so it counts as absent
@@ -84,7 +84,7 @@ export const CONVERTER_CODES = {
   // `code` of an entry in `issues`. All have { line, count (of rows) }, except the last.
   issues: [
     'extra-cells', // values beyond the last column in some rows, so a number may have been split at a comma
-    'quality-unrecognised', // { value }: treated as actual
+    'quality-unrecognised', // { value }: whether they are estimates is not known
     'duplicate', // the same row again, dropped
     'repeated-hour', // the hour when clocks go back, without one row for each time it happens: unknown
     'skipped-hour', // a value for the hour that clocks skip: ignored

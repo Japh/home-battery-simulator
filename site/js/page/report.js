@@ -50,7 +50,7 @@ function coverage(exam) {
   const gaps = longestGaps(exam);
   const { toLocal } = timeZone(exam.zone);
   return [
-    el('p', null, `The share of readings present in each month.${poor ? ` Grey months are missing more than 10%: ${poor}` : ''}`),
+    el('p', null, `The share of readings present in each month.${poor ? ` Where more than 10% is missing: ${poor}` : ''}`),
     el('div', { class: 'chart', role: 'img', 'aria-label': 'Share of readings present in each month. The figures are in the table below.', draw: (node, width) => drawCoverage(node, width, shares) }),
     disclosure('coverage-table', 'Show as a table', table({ label: 'Share of readings present', stacked: false, head: ['Month', 'Present'], rows: shares.map((share, m) => [MONTHS[m], percent(share)]) })),
     gaps.length > 0 && [el('h3', null, 'Longest gaps'), table({

@@ -1,7 +1,7 @@
 // What a cell of a user's table says: a date, a time, a number or a quality.
 // docs/METHOD.md, section 10. Every function returns null for text it cannot read.
 
-import { LENGTHS } from './nem12.js';
+import { LENGTHS, UNKNOWN } from './nem12.js';
 import { DAY, labelParts, toLabel } from './time.js';
 
 const MAX_LENGTH = 60; // Longer cells are not dates or times. This also bounds the patterns below.
@@ -11,7 +11,7 @@ const DATE = /^(\d{1,4}|[a-z]{3,9})[-/., ]{1,2}(\d{1,2}|[a-z]{3,9})[-/., ]{1,2}(
 const TIME = /^(\d{1,2}):([0-5]\d)(?::([0-5]\d)(?:\.\d{1,9})?)?(?: ?([ap])\.?m\.?)?(?: ?(z|utc|[-+]\d\d(?::?\d\d)?))?$/i;
 const MAX_OFFSET = 14 * 60;
 
-export const QUALITIES = 'NESFA'; // the first that occurs is kept when readings are added together
+export const QUALITIES = `NESF${UNKNOWN}A`; // the first that occurs is kept when readings are added together
 
 function monthNumber(text) {
   if (/^\d/.test(text)) return Number(text);

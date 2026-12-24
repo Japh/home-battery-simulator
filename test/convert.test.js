@@ -380,7 +380,7 @@ test('yes and no answer a question about estimates, and only that', () => {
     const { nem12 } = convert(table(`d,t,kwh,${heading}`, ...rows), long({ qualityColumn: 3 }));
     return [...parseNem12(nem12).channels[0].days.values()][0].quality.slice(0, answers.length);
   };
-  assert.equal(run('ESTIMATED?', 'Yes', 'NO', 'y', 'n', ''), 'EAEAA');
+  assert.equal(run('ESTIMATED?', 'Yes', 'NO', 'y', 'n', ''), 'EAEAU');
   assert.equal(run('Estimated or actual', 'E', 'A', 'N'), 'EAN');
   assert.equal(run('Quality', 'N', 'N'), 'NN');
 });
@@ -473,7 +473,7 @@ test('quality is kept as a letter, and the least certain is kept in a sum', () =
   const rows = ['A', 'estimated', 'Substituted', 'Final', 'Missing', 'n', '', 'odd', 'Actual read'].map((text, h) => `01/07/2025,0${h}:00,1,${text}`);
   const result = convert(table('d,t,kwh,q', ...rows), long({ qualityColumn: 3 }));
   const [record] = parseNem12(result.nem12).channels[0].days.values();
-  assert.equal(record.quality.slice(0, 10), 'AESFNNAAAN');
+  assert.equal(record.quality.slice(0, 10), 'AESFNNUUAN');
   assert.deepEqual(noted(result, 'quality-unrecognised'), { code: 'quality-unrecognised', line: 9, count: 1, value: 'odd' });
   const pair = ['01/07/2025,00:00,a,1,F', '01/07/2025,00:00,b,1,S', '01/07/2025,01:00,a,1,A', '01/07/2025,01:00,b,1,E'];
   const sum = convert(table('d,t,type,kwh,q', ...pair), { ...typed({ a: 'import', b: 'import' }), qualityColumn: 4 });

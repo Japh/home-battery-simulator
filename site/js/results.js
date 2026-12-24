@@ -4,6 +4,7 @@ import { chargesFromGrid, checkSettings, isNotNegative, requireNumber, runBatter
 import { InputError } from './errors.js';
 import { createForecast } from './forecast.js';
 import { createSchedule, findZone } from './plan.js';
+import { ESTIMATED, NOT_SAID } from './readings.js';
 import { stepsOf } from './steps.js';
 import { DAY, labelParts, toLabel } from './time.js';
 import { createRun, yearsOf, yearsToList, yearsWithForecast } from './wear.js';
@@ -97,12 +98,15 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
       periodMinutes: coverage.end - coverage.start,
       missingMinutes: coverage.missingMinutes,
       intervals: readings.start.length,
-      estimatedIntervals: readings.estimated.reduce((sum, estimated) => sum + (estimated ? 1 : 0), 0),
+      estimatedIntervals: countOf(readings.estimated, ESTIMATED),
+      notSaidIntervals: countOf(readings.estimated, NOT_SAID), // whether they are estimates
       thinMonths,
       exportMissing: false
     }
   };
 }
+
+const countOf = (list, value) => list.reduce((count, one) => count + (one === value ? 1 : 0), 0);
 
 // What a battery's savings amount to at a price.
 function worthOf({ price, warrantyYears }, figures) {

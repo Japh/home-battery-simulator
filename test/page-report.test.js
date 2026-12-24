@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { convert } from '../site/js/convert.js';
+import { parseNem12 } from '../site/js/nem12.js';
 import { clockTime, date, dateRange, middleCut, money, monthRange, payback, percent, shownDollars } from '../site/js/page/format.js';
-import { billMonths, describePoorMonths, describeQuality, gapLength, hourly, isWholeMonth, leftOutTexts, monthlySavings, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
+import { billMonths, describePoorMonths, describeQuality, estimatesText, gapLength, hourly, isWholeMonth, leftOutTexts, monthlySavings, ratesThroughDay, startingDays, ticks } from '../site/js/page/report-data.js';
+import { buildReadings, suggestRoles } from '../site/js/readings.js';
 import { calculate } from '../site/js/results.js';
+import { long, table } from './converter-data.js';
 import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
@@ -79,11 +83,40 @@ const YEAR = { start: utc('2024-12-31T14:00Z'), end: utc('2025-12-31T14:00Z') };
 test('a share at the start of a sentence has a capital', () => {
   const exam = {
     coverage: YEAR, offsetMinutes: 600, zone: 'Australia/Brisbane', readings: { minutes: [30] },
-    quality: { missingMinutes: 100, periodMinutes: 525600, intervals: 17000, estimatedIntervals: 5 }
+    quality: { missingMinutes: 100, periodMinutes: 525600, intervals: 17000, estimatedIntervals: 5, notSaidIntervals: 0 }
   };
   const text = describeQuality(exam);
   assert.match(text, /^Less than 1% of readings from 1 January to 31 December 2025 are missing\./);
   assert.match(text, /\. Less than 1% are estimates/);
+});
+
+test('estimates are only ruled out where the file says so', () => {
+  const say = (estimatedIntervals, notSaidIntervals) => estimatesText({ intervals: 1000, estimatedIntervals, notSaidIntervals });
+  assert.equal(say(0, 0), 'None are estimates.');
+  assert.equal(say(100, 0), '10% are estimates or substitutes made by the meter company.');
+  assert.equal(say(0, 1000), 'The file does not show whether any of the readings used are estimates.');
+  assert.equal(say(0, 250), 'For 25% of the readings, the file does not show whether they are estimates. None of the others are.');
+  assert.equal(say(5, 995), 'Less than 1% are estimates or substitutes made by the meter company. For 99% of the readings, the file does not show whether they are estimates.');
+});
+
+test('a table says whether its readings are estimates only with a column for it, also once downloaded', () => {
+  const said = (qualities, qualityColumn, heading = 'Quality') => {
+    const rows = Array.from({ length: 48 }, (_, i) => `${1 + Math.floor(i / 24)}/07/2025,${i % 24}:00,1,${qualities[i % qualities.length]}`);
+    const { nem12, issues } = convert(table(`Date,Time,kWh,${heading}`, ...rows), long({ qualityColumn }));
+    const data = parseNem12(nem12);
+    const { readings } = buildReadings(data, { roles: suggestRoles(data.channels), noExport: 'none' });
+    // The calculation counts the same readings.
+    const { dataQuality } = calculate({ readings, coverage: fullCoverage(readings), plan: planOf(0.3), zone: 'Australia/Hobart', quotes: [], efficiency: 1, ...PLAIN, wear: 0 });
+    return [estimatesText(dataQuality), issues.length];
+  };
+  const unknown = 'The file does not show whether any of the readings used are estimates.';
+  assert.deepEqual(said(['A'], null), [unknown, 0]);
+  assert.deepEqual(said([''], 3), [unknown, 0]);
+  assert.deepEqual(said(['?!'], 3), [unknown, 1]);
+  assert.deepEqual(said(['A'], 3), ['None are estimates.', 0]);
+  assert.deepEqual(said(['No'], 3, 'Estimated?'), ['None are estimates.', 0]);
+  assert.deepEqual(said(['A', 'A', 'A', ''], 3), ['For 25% of the readings, the file does not show whether they are estimates. None of the others are.', 0]);
+  assert.deepEqual(said(['E', 'A'], 3), ['50% are estimates or substitutes made by the meter company.', 0]);
 });
 
 test('data outside the period is reported', () => {
@@ -129,7 +162,7 @@ test('a month of the bills is complete if only the edges of the file are absent,
 test('lengths of readings are written with a hyphen', () => {
   const say = (minutes) => describeQuality({
     readings: readingsFrom(YEAR.start, minutes, [1, 1]), coverage: YEAR, offsetMinutes: 600, zone: 'Australia/Brisbane',
-    quality: { missingMinutes: 0, periodMinutes: 60, intervals: 2, estimatedIntervals: 0 }
+    quality: { missingMinutes: 0, periodMinutes: 60, intervals: 2, estimatedIntervals: 0, notSaidIntervals: 0 }
   });
   assert.deepEqual([5, 15, 30, 60].map((minutes) => /^All 2 (.*) from/.exec(plain(say(minutes)))?.[1]),
     ['5-minute readings', '15-minute readings', 'half-hour readings', 'hourly readings']);
