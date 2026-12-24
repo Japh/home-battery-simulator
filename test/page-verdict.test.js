@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { atPrice } from '../site/js/results.js';
 import { balance, changeText, describeAnswer, describeBigger, describeCard, describeWay, oneWayText, rankQuotes, WAYS } from '../site/js/page/verdict-words.js';
-import { period, planOf } from './helpers.js';
+import { inFullUse, period, planOf } from './helpers.js';
 
 const GOOD = { missingMinutes: 0, periodMinutes: 525600, intervals: 17520, estimatedIntervals: 0, thinMonths: [], exportMissing: false };
 const POOR = { ...GOOD, missingMinutes: 26280 };
@@ -11,7 +11,7 @@ const POOR = { ...GOOD, missingMinutes: 26280 };
 function resultOf(list, dataQuality = GOOD) {
   const quotes = list.map(([price, warrantySavings, payback, name, warrantyYears = 10], i) => ({
     id: String(i + 1), name: name ?? `Quote ${i + 1}`, price, capacity: 10, power: 5, warrantyYears, best: 'any',
-    strategies: { any: { annualBill: 900, annualSavings: warrantySavings / 9, warrantySavings, payback, gain: warrantySavings - price, breakEvenPrice: warrantySavings > 0 ? warrantySavings : null } }
+    strategies: { any: { annualBill: 900, annualSavings: warrantySavings / 9, savingsByYear: new Array(30).fill(warrantySavings / 9), warrantySavings, payback, gain: warrantySavings - price, breakEvenPrice: warrantySavings > 0 ? warrantySavings : null } }
   }));
   return { quotes, ranking: quotes.map(({ id }) => id), dataQuality, strategies: ['any'], baseline: { annualBill: 1500.4, energy: { import: 4000, export: 10 } } };
 }
@@ -183,15 +183,15 @@ const sized = (...list) => list.map(([name, capacity, price, annualSavings, { po
 
 test('what a bigger battery adds, whichever way the price and the savings go', () => {
   const texts = [
-    [6000, 580, 'adds $1,000 to the price and about $80 a year to the savings.'],
-    [6000, 500, 'adds $1,000 to the price and nothing to the savings.'],
-    [6000, 420, 'adds $1,000 to the price and takes about $80 a year off the savings.'],
-    [4000, 580, 'takes $1,000 off the price and adds about $80 a year to the savings.'],
-    [4000, 500, 'takes $1,000 off the price and leaves the savings the same.'],
-    [4000, 420, 'takes $1,000 off the price and about $80 a year off the savings.'],
-    [5000, 580, 'leaves the price the same and adds about $80 a year to the savings.'],
-    [5000, 500, 'changes neither the price nor the savings.'],
-    [5000, 420, 'leaves the price the same and takes about $80 a year off the savings.']
+    [6000, 580, 'adds $1,000 to the price and about $80 to the first year’s savings.'],
+    [6000, 500, 'adds $1,000 to the price and nothing to the first year’s savings.'],
+    [6000, 420, 'adds $1,000 to the price and takes about $80 off the first year’s savings.'],
+    [4000, 580, 'takes $1,000 off the price and adds about $80 to the first year’s savings.'],
+    [4000, 500, 'takes $1,000 off the price and leaves the first year’s savings the same.'],
+    [4000, 420, 'takes $1,000 off the price and about $80 off the first year’s savings.'],
+    [5000, 580, 'leaves the price the same and adds about $80 to the first year’s savings.'],
+    [5000, 500, 'changes neither the price nor the first year’s savings.'],
+    [5000, 420, 'leaves the price the same and takes about $80 off the first year’s savings.']
   ];
   for (const [price, savings, text] of texts) {
     const { steps, leftOut } = describeBigger(sized(['the big one', 10, price, savings], ['Quote 1', 5, 5000, 500]), '$');
@@ -203,11 +203,11 @@ test('what a bigger battery adds, whichever way the price and the savings go', (
 test('a bigger battery is compared in the whole dollars that the table shows', () => {
   const step = (from, to) => describeBigger(sized(['A', 5, ...from], ['B', 10, ...to]), '$').steps[0].text;
   // The table shows $5,000 and $500, then $5,001 and $500.
-  assert.match(step([5000.4, 499.6], [5000.6, 500.4]), /adds \$1 to the price and nothing to the savings\.$/);
-  assert.match(step([5000, -20.4], [5000, 10]), /takes about \$30 a year off your bills\.$/);
-  assert.match(step([5000, -0.4], [5000, 0]), /changes neither the price nor your bills/);
-  assert.match(step([5000, 10], [6000, -20]), /adds \$1,000 to the price and about \$30 a year to your bills\.$/);
-  assert.match(step([5000, -10], [4000, -20]), /takes \$1,000 off the price and adds about \$10 a year to your bills\.$/);
+  assert.match(step([5000.4, 499.6], [5000.6, 500.4]), /adds \$1 to the price and nothing to the first year’s savings\.$/);
+  assert.match(step([5000, -20.4], [5000, 10]), /takes about \$30 off the first year’s bills\.$/);
+  assert.match(step([5000, -0.4], [5000, 0]), /changes neither the price nor the first year’s bills/);
+  assert.match(step([5000, 10], [6000, -20]), /adds \$1,000 to the price and about \$30 to the first year’s bills\.$/);
+  assert.match(step([5000, -10], [4000, -20]), /takes \$1,000 off the price and adds about \$10 to the first year’s bills\.$/);
 });
 
 test('each size is compared with the next, and only the first ranked of each size', () => {
@@ -285,7 +285,7 @@ test('the card of a quote', () => {
 test('a quote that is only ahead because it lasts longer is said to be', () => {
   // [name, price, warranty in years, savings in the first year]
   const words = (list, wear = 0.025) => {
-    const quotes = list.map(([name, price, warrantyYears, annualSavings], i) => atPrice({ id: String(i), name, price, warrantyYears, capacity: 10, power: 5, best: 'any', strategies: { any: { annualSavings } } }, price, wear));
+    const quotes = list.map(([name, price, warrantyYears, annualSavings], i) => atPrice({ id: String(i), name, price, warrantyYears, capacity: 10, power: 5, best: 'any', strategies: { any: inFullUse(annualSavings, wear) } }, price));
     const gain = ({ strategies: { any } }) => any.gain;
     const result = { ...resultOf([[1, 1, 1]]), quotes, ranking: [...quotes].sort((a, b) => gain(b) - gain(a)).map(({ id }) => id) };
     return plain(describeAnswer(rankQuotes(result), result, { plan: planOf(0.3), wear }, 'dollar').lead);

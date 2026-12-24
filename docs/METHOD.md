@@ -144,7 +144,7 @@ Both strategies follow a fixed rule: they fill the battery before every start of
 
 - A window is the intervals in the charging window of one start. If the battery may discharge in between, as in a flat month, the parts have a target each.
 - The targets are found by working backwards over the windows with 51 levels from empty to full, then going forwards from the real level. The best of the 51 targets is improved by trying steps of 1/2,000 of `C` on each side of it. The battery is then run again with these targets by the rules above. Costs at levels in between are read off a straight line, so the targets are very close to the best rather than exactly the best.
-- If the annual savings are no higher than those of the fixed rule, there is no second result.
+- If the annual savings, in the first year, are no higher than those of the fixed rule, there is no second result.
 
 No battery has a perfect forecast, so this is the better end of a range and the fixed rule the cautious end. Neither end is a limit. A battery run in another way can save more than the better end, for example by using stored power at a middle rate on some days and keeping it for the highest on others. A real battery can also do worse than the cautious end.
 
@@ -217,27 +217,33 @@ The page holds `C`, the usable capacity without what is kept for blackouts, agai
 
 ## 8. Payback
 
-`w` is yearly wear. Savings in year `k` are `annual savings x (1 - w)^(k - 1)`, spread evenly within a year.
+The data says what a battery would have saved in the past. Payback and savings over a warranty go on past it, so they stand on an assumption: they are what would happen if this use and these rates repeated every year, with the battery wearing as assumed. The tool does not predict how a household, its use or its rates will change.
 
-- **Payback** is when total savings reach the price, or never. Savings of 0 or less never pay back.
+**Wear is lost capacity.** `w` is yearly wear. In year `N` the battery holds `capacity x (1 - w)^(N - 1)`, less the share kept for blackouts. The savings of that year are what the strategy saves with that capacity over the same typical year, worked out as in sections 6 and 7. The power limit, the efficiency and the power the battery uses itself stay the same. So a battery with capacity to spare loses little by wear, one that is used in full every day loses the full share, and one that has become small can cost more to run than it saves. A perfect forecast chooses its targets again for the capacity of each year. No year with one counts as worse than the same year by the fixed rule. The figures of the first year have no wear in them.
+
+Savings are spread evenly within a year.
+
+- **Payback** is the first time that total savings reach the price, or never.
 - **Savings over the warranty** adds up the years of the quoted warranty, including a part year.
 - **Gain or loss** = savings over the warranty - price.
 - **Break-even price** = savings over the warranty, or none if that is 0 or less.
 
 Interest, price rises and any value after the warranty are left out.
 
-Wear is applied to the net savings, after the cost of the power the battery uses itself. That cost would not really shrink as the battery wears, so this slightly favours the battery. At 20 W and 30 cents it is about 53 dollars a year if all of it is bought, and with wear of 2.5% about 55 dollars too little is counted over ten years.
+**Which years are run.** Year 1 to 28, or to one and a half times the longest warranty if that is later, are run one by one without a forecast. After them, and with a forecast, only some years are run. The years between are read off a parabola through three of them, by the capacity. Two more years are run to check it, and if it is more than 25 cents or 5 kWh off in either, the same is done for each half. In tests against running every year, this moved savings over a warranty by less than 1 dollar.
+
+**Never.** Years are listed until the battery holds 1/32 of its capacity, but no more than 1,000. After that savings are taken to fall in a straight line with the capacity, to what a battery that holds nothing saves. That is 0, or less if it uses power itself. If the total can still reach the price this way, payback is after the last year listed, which the page calls more than 25 years. If not, it is never. With a forecast, what it adds to the fixed rule is taken to go down to nothing in the same way after the years of the charts.
 
 **Another price.** The page can show the answer at a price other than the quoted one. The price changes only the payback and the gain or loss, and with them the verdict. The battery is not run again, as the price does not change the bills or which way of running it saves the most.
 
 ## 9. Verdict
 
-Each quote is judged over its own warranty, using the strategy with the highest annual savings. Ties go to the first in the order of the table in section 6. The verdict names the strategy. Grid charging counts here by its fixed rule, never by its forecast.
+Each quote is judged over its own warranty, using the strategy with the highest savings over that warranty, as wear takes more from some strategies than from others. Ties go to the first in the order of the table in section 6. The verdict names the strategy. Grid charging counts here by its fixed rule, never by its forecast.
 
 In this order:
 
 1. **Cannot say**: more than 10% of the period is missing, or two or more calendar months are thin, or export data is missing.
-2. **Does not save**: annual savings are 0 or less.
+2. **Does not save**: savings in the first year are 0 or less.
 3. **Too close to call**: the gain or loss is within 5% of the price.
 4. **Pays back**: there is a gain.
 5. **Does not pay back**: there is a loss.
@@ -246,9 +252,9 @@ A verdict other than the first is marked **doubtful** if more than 1% of the per
 
 Quotes are ranked by gain or loss over their own warranties.
 
-**The range.** Next to the verdict the page also gives the yearly savings and the payback with a perfect forecast (section 6), from the grid charging strategy that saves the most with one, if these save at least 10 dollars, pounds or euros a year more than the strategy of the verdict, and at least 2% more. It does so too if they give another verdict by the rules above, which it then names, unless the savings are the same in whole dollars. The table of strategies gives the range of each grid charging strategy against its own fixed rule in the same way. Rankings, charts and other tables use the cautious end.
+**The range.** Next to the verdict the page also gives the yearly savings and the payback with a perfect forecast (section 6), from the grid charging strategy that saves the most over the warranty with one, if these save at least 10 dollars, pounds or euros a year more than the strategy of the verdict, and at least 2% more. It does so too if they give another verdict by the rules above, which it then names, unless the savings are the same in whole dollars. There is no range if the forecast saves less over the warranty or pays back later. The table of strategies gives the range of each grid charging strategy against its own fixed rule in the same way. Rankings, charts and other tables use the cautious end.
 
-With several quotes, the page also names the others that would get another verdict with a perfect forecast. It then puts the quotes in order again, each with the higher of its savings with and without the forecast, and applies the rules below. If other quotes would be put first, or not the same ones together, it says which.
+With several quotes, the page also names the others that would get another verdict with a perfect forecast. It then puts the quotes in order again, each with the higher of its savings over the warranty with and without the forecast, and applies the rules below. If other quotes would be put first, or not the same ones together, it says which.
 
 With several quotes, the one put first is the highest ranked that pays back. If none does, it is the highest ranked that saves anything, whether or not it is too close to call: that is the one that comes closest. Quotes whose gains or losses, in whole dollars, are within 1 of the first are put first with it: only those that also pay back if the first does, and otherwise any that save. A quote that is too close to call can come out as far ahead as the one put first or further, which is then said.
 

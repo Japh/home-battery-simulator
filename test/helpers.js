@@ -1,5 +1,8 @@
 // Invented readings and plans for the tests.
 
+import { createForecast } from '../site/js/forecast.js';
+import { stepsOf } from '../site/js/steps.js';
+
 export const utc = (text) => Date.parse(text) / 60000;
 
 // Readings of one length, back to back, from lists of kWh.
@@ -54,3 +57,15 @@ export function assertClose(assert, actual, expected, message) {
 
 // The assumptions about a battery that uses no power itself and keeps nothing for blackouts.
 export const PLAIN = { ownUse: 0, reserve: 0 };
+
+// What a perfect forecast fills a battery up to in each interval.
+export function forecastTargets(readings, schedule, battery, strategy, settings) {
+  const steps = stepsOf(readings, schedule, battery, strategy, settings, new Uint8Array(readings.start.length));
+  return createForecast(readings, schedule, battery, steps, settings)(battery.capacity);
+}
+
+// The figures by year of a battery that is used in full every day, so that its savings fall with its capacity.
+export function inFullUse(annualSavings, wear = 0.025) {
+  const savingsByYear = Array.from({ length: 60 }, (_, i) => annualSavings * (1 - wear) ** i);
+  return { annualSavings, savingsByYear, savingsLater: annualSavings <= 0 ? 0 : wear === 0 ? Infinity : (savingsByYear.at(-1) * (1 - wear)) / wear };
+}

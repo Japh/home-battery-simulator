@@ -8,17 +8,19 @@ import { balanceText } from './verdict-words.js';
 
 const boxWidth = (content) => content.length * 8; // of bold text at 14px, a little generous
 const LINE = 18; // px from one line of text to the next
+const PARTS = 60; // of the curve
+const ALIKE = 0.01; // of the first year's savings; years that differ by no more are about the same
 
 // What to draw for a quote: { years, warrantyYears, price, paid, savings, ends }. `savings` gives the total after some
 // years, and `paid` when it reaches the price, or null if that is never or more than 25 years away and after the warranty.
-export function describeSavings(quote, wear, symbol) {
+export function describeSavings(quote, symbol) {
   const figures = quote.strategies[quote.best];
-  const { annualSavings, payback: until } = figures;
+  const { payback: until } = figures;
   const { price, warrantyYears } = quote;
   const paid = until !== null && (until <= 25 || until <= warrantyYears) ? until : null;
   return {
     price, warrantyYears, paid, years: Math.ceil(Math.max(warrantyYears * 1.5, (paid ?? 0) * 1.1, warrantyYears + 1)),
-    savings: (years) => savedAfter(years, annualSavings, wear), ends: balanceText(quote, figures, symbol)
+    savings: (years) => savedAfter(years, figures), ends: balanceText(quote, figures, symbol)
   };
 }
 
@@ -28,12 +30,17 @@ export function savingsLabel({ price, warrantyYears, paid, ends }, until, symbol
   return `What the battery saves, added up year by year. ${reach} When the warranty ends after ${warranty(warrantyYears)}, you are ${ends}.`;
 }
 
-// What is saved in the first year, and how that goes on.
-export function savingsNote(quote, wear, symbol) {
-  const { annualSavings } = quote.strategies[quote.best];
-  const first = annualSavings < 0 ? `${money(-annualSavings, symbol)} added to your bills in the first year` : `${money(annualSavings, symbol)} in the first year`;
-  if (shownDollars(annualSavings) === 0) return `${first}.`;
-  return `${first}${wear === 0 ? ', and the same in every other year.' : `, then ${wear > 0.1 ? '' : 'a little '}less each year as the battery wears.`}`;
+// What is saved in the first year, and in the last one of the warranty unless that is about the same all the time.
+export function savingsNote(quote, symbol) {
+  const { savingsByYear } = quote.strategies[quote.best];
+  const years = savingsByYear.slice(0, Math.ceil(quote.warrantyYears));
+  const [first, last] = [shownDollars(years[0]), shownDollars(years.at(-1))];
+  const saved = (dollars, when) => (dollars < 0 ? `${money(-dollars, symbol)} added to your bills ${when}` : `${money(dollars, symbol)} ${when}`);
+  const start = saved(first, 'in the first year');
+  if (years.length === 1) return `${start}.`;
+  if (years.every((one) => one === years[0])) return `${start}, and the same in every other year.`;
+  if (years.every((one) => Math.abs(one - years[0]) <= Math.max(1, Math.abs(years[0]) * ALIKE))) return `${start}, and about the same in every year of the warranty.`;
+  return `${start} and ${saved(last, `in year ${years.length}`)}, as the battery wears.`;
 }
 
 const overlap = (a, b) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y);
@@ -48,14 +55,14 @@ function place(places, taken) {
 export function layOut(chart, width, symbol) {
   const { price, warrantyYears, years, savings, paid, ends } = chart;
   const [top, plot] = [6, width < 480 ? 270 : 320];
-  const end = savings(years);
-  const high = Math.max(price, end, 1) * 1.06;
-  const low = Math.min(end, 0) * 1.06;
+  const totals = Array.from({ length: PARTS + 1 }, (_, i) => savings((i / PARTS) * years)); // they can fall again at the end
+  const high = Math.max(price, ...totals, 1) * 1.06;
+  const low = Math.min(...totals, 0) * 1.06;
   const x = (year) => (year / years) * width;
   const y = (value) => top + ((high - value) / (high - low)) * plot;
   const bottom = top + plot;
   const at = { x: x, y, bottom, width, base: y(0), price: y(price), post: x(warrantyYears), points: [] };
-  for (let i = 0; i <= 60; i++) at.points.push([x((i / 60) * years), y(savings((i / 60) * years))]);
+  for (const [i, total] of totals.entries()) at.points.push([x((i / PARTS) * years), y(total)]);
 
   const curve = at.points.map(([left, height]) => [{ x: left - 3, y: height - 3, width: 6, height: 6 }, 1]);
   const lines = [[{ x: 0, y: at.price - 2, width, height: 4 }, 10], [{ x: 0, y: at.base - 2, width, height: 4 }, 10]];
@@ -99,7 +106,7 @@ export function yearMarks(years, width) {
 export function drawSavings(node, width, chart, symbol) {
   const at = layOut(chart, width, symbol);
   const { warrantyYears, years, savings } = chart;
-  const curve = (from, to) => Array.from({ length: 61 }, (_, i) => from + ((to - from) * i) / 60)
+  const curve = (from, to) => Array.from({ length: PARTS + 1 }, (_, i) => from + ((to - from) * i) / PARTS)
     .map((year, i) => `${i ? 'L' : 'M'}${px(at.x(year))} ${px(at.y(savings(year)))}`).join('');
   const shapes = [
     rect(0, 6, at.post, at.bottom - 6, 'in-warranty'),

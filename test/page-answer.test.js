@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { daysTogether, examineBattery, KNOWN, NO_READINGS, OUTSIDE, SKIPPED } from '../site/js/detail.js';
-import { averageDay, calculate } from '../site/js/results.js';
+import { atPrice, averageDay, calculate } from '../site/js/results.js';
 import { createSchedule } from '../site/js/plan.js';
 import { DAY, timeZone, toLabel } from '../site/js/time.js';
 import {
@@ -13,14 +13,14 @@ import { STALE } from '../site/js/page/lane.js';
 import { answerAt, pricePoints, triedPrice } from '../site/js/page/price-range.js';
 import { describeQuoteLines, layOutQuotes, quoteLinesLabel, quotesByYear, spread } from '../site/js/page/quotes-chart.js';
 import { highestHours, monthlySavings, nameHours } from '../site/js/page/report-data.js';
-import { describeSavings, layOut, savingsByYear, savingsLabel, yearMarks } from '../site/js/page/savings-chart.js';
+import { describeSavings, layOut, savingsByYear, savingsLabel, savingsNote, yearMarks } from '../site/js/page/savings-chart.js';
 import { hemisphereOf, seasonsOf } from '../site/js/page/seasons.js';
 import { busiestHour, dayHours, placeNames } from '../site/js/page/typical-day.js';
 import { describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
 import { flowsByMonth } from '../site/js/page/bill-parts.js';
 import { peakQuarters, weekHours } from '../site/js/page/one-week.js';
 import { dateMarks, gatherColumns, hasGaps } from '../site/js/page/year-picture.js';
-import { assertClose, fullCoverage, hourlyReadings, keep, period, PLAIN, planOf, readingsFrom } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, inFullUse, keep, period, PLAIN, planOf, readingsFrom } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 const dayOf = (year, month, day) => toLabel(year, month, day) / DAY;
@@ -92,13 +92,8 @@ test('a price that is being tried ends with the answer that it belongs to', () =
 
 // ---- The savings chart
 
-// A quote with these savings in the first year.
-function savingQuote(price, annualSavings, warrantyYears = 10, wear = 0.025) {
-  const saved = (years) => (wear === 0 ? years * annualSavings : (annualSavings * (1 - (1 - wear) ** years)) / wear);
-  const most = wear === 0 ? Infinity : annualSavings / wear;
-  const payback = annualSavings <= 0 || price >= most ? null : wear === 0 ? price / annualSavings : Math.log(1 - (price * wear) / annualSavings) / Math.log(1 - wear);
-  return { price, warrantyYears, best: 'any', strategies: { any: { annualSavings, payback, warrantySavings: saved(warrantyYears), gain: saved(warrantyYears) - price } } };
-}
+// A quote with these savings in the first year, and then as much less as the battery wears.
+const savingQuote = (price, annualSavings, warrantyYears = 10) => atPrice({ price, warrantyYears, best: 'any', strategies: { any: inFullUse(annualSavings) } }, price);
 const crosses = (a, b) => Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) + 0.01 && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y) + 0.01;
 
 test('no label of the savings chart covers another or leaves the chart, for any price, warranty and width', () => {
@@ -107,7 +102,7 @@ test('no label of the savings chart covers another or leaves the chart, for any 
     for (const warrantyYears of [1, 5, 10, 15, 30]) {
       for (const annual of [-60, 0, 12, 400, 787, 2500]) {
         for (const price of [1, 300, 3000, 6100, 7044, 9000, 20000, 90000, 1234567]) {
-          const at = layOut(describeSavings(savingQuote(price, annual, warrantyYears), 0.025, '$'), width, '$');
+          const at = layOut(describeSavings(savingQuote(price, annual, warrantyYears), '$'), width, '$');
           const labels = [at.name, at.ends, at.pill].filter(Boolean);
           const about = `${width}px, ${warrantyYears} years, ${annual} a year, ${price}`;
           labels.forEach((one, i) => {
@@ -128,7 +123,7 @@ test('nothing written on the chart of several quotes covers a line or anything e
     [[300, 20, 1], [6100, 787, 10], [15000, 800, 15], [90000, 900, 10], [2500, 1200, 30], [7000, -40, 12]], [[1, 0, 1], [1234567, 0, 30]], [[5000, 2500, 25], [5000, 2400, 25], [90, 5, 2]]
   ];
   for (const set of sets) {
-    const chart = describeQuoteLines(set.map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` })), 0.025, '$');
+    const chart = describeQuoteLines(set.map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` })), '$');
     for (const width of [230, 288, 340, 619, 620, 700, 1180]) {
       const at = layOutQuotes(chart, width, '$');
       const about = `${width}px, ${JSON.stringify(set)}`;
@@ -149,15 +144,15 @@ test('nothing written on the chart of several quotes covers a line or anything e
 
 test('a quote that takes over 25 years has its crossing marked if the chart goes on so long', () => {
   const quotes = [[9000, 400, 10], [9000, 900, 30]].map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` }));
-  const { lines: [slow], years } = describeQuoteLines(quotes, 0.025, '$');
+  const { lines: [slow], years } = describeQuoteLines(quotes, '$');
   assert.equal(years, 45);
   assert.ok(slow.paid > 25 && Math.abs(slow.left(slow.paid)) < 1);
-  assert.equal(describeQuoteLines(quotes.slice(0, 1), 0.025, '$').lines[0].paid, null); // the chart ends before it
+  assert.equal(describeQuoteLines(quotes.slice(0, 1), '$').lines[0].paid, null); // the chart ends before it
 });
 
 test('there are no words over the end of the warranties without room for them', () => {
   const quotes = [6100, 9000].map((price, i) => ({ ...savingQuote(price, 787), id: String(i), name: `Quote ${i + 1}` }));
-  assert.equal(layOutQuotes(describeQuoteLines(quotes, 0.025, '$'), 180, '$').end, null); // a phone with large text
+  assert.equal(layOutQuotes(describeQuoteLines(quotes, '$'), 180, '$').end, null); // a phone with large text
 });
 
 test('labels are moved apart as little as they have to be, in order', () => {
@@ -167,7 +162,7 @@ test('labels are moved apart as little as they have to be, in order', () => {
 });
 
 test('each of several quotes is judged at the end of its own warranty', () => {
-  const of = (...list) => describeQuoteLines(list.map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` })), 0.025, '$');
+  const of = (...list) => describeQuoteLines(list.map(([price, annual, years], i) => ({ ...savingQuote(price, annual, years), id: String(i), name: `Quote ${i + 1}` })), '$');
   assert.equal(of([6100, 787, 10], [9000, 900, 10]).shared, 10);
   const mixed = of([6100, 787, 10], [9000, 900, 15], [9000, 0, 5]);
   assert.equal(mixed.shared, null);
@@ -179,7 +174,7 @@ test('each of several quotes is judged at the end of its own warranty', () => {
 });
 
 test('the savings chart ends after the warranty, and after payback if that is soon enough to show', () => {
-  const chart = (...of) => describeSavings(savingQuote(...of), 0.025, '$');
+  const chart = (...of) => describeSavings(savingQuote(...of), '$');
   assert.deepEqual([chart(6100, 787).years, chart(9000, 600).years], [15, 21]);
   assert.equal(chart(20000, 700).paid, null); // more than 25 years
   assert.ok(chart(17000, 800, 30).paid > 25); // but within the warranty
@@ -193,7 +188,7 @@ test('the savings chart ends after the warranty, and after payback if that is so
 test('the savings chart in words', () => {
   const say = (...of) => {
     const quote = savingQuote(...of);
-    return plain(savingsLabel(describeSavings(quote, 0.025, '$'), quote.strategies.any.payback, '$'));
+    return plain(savingsLabel(describeSavings(quote, '$'), quote.strategies.any.payback, '$'));
   };
   assert.match(say(6100, 787), /reach the price of \$6,100 after 8\.\d years\. When the warranty ends after 10 years, you are \$\d+ ahead\.$/);
   assert.match(say(20000, 700), /They would take more than 25 years to reach/);

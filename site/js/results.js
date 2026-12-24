@@ -2,14 +2,17 @@
 
 import { chargesFromGrid, checkSettings, isNotNegative, requireNumber, runBattery } from './battery.js';
 import { InputError } from './errors.js';
-import { forecastTargets } from './forecast.js';
+import { createForecast } from './forecast.js';
 import { createSchedule, findZone } from './plan.js';
+import { stepsOf } from './steps.js';
 import { DAY, labelParts, toLabel } from './time.js';
+import { createRun, yearsOf, yearsToList, yearsWithForecast } from './wear.js';
 
 export const DAYS_IN_YEAR = 365.25;
 const DAYS_IN_MONTH = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const THIN_DAYS = 7; // a month with less data than this is thin
 const ROUNDING = 1e-6; // dollars; smaller differences between bills are only rounding
+const CHART_YEARS = 28; // how far a chart can go to show a payback of 25 years; else it is one and a half warranties
 
 export function calculate({ readings, coverage, plan, zone, quotes, efficiency, ownUse, reserve, wear }) {
   const settings = { efficiency, ownUse, reserve };
@@ -31,27 +34,46 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
   const { annualBill, monthlyBills, energy } = yearOf(readings);
   const baseline = { annualBill, monthlyBills, energy: { import: energy.import, export: energy.export } };
 
+  const { monthIndex, daysOfData } = calendar;
+  const weights = DAYS_IN_MONTH.map((_, month) => annualTotal(DAYS_IN_MONTH.map((__, m) => (m === month ? 1 : 0)), daysOfData));
+  const charted = Math.ceil(Math.max(CHART_YEARS, ...quotes.map(({ warrantyYears }) => Math.max(warrantyYears * 1.5, warrantyYears + 1))));
+  const listed = yearsToList(wear, charted);
+  const span = { wear, charted, listed };
+  const unlessNothing = (savings) => (Math.abs(savings) < ROUNDING ? 0 : savings);
+
   const results = quotes.map((quote) => {
-    const strategies = {};
-    let best = null;
-    const figuresOf = (strategy, targets = null) => {
+    const firstYear = (strategy, targets = null) => {
       const figures = yearOf(runBattery(readings, schedule, quote, strategy, settings, targets));
-      const difference = baseline.annualBill - figures.annualBill;
-      const annualSavings = Math.abs(difference) < ROUNDING ? 0 : difference;
       const given = figures.energy.delivered + figures.energy.ownStored;
       figures.energy.losses = given / efficiency - given;
-      return { ...figures, annualSavings, ...worthOf(quote, annualSavings, wear) };
+      return { ...figures, annualSavings: unlessNothing(baseline.annualBill - figures.annualBill) };
     };
+    // Adds what later years come to, given a list of them.
+    const withYears = (figures, years, empty) => {
+      const savingsByYear = years.map(({ savings }) => unlessNothing(savings));
+      const all = { ...figures, savingsByYear, givenByYear: years.map(({ given }) => given), savingsLater: laterSavings(savingsByYear.at(-1), empty, wear) };
+      return { ...all, ...worthOf(quote, all) };
+    };
+    const inYear = ({ annualSavings, energy }) => ({ savings: annualSavings, given: energy.delivered + energy.ownStored });
+
+    const strategies = {};
+    let best = null;
     for (const strategy of schedule.strategies) {
-      const figures = figuresOf(strategy);
-      const { annualSavings } = figures;
+      const steps = stepsOf(readings, schedule, quote, strategy, settings, monthIndex);
+      const run = createRun(readings, schedule, quote, steps, settings, { monthIndex, weights });
+      const empty = run(0).savings;
+      const first = firstYear(strategy);
+      const years = yearsOf(run, quote.capacity, inYear(first), span);
+      const figures = withYears(first, years, empty);
       strategies[strategy] = figures;
       if (chargesFromGrid(strategy)) {
-        // The same with a perfect forecast, or null if that saves no more.
-        const forecast = figuresOf(strategy, forecastTargets(readings, schedule, quote, strategy, settings));
-        figures.forecast = forecast.annualSavings > annualSavings + ROUNDING ? forecast : null;
+        // The same with a perfect forecast, or null if that saves no more in the first year.
+        const targetsFor = createForecast(readings, schedule, quote, steps, settings);
+        const forecast = firstYear(strategy, targetsFor(quote.capacity));
+        figures.forecast = forecast.annualSavings > first.annualSavings + ROUNDING
+          ? withYears(forecast, yearsWithForecast(run, targetsFor, quote.capacity, inYear(forecast), years, span), empty) : null;
       }
-      if (best === null || annualSavings > strategies[best].annualSavings + ROUNDING) best = strategy;
+      if (best === null || figures.warrantySavings > strategies[best].warrantySavings + ROUNDING) best = strategy;
     }
     const { id, name, price, capacity, power, warrantyYears } = quote;
     return { id, name, price, capacity, power, warrantyYears, best, strategies };
@@ -83,10 +105,10 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
 }
 
 // What a battery's savings amount to at a price.
-function worthOf({ price, warrantyYears }, annualSavings, wear) {
-  const warrantySavings = savedAfter(warrantyYears, annualSavings, wear);
+function worthOf({ price, warrantyYears }, figures) {
+  const warrantySavings = savedAfter(warrantyYears, figures);
   return {
-    payback: payback(price, annualSavings, wear),
+    payback: payback(price, figures),
     warrantySavings,
     gain: warrantySavings - price,
     breakEvenPrice: warrantySavings > 0 ? warrantySavings : null
@@ -95,17 +117,41 @@ function worthOf({ price, warrantyYears }, annualSavings, wear) {
 
 // One of the quotes that calculate() returned, as it would be at another price. The price changes neither the bills nor
 // which strategy saves the most.
-export function atPrice(quote, price, wear) {
+export function atPrice(quote, price) {
   requireNumber(price, isNotNegative, { field: 'price', quoteId: quote.id });
-  const moved = (figures) => ({
-    ...figures, ...worthOf({ ...quote, price }, figures.annualSavings, wear), ...(figures.forecast && { forecast: moved(figures.forecast) })
-  });
+  const moved = (figures) => ({ ...figures, ...worthOf({ ...quote, price }, figures), ...(figures.forecast && { forecast: moved(figures.forecast) }) });
   const strategies = Object.fromEntries(Object.entries(quote.strategies).map(([strategy, figures]) => [strategy, moved(figures)]));
   return { ...quote, price, strategies };
 }
 
-// Total savings after some years.
-export const savedAfter = (years, annualSavings, wear) => annualSavings * yearsOfSavings(years, wear);
+// Total savings after some years, up to the last one listed.
+export function savedAfter(years, { savingsByYear }) {
+  const whole = Math.floor(years);
+  let total = 0;
+  for (let i = 0; i < whole; i++) total += savingsByYear[i];
+  return whole === years ? total : total + (years - whole) * savingsByYear[whole];
+}
+
+// The most that can still be saved after the years listed, if savings fall in a straight line from those of the `last` year to
+// those of a battery that holds nothing. These are 0, or below it for a battery that uses power itself.
+function laterSavings(last, empty, wear) {
+  if (last <= 0) return 0;
+  if (wear === 0) return Infinity;
+  const above = last - empty; // this part gets less by the wear, and the rest stays
+  const after = (count) => count * empty + (above * (1 - wear) * -Math.expm1(count * Math.log1p(-wear))) / wear;
+  return empty >= -ROUNDING ? (above * (1 - wear)) / wear : after(Math.floor(Math.log(-empty / above) / Math.log1p(-wear)));
+}
+
+// Years until total savings reach the price, or null for never. It is Infinity if that is later than the years listed.
+function payback(price, { savingsByYear, savingsLater }) {
+  let total = 0;
+  for (const [i, savings] of savingsByYear.entries()) {
+    if (savings > 0 && total + savings >= price) return i + Math.max(price - total, 0) / savings;
+    total += savings;
+  }
+  if (savingsLater === Infinity) return savingsByYear.length + (price - total) / savingsByYear.at(-1); // they never get less
+  return total + savingsLater > price ? Infinity : null;
+}
 
 // The local month of each interval, and how much data each month has.
 export function readCalendar(readings, zone) {
@@ -216,29 +262,6 @@ function dailyAverages(totals, daysOfData) {
     const after = average((m + ahead) % 12);
     return before + ((after - before) * back) / (back + ahead);
   });
-}
-
-// Total savings over some years, as a multiple of the first year's.
-function yearsOfSavings(years, wear) {
-  const whole = Math.floor(years);
-  return wholeYears(whole, wear) + (years - whole) * (1 - wear) ** whole;
-}
-
-// 1 + (1 - wear) + (1 - wear)^2 + ..., in a form that stays accurate when wear is tiny.
-function wholeYears(count, wear) {
-  if (wear === 0 || count === 0) return count;
-  return -Math.expm1(count * Math.log1p(-wear)) / wear;
-}
-
-// Years until total savings reach the price, or null for never.
-function payback(price, annualSavings, wear) {
-  if (annualSavings <= 0) return null;
-  const target = price / annualSavings;
-  if (wear === 0) return target;
-  if (wear === 1) return target <= 1 ? target : null; // all savings come in the first year
-  if (target * wear >= 1) return null; // savings shrink too fast to ever add up to the price
-  const whole = Math.floor(Math.log1p(-target * wear) / Math.log1p(-wear));
-  return whole + (target - wholeYears(whole, wear)) / (1 - wear) ** whole;
 }
 
 // Average kW imported and exported through the day, for the readings alone or with a battery's

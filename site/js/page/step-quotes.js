@@ -37,7 +37,7 @@ function assumptionFields(app) {
   });
   return disclosure('quotes-assumptions', `Assumptions: ${now.efficiency} efficiency, ${now.wear} wear a year, ${now.ownUse} to run itself${now.reserveChanged ? `, ${now.reserve} kept for blackouts` : ''}`,
     field('efficiency', 'Round-trip efficiency', 'The share of stored power you get back. 88% is an assumption. Use the figure on the quote if it has one.'),
-    field('wear', 'Wear each year', 'How much less the battery saves each year as it ages. 2.5% is an assumption.'),
+    field('wear', 'Wear each year', 'How much less the battery holds each year as it ages. 2.5% is an assumption.'),
     field('ownUse', 'Power it uses itself', `What the battery and its electronics use to stay on, day and night. ${ASSUMED.ownUse} W is an assumption.`, 'W'),
     field('reserve', 'Kept for blackouts', 'The share of the battery that is never used from day to day. Check your quote or the app, as some batteries come set to 20%.'),
     (now.efficiencyChanged || now.wearChanged || now.ownUseChanged || now.reserveChanged) && button('Reset to assumptions', () => {

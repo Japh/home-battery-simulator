@@ -36,8 +36,8 @@ const leavesOut = () => block('leaves-out', 'What this leaves out',
 function assumes({ state, derived }) {
   const { efficiency, wear, ownUse, reserve } = assumptions(state.quotes);
   const { ownUse: watts, reserve: kept } = derived.quotes;
-  return block('assumes', 'What this assumes', el('p', null, 'Your use, solar and rates stay the same.',
-    ` The battery returns ${efficiency} of the power put into it, and savings ${wear === '0%' ? 'do not fall as it wears' : `fall by ${wear} each year as it wears`}.`,
+  return block('assumes', 'What this assumes', el('p', null, 'The same use, solar and rates repeat every year.',
+    ` The battery returns ${efficiency} of the power put into it, and ${wear === '0%' ? 'never holds less' : `holds ${wear} less each year`} as it wears.`,
     watts > 0 ? ` It uses ${ownUse} all the time to run itself, about ${groupDigits(ownUseIn(watts, DAY) * DAYS_IN_YEAR)} kWh a year.` : watts === 0 && ' Power it uses to run itself is left out.',
     kept > 0 && ` ${reserve} of its capacity is kept for blackouts and never used from day to day.`,
     derived.meter.exam?.quality?.missingMinutes > 0 && ' Missing readings are spread evenly through each month.'));

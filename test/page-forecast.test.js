@@ -4,14 +4,14 @@ import { describeBest, waysNote } from '../site/js/page/bill-parts.js';
 import { atPrice, calculate } from '../site/js/results.js';
 import { describeRange, forecastRange, paybackText, savingsText } from '../site/js/page/forecast-words.js';
 import { cardForecast, describeAnswer, rankQuotes } from '../site/js/page/verdict-words.js';
-import { assertClose, fullCoverage, hourlyReadings, period, PLAIN, planOf } from './helpers.js';
+import { assertClose, fullCoverage, hourlyReadings, inFullUse, period, PLAIN, planOf } from './helpers.js';
 
 const plain = (text) => text.replaceAll('\u00A0', ' ');
 
 // A quote whose ways to run it save these amounts in the first year, `forecast` with grid charging and a forecast.
 function quoteOf({ any = 0, grid, forecast = null }, { price = 5400, id = '1', name = 'Quote 1' } = {}) {
-  const strategies = { any: { annualSavings: any }, grid: { annualSavings: grid, forecast: forecast === null ? null : { annualSavings: forecast } } };
-  return atPrice({ id, name, price, capacity: 10, power: 5, warrantyYears: 10, best: grid > any ? 'grid' : 'any', strategies }, price, 0);
+  const strategies = { any: inFullUse(any, 0), grid: { ...inFullUse(grid, 0), forecast: forecast === null ? null : inFullUse(forecast, 0) } };
+  return atPrice({ id, name, price, capacity: 10, power: 5, warrantyYears: 10, best: grid > any ? 'grid' : 'any', strategies }, price);
 }
 const say = (...quotes) => {
   const result = {
@@ -126,12 +126,23 @@ test('the note under the ways to run it is about the ways of the plan and the ra
 
 test('the way that saves most is only that without a forecast if another saves more with one', () => {
   const say = (savings) => describeBest(quoteOf(savings), ['any', 'grid']).text;
-  assert.equal(say({ any: 100, grid: 80 }), 'The answer above uses the way that saves the most.');
-  assert.equal(say({ any: 100, grid: 80, forecast: 150 }), 'The answer above uses the way that saves the most without a forecast.');
-  assert.equal(say({ any: 100, grid: 120, forecast: 150 }), 'The answer above uses the way that saves the most.');
+  assert.equal(say({ any: 100, grid: 80 }), 'The answer above uses the way that saves the most over the warranty.');
+  assert.equal(say({ any: 100, grid: 80, forecast: 150 }), 'The answer above uses the way that saves the most over the warranty without a forecast.');
+  assert.equal(say({ any: 100, grid: 120, forecast: 150 }), 'The answer above uses the way that saves the most over the warranty.');
   assert.equal(say({ any: -20, grid: -30 }), 'None of these ways would lower your bill.');
   assert.equal(say({ any: -20, grid: -7, forecast: 22 }), 'None of these ways would lower your bill without a forecast.');
   assert.equal(say({ any: -80, grid: -90, forecast: -30 }), 'None of these ways would lower your bill.');
+});
+
+test('the way that saves most over the warranty can save less than another in the first year, which is then said', () => {
+  // 100 and then 20% less each year is 446 over ten years. 90 every year is 900.
+  const quote = quoteOf({ any: 100, grid: 90 });
+  quote.strategies.any = inFullUse(100, 0.2);
+  assert.deepEqual(describeBest(atPrice({ ...quote, best: 'grid' }, 500), ['any', 'grid']).over, ' over the warranty');
+  assert.equal(describeBest(quoteOf({ any: 80, grid: 90 }), ['any', 'grid']).over, '');
+  // One that saves at first and loses more later.
+  const worse = { ...inFullUse(5, 0), savingsByYear: Array.from({ length: 28 }, (_, i) => 5 - 5 * i), savingsLater: 0 };
+  assert.equal(describeBest(atPrice({ ...quote, best: 'any', strategies: { any: worse, grid: inFullUse(-50, 0) } }, 500), ['any', 'grid']).text, 'The answer above uses the way that costs you the least over the warranty.');
 });
 
 test('nothing is said of the order with a forecast if no quote shows a range', () => {
@@ -146,9 +157,9 @@ test('nothing is said of the order with a forecast if no quote shows a range', (
 test('the better figures are those of the best way with a forecast', () => {
   const withBoth = (savings, dearer, forecast) => {
     const quote = quoteOf(savings);
-    quote.strategies['grid-above-lowest'] = { annualSavings: dearer, forecast: { annualSavings: forecast } };
+    quote.strategies['grid-above-lowest'] = { ...inFullUse(dearer, 0), forecast: inFullUse(forecast, 0) };
     const best = Object.keys(quote.strategies).reduce((a, b) => (quote.strategies[b].annualSavings > quote.strategies[a].annualSavings ? b : a));
-    return atPrice({ ...quote, best }, 5400, 0);
+    return atPrice({ ...quote, best }, 5400);
   };
   const quote = withBoth({ any: 500, grid: 600, forecast: 640 }, 580, 700);
   assert.match(say(quote).lead, /set to use stored power at the highest rate and fill up from the grid before it\. Ask the installer/);

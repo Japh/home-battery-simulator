@@ -9,7 +9,7 @@ import { button, choice, disclosure, section, sectionHead, table } from './forms
 import { answerAt, triedPrice } from './price-range.js';
 import { nameInText } from './quote-entry.js';
 import { describeQuoteLines, drawQuotes, letterOf, quoteLinesLabel, quotesByYear } from './quotes-chart.js';
-import { balanceText, cardForecast, changeText, describeBigger, describeCard, KIND_NAMES, NOT_ADVICE, paybackShort } from './verdict-words.js';
+import { balanceText, cardForecast, changeText, describeBigger, describeCard, KIND_NAMES, NOT_ADVICE, paybackShort, repeatsText } from './verdict-words.js';
 
 const TALL = 130; // px, the inside of the largest battery
 
@@ -47,7 +47,7 @@ function quoteCard(app, quote, { index, most, symbol, mark }) {
 // A piece of the line of a quote, for the key.
 const sample = (index) => svg('svg', { class: `sample quote-line quote-${index + 1}`, viewBox: '0 0 48 10', 'aria-hidden': 'true', focusable: 'false' }, svg('path', { d: 'M0 5H48' }));
 
-function backToEven(chart, words, symbol) {
+function backToEven(chart, words, wear, symbol) {
   const { lines, shared } = chart;
   const marked = words.marked.map(({ id }) => id);
   return section('even', 'When each one gets you back to even', {},
@@ -60,7 +60,7 @@ function backToEven(chart, words, symbol) {
       }),
       el('ul', { class: 'line-key', 'aria-hidden': 'true' }, lines.map(({ index, name, words: said, warrantyYears }) => el('li', null, sample(index), letter(index),
         el('span', null, el('strong', null, `${name}:`), ` ${said.charAt(0).toLowerCase()}${said.slice(1)}.${shared === null ? ` Its warranty lasts ${warranty(warrantyYears)}.` : ''}`)))),
-      el('p', { class: 'small muted' }, shared === null ? 'A diamond marks where the warranty of that battery ends. After it, the line is thinner. ' : 'The dotted line is where the warranties end. After it, the lines are thinner. ', NOT_ADVICE),
+      el('p', { class: 'small muted' }, shared === null ? 'A diamond marks where the warranty of that battery ends. After it, the line is thinner. ' : 'The dotted line is where the warranties end. After it, the lines are thinner. ', `${repeatsText(wear)} ${NOT_ADVICE}`),
       disclosure('even-table', 'Show as a table', table({
         label: 'How far ahead or behind each quote leaves you', head: ['After', ...lines.map(({ name }) => name)],
         rows: quotesByYear(chart).map(([year, ...left]) => [year === 0 ? 'Today' : warranty(year), ...left.map((value) => `${money(Math.abs(value), symbol)} ${Math.round(value) < 0 ? 'behind' : 'ahead'}`)])
@@ -92,11 +92,11 @@ function sideBySide({ quotes, words }, symbol) {
       label: 'Your quotes compared', head: ['Quote', 'Price', 'Break-even price', 'Saves in year 1', 'Payback', 'At end of warranty'],
       rows: quotes.map((quote) => {
         const figures = quote.strategies[quote.best];
-        const saves = quote.verdict.kind !== 'does-not-save';
+        const { breakEvenPrice } = figures;
         return {
           best: words.marked.includes(quote),
           cells: [[el('span', { class: 'name' }, unbroken(quote.name)), el('span', { class: 'about' }, KIND_NAMES[quote.verdict.kind])], money(quote.price, symbol),
-            saves ? money(Math.floor(figures.breakEvenPrice + 1e-6), symbol) : 'None', money(figures.annualSavings, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
+            breakEvenPrice !== null ? money(Math.floor(breakEvenPrice + 1e-6), symbol) : 'None', money(figures.annualSavings, symbol), paybackShort(figures), balanceText(quote, figures, symbol)]
         };
       })
     }));
@@ -110,7 +110,7 @@ export function comparison(app, answer, symbol) {
   return [
     el('ul', { class: 'quote-cards', 'aria-label': 'Your quotes' }, quotes.map((quote) =>
       quoteCard(app, quote, { index: indexOf(quote), most, symbol, mark: words.marked.includes(quote) ? words.mark : null }))),
-    backToEven(describeQuoteLines(result.quotes, wear, symbol), words, symbol), goingBigger(quotes, symbol), sideBySide(answer, symbol)
+    backToEven(describeQuoteLines(result.quotes, symbol), words, wear, symbol), goingBigger(quotes, symbol), sideBySide(answer, symbol)
   ];
 }
 

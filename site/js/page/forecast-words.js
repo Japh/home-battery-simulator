@@ -8,12 +8,12 @@ import { capitalise, money, payback, shownDollars } from './format.js';
 const LEAST = 10;
 const SHARE = 0.02;
 
-// The way with grid charging that saves the most with a perfect forecast, as { way, figures }, or null if no forecast helps.
+// The way with grid charging that saves the most over the warranty with a perfect forecast, as { way, figures }, or null if no forecast helps.
 export function bestForecast({ strategies }) {
   let most = null;
   for (const way of Object.keys(strategies).filter(chargesFromGrid)) {
     const figures = strategies[way].forecast;
-    if (figures && (most === null || figures.annualSavings > most.figures.annualSavings)) most = { way, figures };
+    if (figures && (most === null || figures.warrantySavings > most.figures.warrantySavings)) most = { way, figures };
   }
   return most;
 }
@@ -24,7 +24,7 @@ export function bestForecast({ strategies }) {
 export function forecastRange(quote, of = null) {
   const cautious = quote.strategies[of ?? quote.best];
   const { way, figures: better } = (of === null ? bestForecast(quote) : { way: of, figures: quote.strategies[of].forecast }) ?? {};
-  if (!better) return null;
+  if (!better || better.warrantySavings < cautious.warrantySavings || (better.payback ?? Infinity) > (cautious.payback ?? Infinity)) return null;
   const more = better.annualSavings - cautious.annualSavings;
   const kind = kindOf(quote, better);
   const isOther = kind !== kindOf(quote, cautious) && shownDollars(better.annualSavings) > shownDollars(cautious.annualSavings);

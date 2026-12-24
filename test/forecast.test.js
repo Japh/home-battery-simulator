@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { everydayCapacity, runBattery } from '../site/js/battery.js';
-import { forecastTargets } from '../site/js/forecast.js';
 import { createSchedule } from '../site/js/plan.js';
 import { calculate } from '../site/js/results.js';
-import { assertClose, fullCoverage, hourlyReadings, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
+import { assertClose, forecastTargets, fullCoverage, hourlyReadings, period, PLAIN, planOf, readingsFrom, utc } from './helpers.js';
 
 const MIDNIGHT = utc('2025-03-07T00:00Z');
 const total = (list) => list.reduce((sum, value) => sum + value, 0);

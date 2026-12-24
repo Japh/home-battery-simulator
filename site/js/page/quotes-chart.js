@@ -18,9 +18,9 @@ const cut = (name, most) => (name.length > most ? `${name.slice(0, most - 1).tri
 // What to draw for quotes in the order they were entered: { lines, years, shared }. Each line has { quote, index, letter, name,
 // left(year), until, paid, warrantyYears, words, short, ends }, where left() is what the quote is ahead by after some years, until when
 // that becomes 0 or null for never, and paid the same if it is within the years drawn. `shared` is the warranty of all of them in years, or null if they differ.
-export function describeQuoteLines(quotes, wear, symbol) {
+export function describeQuoteLines(quotes, symbol) {
   const lines = quotes.map((quote, index) => {
-    const { price, warrantyYears, years, savings, ends } = describeSavings(quote, wear, symbol);
+    const { price, warrantyYears, years, savings, ends } = describeSavings(quote, symbol);
     const { payback: until } = quote.strategies[quote.best];
     const isLate = until === null || until > warrantyYears;
     const short = until === null ? 'Never pays for itself' : isLate ? `Would take ${payback(until)}` : capitalise(payback(until));
@@ -61,7 +61,7 @@ export function layOutQuotes({ lines, years, shared }, width, symbol) {
   const isWide = width >= WIDE;
   const plot = isWide ? 400 : 330;
   const bottom = TOP + plot;
-  const values = lines.flatMap(({ left }) => [left(0), left(years)]);
+  const values = lines.flatMap(({ left }) => Array.from({ length: years + 1 }, (_, year) => left(year))); // a line can fall again at the end
   const edge = Math.max((Math.max(...values, 0) - Math.min(...values, 0)) * 0.03, 1);
   const [low, high] = [Math.min(...values, 0) - edge, Math.max(...values, 0) + edge];
   const marks = ticks(low, high, 6).filter((mark) => mark >= low && mark <= high);

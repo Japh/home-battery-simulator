@@ -10,7 +10,7 @@ import { cannotRemedy } from './report-data.js';
 import { describeSavings, drawSavings, savingsByYear, savingsLabel, savingsNote } from './savings-chart.js';
 import { heading } from './step-frame.js';
 import { timesNote } from './times-note.js';
-import { NOT_ADVICE } from './verdict-words.js';
+import { NOT_ADVICE, repeatsText } from './verdict-words.js';
 import { calculationErrorText, cannotSayText } from './words.js';
 
 const lead = (text) => el('p', { class: 'lead' }, unbroken(text));
@@ -24,7 +24,7 @@ const care = (words) => words.care.length > 0 && el('p', { class: 'care' }, el('
 // The slider with other prices. It shows what an answer would be, and changes nothing that was entered.
 export function otherPrices(app, quoted, quote, symbol) {
   const { breakEvenPrice } = quoted.strategies[quoted.best];
-  if (breakEvenPrice === null) return el('p', { class: 'small' }, `${bestForecast(quoted)?.figures.breakEvenPrice ? 'Without a perfect forecast, no' : 'No'} price would make this battery pay for itself, so there is no other price to try.`);
+  if (breakEvenPrice === null) return el('p', { class: 'small' }, `${bestForecast(quoted)?.figures.breakEvenPrice ? 'Without a perfect forecast, at' : 'At'} no price would this battery leave you ahead when its warranty ends, so there is no other price to try.`);
   const points = pricePoints(quoted.price, breakEvenPrice);
   const isTried = quote.price !== quoted.price;
   const { payback: until } = quote.strategies[quote.best];
@@ -53,11 +53,11 @@ export function otherPrices(app, quoted, quote, symbol) {
 
 export function savingsCard(quote, wear, symbol) {
   const { payback: until } = quote.strategies[quote.best];
-  const chart = describeSavings(quote, wear, symbol);
+  const chart = describeSavings(quote, symbol);
   return el('section', { class: 'card', id: 'savings', 'aria-labelledby': 'savings-title' },
     el('h2', { id: 'savings-title', class: 'quiet' }, 'What the battery saves you, added up'),
     el('div', { class: 'chart savings', role: 'img', 'aria-label': savingsLabel(chart, until, symbol), draw: (node, width) => drawSavings(node, width, chart, symbol) }),
-    el('p', { class: 'small muted' }, `${savingsNote(quote, wear, symbol)} ${NOT_ADVICE}`),
+    el('p', { class: 'small muted' }, `${savingsNote(quote, symbol)} ${repeatsText(wear)} ${NOT_ADVICE}`),
     disclosure('savings-table', 'Show as a table', table({
       label: 'Savings by year', stacked: false, head: ['Year', 'Saved in the year', 'Saved so far'], rows: savingsByYear(chart).map(([year, saved, total]) => [String(year), money(saved, symbol), money(total, symbol)])
     })));

@@ -87,8 +87,10 @@ test('the example is what the design promises', () => {
     const { quotes: [{ best, strategies }] } = state.answer.result;
     return [Math.round(strategies[best].annualSavings), strategies[best].payback.toFixed(1)];
   };
-  assert.deepEqual(figuresOf('0'), [787, '8.5']);
-  assert.deepEqual(figuresOf(), [747, '9.0']);
+  // It has some capacity to spare, so it saves 787, 782, 777, 771, 765, 758 and 751 in the first seven years: 5,391 of its price of 6,100.
+  // The other 709 are 0.95 of the 743 of year 8. (With all savings 2.5% less each year it would take 8.5.)
+  assert.deepEqual(figuresOf('0'), [787, '8.0']);
+  assert.deepEqual(figuresOf(), [747, '8.4']);
 });
 
 test('too little data gives no answer, whatever else is entered', () => {
