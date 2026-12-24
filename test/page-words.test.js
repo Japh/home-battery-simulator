@@ -43,7 +43,7 @@ test('every code has wording, whole sentences without gaps', () => {
 });
 
 test('every way to run the battery and every verdict has a name', () => {
-  assert.deepEqual(Object.keys(WAYS).sort(), found(read('plan') + read('battery'), /'(any|highest|above-lowest|grid)'/g).sort());
+  assert.deepEqual(Object.keys(WAYS).sort(), found(read('plan') + read('battery'), /'(any|highest|above-lowest|grid|grid-above-lowest)'/g).sort());
   for (const { name, how, about } of Object.values(WAYS)) assert.ok(name && how && about);
   const kinds = found(read('verdict'), /'(cannot-say|too-close|pays-back|does-not-[a-z-]+)'/g).filter((kind) => kind !== 'cannot-say');
   assert.deepEqual(Object.keys(KIND_NAMES).sort(), kinds.sort());

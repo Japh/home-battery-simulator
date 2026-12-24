@@ -223,6 +223,20 @@ test('without solar or a highest rate nothing is said about them', () => {
   assert.match(flat[0][1][2], /The battery supplies \d+% of what you bought between 6 pm and 8 pm\.$/);
 });
 
+test('hours of grid charging and of an empty battery are outlined apart if there is nothing between them', () => {
+  const plan = planOf(0.1, [period(0.3, 6, 10), period(0.45, 15, 21)]);
+  const readings = hourlyReadings('2025-01-01', '2026-01-01', () => Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [hour, 1])));
+  const [found] = changesOf(readings, { strategy: 'grid-above-lowest', plan, battery: { capacity: 4, power: 4 } });
+  const [fill] = found.filter(([id]) => id === 'fill');
+  assert.deepEqual(fill.slice(2), ['The purple gets stronger. The battery takes 2,920 kWh from the grid at the lowest rate, for when power costs more.', '5 am to 6 am and 2 pm to 3 pm, in every month shown']);
+  // Two peaks a day, with 2 kWh for each and nothing stored in the last hours of them.
+  const peaks = planOf(0.1, [period(0.45, 6, 9), period(0.45, 17, 20)]);
+  const [short] = changesOf(readings, { strategy: 'grid', plan: peaks, battery: { capacity: 2, power: 2 } });
+  assert.deepEqual(short.filter(([id]) => id === 'empty').map(([, , text, where]) => [text, where]), [[
+    'Some purple stays. The battery is empty while 730 kWh is still bought at the highest rate, mostly between 8 am and 9 am, and between 7 pm and 8 pm.', '8 am to 9 am and 7 pm to 8 pm, in every month shown'
+  ]]);
+});
+
 test('each view has its own changes, for its months', () => {
   const readings = hourlyReadings('2024-01-01', '2026-01-01', () => ({ 18: 4 }), (date) => ({ 12: date.getUTCFullYear() === 2025 ? 2 : 0 }));
   const [latest, earlier] = changesOf(readings);

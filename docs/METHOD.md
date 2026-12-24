@@ -94,6 +94,8 @@ Every instant is judged by its own month, with one exception: time that a period
 
 A **highest-rate start** is an instant at the highest rate, in a month that is not flat, when the instant just before was not at the highest rate of a month that is not flat.
 
+A **dearer-rate start** is an instant at any rate above the lowest, in a month that is not flat, when the instant just before was not at a rate above the lowest of a month that is not flat. Going from a middle rate to the highest is not such a start. With two rates in a month the two kinds of start are the same.
+
 ### Comparing with the times in a file
 
 If a file suggests times (section 10), a plan with periods can be compared with them. The plan **differs** if any one of its rates, or the base rate, covers times that have two different names in the file. Periods with the same name are one rate. Every weekday in all 12 months is checked, treating each month as repeating all week every week. Otherwise only the clock is left to compare: in a zone with daylight saving, local and standard time are not the same.
@@ -127,23 +129,26 @@ In an interval of `t` minutes the battery can move `p = P x t / 60` kWh, chargin
 | `any` Use any time | always | no |
 | `highest` Save for the highest rate | the rate is the highest | no |
 | `above-lowest` Avoid the cheapest rate | the rate is above the lowest | no |
-| `grid` Highest rate, plus grid charging | the rate is the highest | yes |
+| `grid` Highest rate, plus grid charging | the rate is the highest | yes, before highest-rate starts |
+| `grid-above-lowest` Avoid the cheapest rate, plus grid charging | the rate is above the lowest | yes, before dearer-rate starts |
 
 In a flat month every strategy behaves like `any`.
 
-**Charging window.** For an interval at the lowest rate in a month that is not flat, add up the lowest-rate time from its start to the next highest-rate start. Each instant counted is at the lowest rate by the rule in section 5. The interval is in the window if that total is no more than the time needed to fill the battery: `(C x 60) / (P x t)` intervals of `t` minutes, rounded to 12 significant digits and then up to a whole number. The rounding makes 5 kWh at 3 kW exactly 20 intervals of 5 minutes, not 21. There is no window if `C` or `P` is 0, or if the rate at that start is not above the rate now, as can happen when the next month has different rates. A flat month's single rate counts as its lowest. The window depends only on the plan, not on which readings are present.
+**Charging window.** For an interval at the lowest rate in a month that is not flat, add up the lowest-rate time from its start to the next start of the kind the strategy charges before (section 5). Each instant counted is at the lowest rate by the rule in section 5. The interval is in the window if that total is no more than the time needed to fill the battery: `(C x 60) / (P x t)` intervals of `t` minutes, rounded to 12 significant digits and then up to a whole number. The rounding makes 5 kWh at 3 kW exactly 20 intervals of 5 minutes, not 21. There is no window if `C` or `P` is 0, or if the rate at that start is not above the rate now, as can happen when the next month has different rates. The rate at the start itself is what counts, even if a dearer one follows it. A flat month's single rate counts as its lowest. The window depends only on the plan, not on which readings are present.
 
-The `grid` strategy is a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. It is not the best possible schedule. Charge left at the end is not credited.
+For example, with the lowest rate from 00:00 to 06:00 and from 10:00 to 15:00, a middle rate from 06:00 to 10:00 and the highest from 15:00, `grid` fills up before 15:00 only, and `grid-above-lowest` before 06:00 as well.
 
-**Grid charging with a forecast.** The `grid` strategy has a second result: about the most that a better choice of how much to buy could save, if the later readings were known and stored power is still kept for the highest rate. In each charging window the grid fills the battery only up to a target level, `g = min(max(target - b, 0), p - s)`, and the targets are those that make the total interval cost over the period as low as possible. Everything else is the same: solar comes first, and the windows, the power limit, the losses and the times of discharge do not change. The best target is not always what solar will not cover. If the lowest rate is below the export rate, it can be better to fill up and send the solar, and if it is above the highest rate x `n`, to buy nothing.
+Both strategies follow a fixed rule: they fill the battery before every start of their kind, whatever solar is coming, and even if the rate then is too little above the lowest to make up for the losses. It is not the best possible schedule. Charge left at the end is not credited.
 
-- A window is the intervals in the charging window of one highest-rate start. If the battery may discharge in between, as in a flat month, the parts have a target each.
+**Grid charging with a forecast.** Each of the two strategies has a second result: about the most that a better choice of how much to buy could save, if the later readings were known and stored power is still used at the same rates. In each charging window the grid fills the battery only up to a target level, `g = min(max(target - b, 0), p - s)`, and the targets are those that make the total interval cost over the period as low as possible. Everything else is the same: solar comes first, and the windows, the power limit, the losses and the times of discharge do not change. The best target is not always what solar will not cover. If the lowest rate is below the export rate, it can be better to fill up and send the solar, and if it is above the rate at which the power would be used x `n`, to buy nothing.
+
+- A window is the intervals in the charging window of one start. If the battery may discharge in between, as in a flat month, the parts have a target each.
 - The targets are found by working backwards over the windows with 51 levels from empty to full, then going forwards from the real level. The best of the 51 targets is improved by trying steps of 1/2,000 of `C` on each side of it. The battery is then run again with these targets by the rules above. Costs at levels in between are read off a straight line, so the targets are very close to the best rather than exactly the best.
 - If the annual savings are no higher than those of the fixed rule, there is no second result.
 
-No battery has a perfect forecast, so this is the better end of a range and the fixed rule the cautious end. Neither end is a limit. A battery run in another way can save more than the better end, for example by filling up at the lowest rate and using that power at any dearer time, not only at the highest rate. A real battery can also do worse than the cautious end.
+No battery has a perfect forecast, so this is the better end of a range and the fixed rule the cautious end. Neither end is a limit. A battery run in another way can save more than the better end, for example by using stored power at a middle rate on some days and keeping it for the highest on others. A real battery can also do worse than the cautious end.
 
-**Which strategies are shown.** All months flat: `any` only. No month with more than two rates: `any`, `highest` and `grid`. Otherwise all four.
+**Which strategies are shown.** All months flat: `any` only. No month with more than two rates: `any`, `highest` and `grid`. Otherwise all five.
 
 ## 7. Cost and annual figures
 
@@ -190,9 +195,9 @@ Days, and the times within them, are on the home's own clock (section 1). An int
 
 **What the battery changes** is worked out for the months on show. Each of these is left out if it comes to less than 1 kWh.
 
-- Spare solar stored, and power taken from the grid to fill the battery, at the lowest rate. The hours outlined are the fewest in a row, past midnight if need be, with at least 80% of it, in the months with at least 5% of what the busiest month has.
+- Spare solar stored, and power taken from the grid to fill the battery, at the lowest rate. The hours outlined are the fewest with at least 80% of it, in the months with at least 5% of what the busiest month has. They are in a row, past midnight if need be, unless hours without any of it come between hours with some. Then each stretch of hours with some can have a run of its own, or none.
 - What the battery supplies, as a share of what the home would have bought: at the highest rate of the month if the home buys and the battery supplies at least 1 kWh then, or else in the fewest hours in a row with at least 80% of what it supplies.
-- What is still bought while the battery is empty: only at the highest rate if the home buys at least 1 kWh then, and at any rate if not. It is left out if it is less than 3% of what the home would have bought at those times. The months outlined are those with at least a third of what the highest month has, or every month if those hold too little of the whole.
+- What is still bought while the battery is empty: only at the highest rate if the home buys at least 1 kWh then, and at any rate if not. It is left out if it is less than 3% of what the home would have bought at those times. The months outlined are those with at least a third of what the highest month has, or every month if those hold too little of the whole. The hours are found in the same way as for solar and the grid.
 - A colour is said to fade, appear, get stronger or stay only if it does so in the blocks outlined.
 
 **What the battery saved in some days** is the interval cost of those days without the battery minus the cost with it, from the readings, the rates and the state of the battery at the time. The cost is that of the power bought less the solar credit, and can be below zero. The supply charge is left out, as it is the same in both. Nothing is taken off for wear and nothing is filled in, so all the days add up to the saving over the period itself. The annual saving weighs the same amounts by month, as above, so the two can differ even for a file of one whole year.
@@ -241,7 +246,7 @@ A verdict other than the first is marked **doubtful** if more than 1% of the per
 
 Quotes are ranked by gain or loss over their own warranties.
 
-**The range.** Next to the verdict the page also gives the yearly savings and the payback with a perfect forecast (section 6), if these save at least 10 dollars, pounds or euros a year more than the strategy of the verdict, and at least 2% more. It does so too if they give another verdict by the rules above, which it then names, unless the savings are the same in whole dollars. The table of strategies gives the range of grid charging against its own fixed rule in the same way. Rankings, charts and other tables use the cautious end.
+**The range.** Next to the verdict the page also gives the yearly savings and the payback with a perfect forecast (section 6), from the grid charging strategy that saves the most with one, if these save at least 10 dollars, pounds or euros a year more than the strategy of the verdict, and at least 2% more. It does so too if they give another verdict by the rules above, which it then names, unless the savings are the same in whole dollars. The table of strategies gives the range of each grid charging strategy against its own fixed rule in the same way. Rankings, charts and other tables use the cautious end.
 
 With several quotes, the page also names the others that would get another verdict with a perfect forecast. It then puts the quotes in order again, each with the higher of its savings with and without the forecast, and applies the rules below. If other quotes would be put first, or not the same ones together, it says which.
 

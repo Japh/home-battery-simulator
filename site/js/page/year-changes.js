@@ -4,7 +4,7 @@
 
 import { runs } from './chart-parts.js';
 import { clockTime, groupDigits, list as inWords, percent, shortMonth } from './format.js';
-import { busiestHours, hoursText } from './meter-entry.js';
+import { busiestHours, busiestStretches, stretchesText } from './meter-entry.js';
 
 const HOURS = 24;
 const SOME = 1; // kWh, or it is not worth a sentence
@@ -39,8 +39,8 @@ export function namesOf(months, chosen) {
   return inWords(runs(months.map((_, i) => chosen.includes(i))).map(([from, length]) => (length === 1 ? name(from) : `${name(from)} to ${name(from + length - 1)}`)));
 }
 
-const inWindow = ({ from, length }) => (hour) => (hour - from + HOURS) % HOURS < length;
-const between = (window) => (window.length === HOURS ? 'at any time of day' : `between ${hoursText(window)}`);
+const inWindows = (windows) => (hour) => windows.some(({ from, length }) => (hour - from + HOURS) % HOURS < length);
+const between = (windows) => (windows[0].length === HOURS ? 'at any time of day' : stretchesText(windows));
 
 // The hours outlined in words, from the rows of the first month if all of them have the same.
 function hoursIn(rows) {
@@ -91,16 +91,16 @@ export function describeChanges(hours, blocks, view) {
   const stored = sumOf('solarCharge');
   if (stored >= SOME) {
     const columns = busyMonths('solarCharge', 0.05);
-    const window = busiestHours(byHour('solarCharge', columns), MOST);
-    add('solar', 'Spare solar', columns, (_, hour) => inWindow(window)(hour),
+    const windows = busiestStretches(byHour('solarCharge', columns), MOST);
+    add('solar', 'Spare solar', columns, (_, hour) => inWindows(windows)(hour),
       (has) => [fades(-1, has) && 'The yellow fades.', `${kWh(stored)} of spare solar is stored, not sent.`]);
   }
 
   const charged = sumOf('gridCharge');
   if (charged >= SOME) {
     const columns = busyMonths('gridCharge', 0.05);
-    const window = busiestHours(byHour('gridCharge', columns), MOST);
-    add('fill', 'Cheaper power', columns, (_, hour) => inWindow(window)(hour), (has) => {
+    const windows = busiestStretches(byHour('gridCharge', columns), MOST);
+    add('fill', 'Cheaper power', columns, (_, hour) => inWindows(windows)(hour), (has) => {
       const [before, after] = ['without', 'with'].map((side) => look(side, 1, has));
       const isMore = after.most >= VISIBLE && after.mean >= before.mean + VISIBLE / 2;
       return [isMore && (before.most < VISIBLE ? 'New purple appears.' : 'The purple gets stronger.'), `The battery takes ${kWh(charged)} from the grid at the lowest rate, for when power costs more.`];
@@ -114,11 +114,11 @@ export function describeChanges(hours, blocks, view) {
     add('supply', 'When power costs most', columns, isIn,
       (has) => [fades(1, has) && 'The purple fades.', `The battery supplies ${percent(suppliedDear / boughtDear)} of what you bought at the highest rate.`]);
   } else if (supplied >= SOME) {
-    const window = busiestHours(byHour('delivered'), MOST);
-    const isIn = inWindow(window);
+    const windows = [busiestHours(byHour('delivered'), MOST)];
+    const isIn = inWindows(windows);
     const inside = (name) => total(byHour(name).filter((_, hour) => isIn(hour)));
     add('supply', 'Power from the battery', all, (_, hour) => isIn(hour),
-      (has) => [fades(1, has) && 'The purple fades.', `The battery supplies ${percent(inside('delivered') / inside('import'))} of what you bought ${between(window)}.`]);
+      (has) => [fades(1, has) && 'The purple fades.', `The battery supplies ${percent(inside('delivered') / inside('import'))} of what you bought ${between(windows)}.`]);
   }
 
   // Where there is a highest rate, only that is worth counting: at other times the battery may be empty because it was used well.
@@ -127,11 +127,11 @@ export function describeChanges(hours, blocks, view) {
   if (supplied >= SOME && short >= SOME && short >= (boughtDear >= SOME ? boughtDear : bought) * 0.03) {
     const third = busyMonths(name, 1 / 3);
     const columns = total(third.map((column) => byMonth(name)[column])) * MOST > short / 2 ? third : all;
-    const window = busiestHours(byHour(name, columns), MOST);
+    const windows = busiestStretches(byHour(name, columns), MOST);
     const names = namesOf(months, columns);
-    add('empty', 'When it runs out', columns, (_, hour) => inWindow(window)(hour), (has) => [
+    add('empty', 'When it runs out', columns, (_, hour) => inWindows(windows)(hour), (has) => [
       look('with', 1, has).most >= VISIBLE && 'Some purple stays.',
-      `The battery is ${hours.hasReserve ? 'down to what is kept for blackouts' : 'empty'} while ${kWh(short)} is still bought${name === 'empty' ? '' : ' at the highest rate'}, mostly ${between(window)}${names ? `, ${names}` : ''}.`
+      `The battery is ${hours.hasReserve ? 'down to what is kept for blackouts' : 'empty'} while ${kWh(short)} is still bought${name === 'empty' ? '' : ' at the highest rate'}, mostly ${between(windows)}${names ? `, ${names}` : ''}.`
     ]);
   }
   return found;

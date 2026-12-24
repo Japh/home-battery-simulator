@@ -28,10 +28,10 @@ test('periods apply on their days, from their start up to their end', () => {
 test('three rates with a cheap middle of the day', () => {
   const schedule = createSchedule(planOf(0.3, [period(0.1, 10, 15), period(0.5, 17, 21)]), 'UTC');
   assert.deepEqual(['09', '12', '18'].map((hour) => schedule.statusAt(utc(`2025-03-07T${hour}:00Z`))), ['between', 'lowest', 'highest']);
-  assert.deepEqual(schedule.strategies, ['any', 'highest', 'above-lowest', 'grid']);
+  assert.deepEqual(schedule.strategies, ['any', 'highest', 'above-lowest', 'grid', 'grid-above-lowest']);
 });
 
-test('all four strategies need one month with three rates, not three rates over the year', () => {
+test('all five strategies need one month with three rates, not three rates over the year', () => {
   const seasons = [period(0.5, 17, 21, { months: [1] }), period(0.4, 17, 21, { months: [7] })];
   assert.deepEqual(createSchedule(planOf(0.2, seasons), 'UTC').strategies, ['any', 'highest', 'grid']);
 });
@@ -167,10 +167,10 @@ test('intervals containing a rate change are counted once each', () => {
 });
 
 // The starts of the intervals in a battery's grid charging window.
-function chargingTimes(schedule, from, to, minutes, battery) {
+function chargingTimes(schedule, from, to, minutes, battery, wait = 'lowestUntilHighest') {
   const readings = readingsFrom(utc(from), minutes, new Array((utc(to) - utc(from)) / minutes).fill(0));
-  const { lowestUntilHighest } = schedule.forReadings(readings);
-  return [...readings.start].filter((_, i) => lowestUntilHighest[i] <= fillMinutes(battery, minutes));
+  const { [wait]: left } = schedule.forReadings(readings);
+  return [...readings.start].filter((_, i) => left[i] <= fillMinutes(battery, minutes));
 }
 
 test('5 kWh at 3 kW takes exactly 20 intervals of 5 minutes', () => {
@@ -239,6 +239,30 @@ test('the wait for a highest-rate start can be most of a year', () => {
   // on 1 February 2026, but eleven flat months lie between, all of them at their lowest rate.
   const schedule = createSchedule(planOf(0.2, [period(0.5, 17, 18, { months: [2] })]), 'UTC');
   assert.equal(minutesLeft(schedule, utc('2025-02-28T18:00Z')), utc('2026-02-01T17:00Z') - utc('2025-02-28T18:00Z'));
+});
+
+test('the window before any dearer rate', () => {
+  const battery = { capacity: 2, power: 1 };
+  const times = (plan, from, to, wait = 'lowestUntilDearer') => chargingTimes(createSchedule(plan, 'UTC'), `${from}T00:00Z`, `${to}T00:00Z`, 60, battery, wait)
+    .map((start) => new Date(start * 60000).toISOString().slice(8, 13).replace('T', ' '));
+  // Lowest until 06:00 and from 10:00 to 15:00: two hours before each end of it, and the highest rate alone has only the second.
+  const twoWindows = planOf(0.1, [period(0.3, 6, 10), period(0.5, 15, 21)]);
+  assert.deepEqual(times(twoWindows, '2025-03-07', '2025-03-08'), ['07 04', '07 05', '07 13', '07 14']);
+  assert.deepEqual(times(twoWindows, '2025-03-07', '2025-03-08', 'lowestUntilHighest'), ['07 13', '07 14']);
+  // The step from the middle to the highest rate is no new start.
+  assert.deepEqual(times(planOf(0.3, [period(0.1, 0, 6), period(0.5, 17, 21)]), '2025-03-07', '2025-03-08'), ['07 04', '07 05']);
+  // A lowest rate past midnight, from Friday to Saturday.
+  assert.deepEqual(times(planOf(0.3, [period(0.1, 22, 1), period(0.5, 17, 21)]), '2025-03-07', '2025-03-09'), ['07 00', '07 23', '08 00', '08 23']);
+  // With two rates it is the same window.
+  const peak = planOf(0.2, [period(0.5, 17, 21)]);
+  assert.deepEqual(times(peak, '2025-03-07', '2025-03-08'), times(peak, '2025-03-07', '2025-03-08', 'lowestUntilHighest'));
+  // January ends at its lowest rate of 0.20 from 21:00. February starts in between, at 0.15 or at 0.25.
+  const january = [period(0.5, 17, 21, { months: [1] }), period(0.3, 12, 17, { months: [1] })];
+  const february = (middle) => planOf(0.2, [...january, period(middle, 0, 6, { months: [2] }), period(0.1, 6, 12, { months: [2] }), period(0.6, 12, 24, { months: [2] })]);
+  assert.deepEqual(times(february(0.15), '2025-01-31', '2025-02-01'), ['31 10', '31 11']);
+  assert.deepEqual(times(february(0.25), '2025-01-31', '2025-02-01'), ['31 10', '31 11', '31 22', '31 23']);
+  // A flat February counts as its lowest rate, so the next start is far away.
+  assert.deepEqual(times(planOf(0.2, january), '2025-01-31', '2025-02-02'), ['31 10', '31 11']);
 });
 
 test('a valid plan has no problems', () => {

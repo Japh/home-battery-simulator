@@ -3,13 +3,25 @@
 import { InputError } from './errors.js';
 import { fillMinutes, STATUSES } from './plan.js';
 
-// The rate statuses at which each strategy discharges.
-const DISCHARGES_AT = {
-  any: ['flat', 'highest', 'between', 'lowest'],
-  highest: ['flat', 'highest'],
-  'above-lowest': ['flat', 'highest', 'between'],
-  grid: ['flat', 'highest']
+// The rate statuses at which each strategy discharges, and what it fills up from the grid before, if anything: the next start of
+// the highest rate, or of any rate that is dearer than the lowest.
+const STRATEGIES = {
+  any: { dischargesAt: ['flat', 'highest', 'between', 'lowest'], fillsBefore: null },
+  highest: { dischargesAt: ['flat', 'highest'], fillsBefore: null },
+  'above-lowest': { dischargesAt: ['flat', 'highest', 'between'], fillsBefore: null },
+  grid: { dischargesAt: ['flat', 'highest'], fillsBefore: 'highest' },
+  'grid-above-lowest': { dischargesAt: ['flat', 'highest', 'between'], fillsBefore: 'dearer' }
 };
+
+export const chargesFromGrid = (strategy) => STRATEGIES[strategy].fillsBefore !== null;
+
+// How a strategy runs with what schedule.forReadings() gives: `discharges` for each status, and for a strategy that charges from
+// the grid, by interval, the lowest-rate minutes `left` before the start it fills up for and the number of that start (`ahead`).
+export function rulesOf(strategy, { lowestUntilHighest, highestAhead, lowestUntilDearer, dearerAhead }) {
+  const { dischargesAt, fillsBefore } = STRATEGIES[strategy];
+  const waits = { highest: { left: lowestUntilHighest, ahead: highestAhead }, dearer: { left: lowestUntilDearer, ahead: dearerAhead } };
+  return { discharges: STATUSES.map((name) => dischargesAt.includes(name)), ...waits[fillsBefore] };
+}
 
 export function requireNumber(value, isAllowed, details) {
   if (!Number.isFinite(value) || !isAllowed(value)) throw new InputError('number-invalid', { ...details, value });
@@ -38,13 +50,14 @@ export function runBattery(readings, schedule, battery, strategy, settings, targ
   requireNumber(battery.capacity, isNotNegative, { field: 'capacity' });
   requireNumber(battery.power, isNotNegative, { field: 'power' });
   checkSettings(settings);
-  if (!Object.hasOwn(DISCHARGES_AT, strategy)) throw new RangeError(`Unknown strategy: ${strategy}`);
+  if (!Object.hasOwn(STRATEGIES, strategy)) throw new RangeError(`Unknown strategy: ${strategy}`);
 
   const { efficiency, ownUse } = settings;
   const { power } = battery;
   const capacity = everydayCapacity(battery.capacity, settings.reserve);
-  const { status, lowestUntilHighest } = schedule.forReadings(readings);
-  const discharges = STATUSES.map((name) => DISCHARGES_AT[strategy].includes(name));
+  const described = schedule.forReadings(readings);
+  const { status } = described;
+  const { discharges, left = null } = rulesOf(strategy, described);
   const count = readings.start.length;
   const flows = {
     import: new Float64Array(count),
@@ -61,13 +74,13 @@ export function runBattery(readings, schedule, battery, strategy, settings, targ
   let minutes = 0;
   let limit = 0; // kWh the battery can move in one interval
   let own = 0; // kWh it uses itself in one interval
-  let window = 0; // lowest-rate minutes before a highest-rate start in which to charge
+  let window = 0; // the last lowest-rate minutes before a start, in which to charge
 
   for (let i = 0; i < count; i++) {
     if (readings.minutes[i] !== minutes) {
       minutes = readings.minutes[i];
       limit = (power * minutes) / 60;
-      window = strategy === 'grid' ? fillMinutes({ capacity, power }, minutes) : 0;
+      window = left ? fillMinutes({ capacity, power }, minutes) : 0;
       own = ownUseIn(ownUse, minutes);
     }
     const ownSolar = Math.min(readings.export[i], own);
@@ -79,7 +92,7 @@ export function runBattery(readings, schedule, battery, strategy, settings, targ
     stored += solar;
     let grid = 0;
     let given = 0;
-    if (lowestUntilHighest[i] <= window) {
+    if (left && left[i] <= window) {
       grid = Math.min(Math.max((targets ? Math.min(targets[i], capacity) : capacity) - stored, 0), limit - solar);
       stored += grid;
     } else if (discharges[status[i]]) {

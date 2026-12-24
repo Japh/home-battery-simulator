@@ -408,6 +408,8 @@ test('the story of a day and of an hour', () => {
   const day = (rest) => plain(dayStory({ supplied: at(17, 21, 1), stored: at(9, 13, 1), charged: none, own: none, ...rest }));
   assert.equal(day({}), 'Most of the spare solar that is stored goes into the battery between 9 am and 12 pm. Most of what the battery supplies is used between 5 pm and 8 pm.');
   assert.match(day({ stored: none, charged: at(1, 3, 2) }), /^Most of what it takes from the grid goes in between 1 am and 3 am\. Most of what/);
+  const twice = at(4, 6, 2).map((value, hour) => value + at(13, 15, 2)[hour]);
+  assert.match(day({ stored: none, charged: twice }), /^Most of what it takes from the grid goes in between 4 am and 5 am, and between 1 pm and 3 pm\. Most of what/);
   assert.equal(day({ supplied: none, stored: none }), 'The battery does almost nothing on a day like this.');
   assert.equal(day({ supplied: none, stored: none, own: at(0, 24, 0.02) }), 'The battery does almost nothing on a day like this, apart from using power to run itself.');
   assert.match(day({ supplied: none }), /^The battery charges, but gives almost nothing back/);

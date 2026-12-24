@@ -156,6 +156,19 @@ test('the level carries across a gap in the readings', () => {
   assert.equal(runBattery(readings, flat, { capacity: 1, power: 1 }, 'any', { ...PLAIN, efficiency: 1 }).delivered[1], 1);
 });
 
+test('with grid charging for every dearer rate it fills up before each of them', () => {
+  // Lowest until 06:00 and from 10:00 to 15:00, middle from 06:00 to 10:00, highest from 15:00 to 21:00, and 1 kWh used every hour.
+  const schedule = createSchedule(planOf(0.1, [period(0.3, 6, 10), period(0.5, 15, 21)]), 'UTC');
+  const readings = readingsFrom(MIDNIGHT, 60, new Array(24).fill(1));
+  const run = (strategy) => runBattery(readings, schedule, { capacity: 3, power: 3 }, strategy, { ...PLAIN, efficiency: 1 });
+  const hours = (list) => [...list].flatMap((value, hour) => (value > 0 ? [[hour, value]] : []));
+  const both = run('grid-above-lowest');
+  assert.deepEqual(hours(both.gridCharge), [[5, 3], [14, 3]]);
+  assert.deepEqual(hours(both.delivered), [6, 7, 8, 15, 16, 17].map((hour) => [hour, 1]));
+  assert.deepEqual(hours(run('grid').gridCharge), [[14, 3]]);
+  assert.deepEqual(hours(run('grid').delivered), [15, 16, 17].map((hour) => [hour, 1]));
+});
+
 test('without solar only grid charging does anything', () => {
   const readings = readingsFrom(MIDNIGHT, 60, new Array(24).fill(1));
   const total = (strategy) => runBattery(readings, threeRates, { capacity: 2, power: 1 }, strategy, { ...PLAIN, efficiency: 0.8 }).delivered.reduce((a, b) => a + b);
@@ -163,6 +176,7 @@ test('without solar only grid charging does anything', () => {
   assert.equal(total('highest'), 0);
   assert.equal(total('above-lowest'), 0);
   assertClose(assert, total('grid'), 1.6); // 2 kWh stored gives back 80%
+  assertClose(assert, total('grid-above-lowest'), 1.6);
 });
 
 // Small repeatable random numbers, 0 to 1 (a linear congruential generator).
@@ -190,7 +204,7 @@ test('energy balances and limits hold for random homes, batteries and strategies
   const random = randomNumbers(20250307);
   for (let run = 0; run < 200; run++) {
     const minutes = [5, 15, 30, 60][run % 4];
-    const strategy = threeRates.strategies[Math.floor(run / 4) % 4];
+    const strategy = threeRates.strategies[Math.floor(run / 4) % threeRates.strategies.length];
     const kwh = () => Array.from({ length: 500 }, () => (random() < 0.4 ? 0 : (random() * 6 * minutes) / 60));
     const readings = readingsFrom(MIDNIGHT, minutes, kwh(), kwh());
     const battery = { capacity: random() * 15, power: random() * 8 };

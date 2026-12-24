@@ -6,7 +6,7 @@ import { chooseNmi, chooseRole } from '../site/js/page/meter-entry.js';
 import { addQuote, noticeFinished, startJudging } from '../site/js/page/quote-entry.js';
 import { cannotRemedy, dataNotes } from '../site/js/page/report-data.js';
 import { derive, exampleState, keepPrevious, newState, shownProblem, startReading } from '../site/js/page/page-state.js';
-import { busiestHours } from '../site/js/page/meter-entry.js';
+import { busiestHours, busiestStretches } from '../site/js/page/meter-entry.js';
 import { calculate } from '../site/js/results.js';
 import { channelLine, dates, dayLine, parse } from './nem12-data.js';
 
@@ -142,6 +142,16 @@ test('the busiest hours can run past midnight', () => {
   Object.assign(hourly, { 23: 5, 0: 5, 1: 5, 12: 1 });
   assert.deepEqual(busiestHours(hourly), { from: 23, to: 2, length: 3 });
   assert.equal(busiestHours(new Array(24).fill(0)), null);
+  // Without a gap the two are the same, and with one every stretch has its own hours, or none if it has little.
+  const at = (hours) => Array.from({ length: 24 }, (_, hour) => hours[hour] ?? 0);
+  const said = (hours, share) => busiestStretches(at(hours), share).map(({ from, to }) => [from, to]);
+  assert.deepEqual(busiestStretches(hourly), [busiestHours(hourly)]);
+  assert.deepEqual(busiestStretches(at({})), []);
+  assert.deepEqual(said({ 3: 1, 4: 5, 5: 1, 6: 5 }, 0.8), [[4, 7]]);
+  assert.deepEqual(said({ 4: 2, 5: 3, 13: 3, 14: 2 }, 0.8), [[5, 6], [13, 15]]);
+  assert.deepEqual(said({ 4: 1, 13: 9, 14: 9 }, 0.8), [[13, 15]]);
+  assert.deepEqual(said({ 10: 4, 23: 4, 0: 4 }, 0.8), [[10, 11], [23, 1]]);
+  assert.deepEqual(said(Object.fromEntries(at({}).map((_, hour) => [hour, 1])), 1), [[0, 0]]);
 });
 
 test('problems stay quiet until a field was left or someone tried to go on', () => {

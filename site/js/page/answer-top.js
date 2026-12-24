@@ -2,6 +2,7 @@
 
 import { el, unbroken } from './dom.js';
 import { currencyOf, dateRange, money, payback } from './format.js';
+import { bestForecast } from './forecast-words.js';
 import { button, disclosure, table } from './forms.js';
 import { periodLabels } from './meter-entry.js';
 import { answerAt, pricePoints, triedPrice } from './price-range.js';
@@ -23,7 +24,7 @@ const care = (words) => words.care.length > 0 && el('p', { class: 'care' }, el('
 // The slider with other prices. It shows what an answer would be, and changes nothing that was entered.
 export function otherPrices(app, quoted, quote, symbol) {
   const { breakEvenPrice } = quoted.strategies[quoted.best];
-  if (breakEvenPrice === null) return el('p', { class: 'small' }, `${quoted.strategies.grid?.forecast?.breakEvenPrice ? 'Without a perfect forecast, no' : 'No'} price would make this battery pay for itself, so there is no other price to try.`);
+  if (breakEvenPrice === null) return el('p', { class: 'small' }, `${bestForecast(quoted)?.figures.breakEvenPrice ? 'Without a perfect forecast, no' : 'No'} price would make this battery pay for itself, so there is no other price to try.`);
   const points = pricePoints(quoted.price, breakEvenPrice);
   const isTried = quote.price !== quoted.price;
   const { payback: until } = quote.strategies[quote.best];

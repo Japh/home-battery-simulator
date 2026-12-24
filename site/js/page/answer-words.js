@@ -2,7 +2,7 @@
 
 import { DAY, labelParts } from '../time.js';
 import { clockTime, dateRange, duration, groupDigits, MONTHS, money, numberWord, shownDollars } from './format.js';
-import { busiestHours, hoursText } from './meter-entry.js';
+import { busiestStretches, stretchesText } from './meter-entry.js';
 import { daylightSaving } from './places.js';
 import { centsText } from './plan-entry.js';
 
@@ -70,8 +70,8 @@ const MUCH = 0.05; // kWh in an hour, or it is not worth a sentence
 
 // How a day goes, from the kWh in each hour of dayHours().
 export function dayStory({ supplied, stored, charged, own }) {
-  const busy = (hours) => (sum(hours) < 0.1 ? null : busiestHours(hours, 0.7));
-  const between = (found) => (found.length === 24 ? 'through the whole day' : `between ${hoursText(found)}`);
+  const busy = (hours) => (sum(hours) < 0.1 ? null : busiestStretches(hours, 0.7));
+  const between = (found) => (found[0].length === 24 ? 'through the whole day' : stretchesText(found));
   const [used, solar, grid] = [supplied, stored, charged].map(busy);
   if (!used) {
     return solar || grid ? 'The battery charges, but gives almost nothing back on a day like this.'

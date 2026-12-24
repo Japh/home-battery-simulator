@@ -1,5 +1,6 @@
 // The yearly bill by part, the savings of each month and the ways to run the battery. `context` is described in report.js.
 
+import { chargesFromGrid } from '../battery.js';
 import { addsUp, billTitle, byMonth, describeMonths, partName } from './answer-words.js';
 import { drawMonths } from './charts.js';
 import { el } from './dom.js';
@@ -85,39 +86,63 @@ function drawSaved(node, width, saved, most, name) {
   frame(node, width, 22, rect(0, 0, most > 0 ? (Math.max(saved, 0) / most) * width : 0, 22, name, { rx: 4 }));
 }
 
-const FIXED_WAY = 'Grid charging follows a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. Buying less before those periods, even with a perfect forecast of your use and solar, would save about the same. A smarter schedule could save more, for example by using stored power at other times too.';
-const FORECAST_WAY = 'Grid charging has a range. The more cautious figures are for a fixed rule: it fills the battery before every highest-rate period, whatever solar is coming. The better ones are for buying only what a perfect forecast of your use and solar says is worth it. A smarter schedule could save more than either. The bar, the yearly bill and the end of the warranty are for the fixed rule.';
+// What the ways with grid charging do and leave out. `ways` are those of the plan, and `ranged` those that show a range.
+export function waysNote(ways, ranged) {
+  const isBoth = ways.length > 1;
+  const rule = isBoth ? 'when power is cheapest it fills the battery in time for the next use of stored power, whatever solar is coming'
+    : 'it fills the battery before every highest-rate period, whatever solar is coming';
+  if (ranged.length === 0) {
+    return `Grid charging follows a fixed rule: ${rule}. Buying less, even with a perfect forecast of your use and solar, would save about the same. A smarter schedule could save more.`;
+  }
+  const inQuotes = (way) => `“${WAYS[way].name}”`;
+  const others = ways.filter((way) => !ranged.includes(way));
+  return [
+    `${others.length > 0 ? inQuotes(ranged[0]) : 'Grid charging'} has a range.`,
+    `The more cautious figures are for a fixed rule: ${rule}.`,
+    'The better ones are for buying only what a perfect forecast of your use and solar says is worth it.',
+    others.length > 0 && `For ${inQuotes(others[0])} a forecast would save about the same.`,
+    `A smarter schedule could save more than ${ranged.length > 1 ? 'any of these' : 'either'}.`,
+    'The bar, the yearly bill and the end of the warranty are for the fixed rule.'
+  ].filter(Boolean).join(' ');
+}
 
-// `range` is that of grid charging, or null.
-export const waysNote = (range) => (range ? FORECAST_WAY : FIXED_WAY);
+// Which way the answer uses, before the table of `ways`: { text, ranges, without }. `ranges` has those of the ways that show one, by
+// way, and `without` says that the best way is only that without a forecast, or is ''.
+export function describeBest(quote, ways) {
+  const ranges = new Map(ways.filter(chargesFromGrid).map((way) => [way, forecastRange(quote, way)]).filter(([, range]) => range !== null));
+  const isSaving = ways.some((way) => quote.strategies[way].annualSavings > 0);
+  const most = (way) => shownDollars((ranges.get(way)?.better ?? quote.strategies[way]).annualSavings);
+  const isOther = isSaving ? [...ranges.keys()].some((way) => way !== quote.best && most(way) > most(quote.best))
+    : [...ranges.values()].some(({ better }) => better.annualSavings > 0);
+  const without = isOther ? ' without a forecast' : '';
+  return { ranges, without, text: isSaving ? `The answer above uses the way that saves the most${without}.` : `None of these ways would lower your bill${without}.` };
+}
 
 // `quote` may be at a price that is being tried, and `tried` says so.
 export function waysSection({ result, inputs: { plan }, currency: { symbol }, forName }, quote, tried) {
   const box = (...contents) => el('section', { id: 'ways', class: 'part', 'aria-labelledby': 'ways-title' }, contents);
   if (result.strategies.length === 1) return box(heading('ways', 'There is one way to run it'), forName(), el('p', null, oneWayText(plan)));
-  const most = Math.max(...result.strategies.map((way) => quote.strategies[way].annualSavings));
+  const longest = Math.max(...result.strategies.map((way) => quote.strategies[way].annualSavings));
   const order = [...result.strategies].sort((a, b) => quote.strategies[b].annualSavings - quote.strategies[a].annualSavings || (b === quote.best) - (a === quote.best));
-  const range = forecastRange(quote, 'grid');
-  // Whether grid charging with a forecast saves more than the way that saves the most without.
-  const isBeaten = quote.best !== 'grid' && range !== null && shownDollars(range.better.annualSavings) > shownDollars(quote.strategies[quote.best].annualSavings);
-  const without = isBeaten ? ' without a forecast' : '';
+  const { ranges, without, text } = describeBest(quote, result.strategies);
   return box(sectionHead({
     id: 'ways', title: 'How you run it matters',
-    about: [forName(), el('p', null, `Many batteries let you choose. ${most > 0 ? `The answer above uses the way that saves the most${without}.` : `None of these ways would lower your bill${without}.`}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
+    about: [forName(), el('p', null, `Many batteries let you choose. ${text}${tried ? ` Payback and the amounts at the end of the warranty are at ${money(quote.price, symbol)}, not the price you were quoted.` : ''}`)]
   }),
-    el('div', { class: `card${range ? ' has-range' : ''}` }, table({
+    el('div', { class: `card${ranges.size > 0 ? ' has-range' : ''}` }, table({
       label: 'Ways to run the battery', head: ['Way to run it', 'Saved in the first year', 'Yearly bill', 'Paid back', 'At end of warranty'], textual: [1],
       rows: order.map((way) => {
         const figures = quote.strategies[way];
-        const shown = way === 'grid' && range ? { saved: savingsText(range, symbol), time: capitalise(paybackText(range) ?? paybackShort(figures)) } : { saved: money(figures.annualSavings, symbol), time: paybackShort(figures) };
+        const range = ranges.get(way);
+        const shown = range ? { saved: savingsText(range, symbol), time: capitalise(paybackText(range) ?? paybackShort(figures)) } : { saved: money(figures.annualSavings, symbol), time: paybackShort(figures) };
         const best = way === quote.best && figures.annualSavings > 0;
         return {
           best, cells: [[el('span', { class: 'name' }, WAYS[way].name, best && el('span', { class: 'plain' }, ` (saves most${without})`)), el('span', { class: 'about' }, describeWay(way, result.baseline))],
-            el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, most, best ? 'is-supplied' : 'is-stored') }), el('strong', null, shown.saved)),
+            el('div', { class: 'saved-bar' }, el('div', { class: 'chart', 'aria-hidden': 'true', draw: (node, width) => drawSaved(node, width, figures.annualSavings, longest, best ? 'is-supplied' : 'is-stored') }), el('strong', null, shown.saved)),
             money(figures.annualBill, symbol), shown.time, balanceText(quote, figures, symbol)]
         };
       })
     })),
-    (quote.best === 'grid' || isBeaten) && bullets([askInstaller()]),
-    el('p', { class: 'small muted' }, waysNote(range)));
+    (chargesFromGrid(quote.best) || without) && bullets([askInstaller()]),
+    el('p', { class: 'small muted' }, waysNote(result.strategies.filter(chargesFromGrid), [...ranges.keys()])));
 }

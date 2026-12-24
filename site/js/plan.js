@@ -157,10 +157,14 @@ export function createSchedule(plan, zoneName) {
     const count = start.length;
     const rate = new Float64Array(count);
     const status = new Uint8Array(count);
-    const lowestUntilHighest = new Float64Array(count).fill(Infinity);
-    const highestAhead = new Int32Array(count);
     let splitIntervals = 0;
-    if (count === 0) return { rate, status, lowestUntilHighest, highestAhead, splitIntervals };
+    const waitUntil = () => ({ minutes: new Float64Array(count).fill(Infinity), ahead: new Int32Array(count) });
+    const highest = waitUntil();
+    const dearer = mostRates > 2 ? waitUntil() : highest; // the same with two rates
+    const described = () => ({
+      rate, status, lowestUntilHighest: highest.minutes, highestAhead: highest.ahead, lowestUntilDearer: dearer.minutes, dearerAhead: dearer.ahead, splitIntervals
+    });
+    if (count === 0) return described();
 
     const list = stretches(start[0], start[count - 1] + LOOK_AHEAD + 1);
     // Lowest-rate minutes before each stretch. The one rate of a flat month is its lowest too.
@@ -169,22 +173,26 @@ export function createSchedule(plan, zoneName) {
       const { at, status: earlier } = list[k - 1];
       lowestBefore.push(lowestBefore[k - 1] + (earlier === LOWEST || earlier === FLAT ? list[k].at - at : 0));
     }
-    // From a time at the lowest rate, the next stretch at the highest is the next highest-rate start.
-    const nextHighest = new Array(list.length).fill(-1);
-    for (let k = list.length - 2; k >= 0; k--) {
-      nextHighest[k] = list[k + 1].status === HIGHEST ? k + 1 : nextHighest[k + 1];
+    // From a time at the lowest rate, the next stretch at the highest is the next highest-rate start, and the next one at the
+    // highest or in between is the next start of a dearer rate.
+    function nextOf(statuses) {
+      const next = new Array(list.length).fill(-1);
+      for (let k = list.length - 2; k >= 0; k--) next[k] = statuses.includes(list[k + 1].status) ? k + 1 : next[k + 1];
+      return next;
     }
+    const waits = [{ ...highest, next: nextOf([HIGHEST]) }];
+    if (dearer !== highest) waits.push({ ...dearer, next: nextOf([HIGHEST, BETWEEN]) });
 
     let k = 0;
     for (let i = 0; i < count; i++) {
       while (k + 1 < list.length && list[k + 1].at <= start[i]) k++;
       rate[i] = list[k].rate;
       status[i] = list[k].status;
-      const next = nextHighest[k];
-      highestAhead[i] = next;
-      // The next month's highest rate can be this month's lowest, and then charging gains nothing.
-      if (status[i] === LOWEST && list[next].rate > rate[i]) {
-        lowestUntilHighest[i] = lowestBefore[next] - lowestBefore[k] - (start[i] - list[k].at);
+      for (const { minutes: left, ahead, next } of waits) {
+        const at = next[k];
+        ahead[i] = at;
+        // The next month's highest rate can be this month's lowest, and then charging gains nothing.
+        if (status[i] === LOWEST && list[at].rate > rate[i]) left[i] = lowestBefore[at] - lowestBefore[k] - (start[i] - list[k].at);
       }
       for (let j = k + 1; j < list.length && list[j].at < start[i] + minutes[i]; j++) {
         if (list[j].rate !== list[j - 1].rate) {
@@ -193,7 +201,7 @@ export function createSchedule(plan, zoneName) {
         }
       }
     }
-    return { rate, status, lowestUntilHighest, highestAhead, splitIntervals };
+    return described();
   }
 
   // The rates by name, and which one each interval starts in: { names, index }. The first name is null, for all
@@ -218,15 +226,16 @@ export function createSchedule(plan, zoneName) {
     exportRate: plan.exportRate,
     supplyPerDay: plan.supplyPerDay,
     // The strategies worth showing, in table order.
-    strategies: mostRates === 1 ? ['any'] : mostRates === 2 ? ['any', 'highest', 'grid'] : ['any', 'highest', 'above-lowest', 'grid'],
+    strategies: mostRates === 1 ? ['any'] : mostRates === 2 ? ['any', 'highest', 'grid'] : ['any', 'highest', 'above-lowest', 'grid', 'grid-above-lowest'],
     rateAt: (instant) => partAt(toClock(instant)).rate,
     statusAt: (instant) => STATUSES[partAt(toClock(instant)).status],
     nameAt: (instant) => partAt(toClock(instant)).period?.name ?? null, // null where no period applies
     namesFor,
     // For each interval: its rate, its status and the lowest-rate minutes left before the next
     // highest-rate start (Infinity if it is not at the lowest rate, or that start is no dearer).
-    // `highestAhead` is a number for that start, the same for all intervals before it. Also how many intervals
-    // contain a rate change. Worked out once for each set of readings.
+    // `highestAhead` is a number for that start, the same for all intervals before it. `lowestUntilDearer` and `dearerAhead`
+    // are the same for the next start of any rate above the lowest. Also how many intervals contain a rate change. Worked out
+    // once for each set of readings.
     forReadings(readings) {
       if (!described.has(readings)) described.set(readings, describe(readings));
       return described.get(readings);

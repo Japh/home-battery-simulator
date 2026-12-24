@@ -22,7 +22,7 @@ function twoDays(solar, { low = 0.2, high = 0.5, exportRate = 0.05 } = {}) {
   const schedule = createSchedule(planOf(low, [period(high, 6, 8)], { exportRate }), 'UTC');
   const battery = { capacity: 4, power: 4 };
   const settings = { ...PLAIN, efficiency: 0.8 };
-  const targets = forecastTargets(readings, schedule, battery, settings);
+  const targets = forecastTargets(readings, schedule, battery, 'grid', settings);
   const [simple, forecast] = [null, targets].map((one) => runBattery(readings, schedule, battery, 'grid', settings, one));
   const saved = (flows) => costOf(readings, readings, schedule) - costOf(flows, readings, schedule);
   return { bought: [simple, forecast].map(({ gridCharge }) => [gridCharge[5], gridCharge[29]]), stored: forecast.solarCharge[12], saved: [simple, forecast].map(saved) };
@@ -67,12 +67,12 @@ test('own use and what is kept for blackouts count in the forecast', () => {
   const schedule = createSchedule(planOf(0.2, [period(0.5, 6, 8)]), 'UTC');
   const settings = { efficiency: 0.8, ownUse: 100, reserve: 0.2 };
   const battery = { capacity: 5, power: 4 };
-  const flows = runBattery(readings, schedule, battery, 'grid', settings, forecastTargets(readings, schedule, battery, settings));
+  const flows = runBattery(readings, schedule, battery, 'grid', settings, forecastTargets(readings, schedule, battery, 'grid', settings));
   assertClose(assert, flows.gridCharge[5], 1.25);
   assertClose(assert, flows.finalStored, 0);
   // With 90% kept, only 0.5 can be bought.
   const kept = { ...settings, reserve: 0.9 };
-  assertClose(assert, runBattery(readings, schedule, battery, 'grid', kept, forecastTargets(readings, schedule, battery, kept)).gridCharge[5], 0.5);
+  assertClose(assert, runBattery(readings, schedule, battery, 'grid', kept, forecastTargets(readings, schedule, battery, 'grid', kept)).gridCharge[5], 0.5);
 });
 
 function randomNumbers(seed) {
@@ -97,7 +97,7 @@ test('no set of targets costs less, tried one by one', () => {
     const battery = { capacity: 1 + random() * 8, power: 0.5 + random() * 5 };
     const settings = { efficiency: 0.6 + random() * 0.4, ownUse: pick([0, 20, 200]), reserve: pick([0, 0.3]) };
     const cost = (targets) => costOf(runBattery(readings, schedule, battery, 'grid', settings, targets), readings, schedule);
-    const found = cost(forecastTargets(readings, schedule, battery, settings));
+    const found = cost(forecastTargets(readings, schedule, battery, 'grid', settings));
     // The highest-rate starts, which are at the same time every day, cut the three days into the windows.
     const windowOf = Array.from({ length: count }, (_, i) => Math.floor(((i * minutes) / 60 - from + 24) / 24));
     const PARTS = 12;
@@ -113,6 +113,59 @@ test('no set of targets costs less, tried one by one', () => {
     assert.ok(found <= cost(null) + 0.0005 * capacity, `run ${run}: the rule`);
   }
   assert.ok(wins > 10, `${wins}`); // its own steps are finer
+});
+
+// Lowest from 00:00 to 06:00 and from 10:00 to 15:00, highest from 15:00 to 21:00, and a middle rate from 06:00 to 10:00.
+const twoWindows = (low, middle, high) => planOf(low, [period(middle, 6, 10, { name: 'Middle' }), period(high, 15, 21, { name: 'High' })]);
+
+test('for use at every dearer rate it buys nothing for a rate not worth the losses', () => {
+  // It gives back 80%, so a kWh bought for 0.30 has to save more than 0.30 / 0.8 = 0.375: 0.50 does and 0.35 does not.
+  const readings = readingsFrom(MIDNIGHT, 60, new Array(24).fill(0.8));
+  const battery = { capacity: 4, power: 4 };
+  const settings = { ...PLAIN, efficiency: 0.8 };
+  const bought = (middle) => {
+    const schedule = createSchedule(twoWindows(0.3, middle, 0.5), 'UTC');
+    const [rule, forecast] = [null, forecastTargets(readings, schedule, battery, 'grid-above-lowest', settings)]
+      .map((targets) => runBattery(readings, schedule, battery, 'grid-above-lowest', settings, targets).gridCharge);
+    assert.deepEqual([rule[5], rule[14]], [4, 4]);
+    return [forecast[5], forecast[14]];
+  };
+  close(bought(0.35), [0, 4]);
+  close(bought(0.4), [4, 4]);
+});
+
+test('no set of targets costs less for use at every dearer rate, tried one by one', () => {
+  const random = randomNumbers(23);
+  let [wins, partly] = [0, 0];
+  for (let run = 0; run < 40; run++) {
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const low = 0.05 + random() * 0.3;
+    const middle = low + 0.01 + random() * 0.15;
+    const schedule = createSchedule({ ...twoWindows(low, middle, middle + 0.02 + random() * 0.3), exportRate: random() * 0.35 }, 'UTC');
+    const [use, sun] = [random() * 1.5, random() * 4];
+    const kwh = (most, isOn) => Array.from({ length: 48 }, (_, i) => (isOn(i % 24) ? random() * most : 0));
+    const readings = readingsFrom(MIDNIGHT, 60, kwh(use, () => true), kwh(sun, (hour) => hour > 7 && hour < 17));
+    const battery = { capacity: 1 + random() * 8, power: 0.5 + random() * 5 };
+    const settings = { efficiency: 0.6 + random() * 0.4, ownUse: pick([0, 20, 200]), reserve: pick([0, 0.3]) };
+    const flowsWith = (targets) => runBattery(readings, schedule, battery, 'grid-above-lowest', settings, targets);
+    const cost = (targets) => costOf(flowsWith(targets), readings, schedule);
+    const targets = forecastTargets(readings, schedule, battery, 'grid-above-lowest', settings);
+    const found = cost(targets);
+    // The starts at 06:00 and 15:00 cut the two days into five windows.
+    const windowOf = Array.from({ length: 48 }, (_, i) => Math.floor(i / 24) * 2 + (i % 24 >= 15 ? 2 : i % 24 >= 6 ? 1 : 0));
+    const PARTS = 5;
+    const capacity = everydayCapacity(battery.capacity, settings.reserve);
+    let least = Infinity;
+    for (let set = 0; set < (PARTS + 1) ** 5; set++) {
+      const levels = Array.from({ length: 5 }, (_, w) => ((Math.floor(set / (PARTS + 1) ** w) % (PARTS + 1)) * capacity) / PARTS);
+      least = Math.min(least, cost(windowOf.map((w) => levels[w])));
+    }
+    assert.ok(found <= least + 0.0005 * capacity, `run ${run}: ${found}, but ${least} is possible`);
+    if (found < least - 1e-6) wins++;
+    if (flowsWith(null).gridCharge[5] > 0 && total(flowsWith(targets).gridCharge.slice(0, 6)) < 1e-9 && total(flowsWith(targets).gridCharge) > 0) partly++;
+    assert.ok(found <= cost(null) + 0.0005 * capacity, `run ${run}: the rule`);
+  }
+  assert.ok(wins > 10 && partly > 2, `${wins} ${partly}`);
 });
 
 test('the result keeps the rule beside the forecast, which is never worse', () => {

@@ -1,8 +1,9 @@
 // The answer in words. docs/METHOD.md, section 9.
 
+import { chargesFromGrid } from '../battery.js';
 import { savedAfter } from '../results.js';
 import { judge, kindOf } from '../verdict.js';
-import { cautiousNote, describeRange, forecastRange, kindText } from './forecast-words.js';
+import { bestForecast, cautiousNote, describeRange, forecastRange, kindText } from './forecast-words.js';
 import { capitalise, currencyOf, list, money, numberWord, payback, shownDollars, warranty, warrantyAdjective } from './format.js';
 import { isNamed, nameInText } from './quote-entry.js';
 import { ratesInUse } from './report-data.js';
@@ -24,14 +25,23 @@ export const WAYS = {
   grid: {
     name: 'Highest rate, plus grid charging', how: 'set to use stored power at the highest rate and fill up from the grid before it',
     about: 'Stores spare solar, fills up from the grid before each highest-rate period, and is used only when power costs the most.'
+  },
+  'grid-above-lowest': {
+    name: 'Avoid the cheapest rate, plus grid charging', how: 'set to fill up from the grid at the cheapest rate and use stored power at every other rate',
+    about: 'Stores spare solar, fills up from the grid when power is cheapest, and is used at any time except then.'
   }
+};
+
+// What the ways with grid charging do in a home that sends nothing to the grid.
+const WITHOUT_SOLAR = {
+  grid: 'Fills up from the grid before each highest-rate period, and is used only when power costs the most.',
+  'grid-above-lowest': 'Fills up from the grid when power is cheapest, and is used at any time except then.'
 };
 
 // Only grid charging can fill a battery in a home that sends nothing to the grid.
 export function describeWay(way, { energy }) {
   if (energy.export > 0) return WAYS[way].about;
-  return way === 'grid' ? 'Fills up from the grid before each highest-rate period, and is used only when power costs the most.'
-    : 'Charges only from solar power that would go to the grid. Your home sends none, so there would be nothing to store.';
+  return WITHOUT_SOLAR[way] ?? 'Charges only from solar power that would go to the grid. Your home sends none, so there would be nothing to store.';
 }
 
 // What is alike about a plan with no better time to use stored power.
@@ -174,16 +184,16 @@ function describeSeveral(quotes, result, inputs, symbol) {
   return { headline, lead: [...lead, whyAhead(saver, quotes, wear)], featured: saver, mark: isClosest ? 'Comes closest' : 'Closest that lowers your bills', marked };
 }
 
-const savesWithForecast = ({ strategies }) => strategies.grid?.forecast?.annualSavings > 0;
+const savesWithForecast = (quote) => bestForecast(quote)?.figures.annualSavings > 0;
 
 // How sure the verdicts are.
 const wouldOf = ({ verdict: { doubtful } }) => (doubtful ? 'would probably' : 'would');
 
 // The same quote with a perfect forecast, if that saves more than any way without one.
 function withForecast(quote) {
-  const better = quote.strategies.grid?.forecast;
+  const { way, figures: better } = bestForecast(quote) ?? {};
   if (!better || better.annualSavings <= quote.strategies[quote.best].annualSavings) return quote;
-  return { ...quote, best: 'grid', strategies: { ...quote.strategies, grid: better }, verdict: { ...quote.verdict, kind: kindOf(quote, better) } };
+  return { ...quote, best: way, strategies: { ...quote.strategies, [way]: better }, verdict: { ...quote.verdict, kind: kindOf(quote, better) } };
 }
 
 // Why quotes are put first, by the mark that describeSeveral() gives them.
@@ -209,8 +219,8 @@ function describeForecast(quotes, { featured, marked }, result, inputs, symbol) 
   const several = quotes.length > 1;
   const range = forecastRange(featured);
   const others = quotes.filter((quote) => quote !== featured).map((quote) => ({ name: nameInText(quote.name), range: forecastRange(quote) })).filter((other) => other.range !== null);
-  const otherFirst = several ? describeOtherFirst(quotes, marked.length > 0 ? marked : [featured], result, inputs, symbol) : null;
-  if (!range && others.length === 0 && !otherFirst) return null;
+  const otherFirst = range || others.length > 0 ? describeOtherFirst(quotes, marked.length > 0 ? marked : [featured], result, inputs, symbol) : null;
+  if (!range && others.length === 0) return null;
   const kinds = [...new Set(others.map((other) => other.range.kind))].filter(Boolean);
   return {
     texts: [
@@ -242,7 +252,7 @@ export function describeAnswer(quotes, result, inputs, currencyId, { tried = fal
     lead.push(featured.verdict.kind === 'does-not-save' ? `That is the same whichever way ${several ? 'they are' : 'it is'} run${quotes.some(savesWithForecast) ? ', unless it is run by a forecast of your use and solar' : ''}.`
       : `This is with ${several ? nameInText(featured.name) : 'the battery'} ${WAYS[featured.best].how}.`);
   }
-  if (featured.best === 'grid' && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? nameInText(featured.name) : undefined));
+  if (chargesFromGrid(featured.best) && featured.verdict.kind !== 'does-not-save') lead.push(askInstaller(several ? nameInText(featured.name) : undefined));
   return { headline, lead: lead.filter(Boolean).join(' '), forecast: describeForecast(quotes, { featured, marked }, result, inputs, symbol), featured, mark, marked, care: featured.verdict.reasons.map(careText) };
 }
 

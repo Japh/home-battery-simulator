@@ -3,13 +3,12 @@
 // The readings are first cut down to a few steps a day, as most of them come to the same thing. Working backwards then
 // gives the lowest cost from each level on, and going forwards picks the target of every window.
 
-import { everydayCapacity, ownUseIn } from './battery.js';
-import { fillMinutes, STATUSES } from './plan.js';
+import { everydayCapacity, ownUseIn, rulesOf } from './battery.js';
+import { fillMinutes } from './plan.js';
 
 const LEVELS = 50; // parts the battery is cut into, for the levels and the targets
 const FINER = 40; // parts of those, to look closer around the best target
 const SAME = 1e-9; // dollars; another target has to save more than this
-const [FLAT, HIGHEST] = ['flat', 'highest'].map((name) => STATUSES.indexOf(name));
 
 // What happens to the battery, in order: { blocks, windows }. `blocks` has the steps before, between and after the windows,
 // each one of
@@ -18,12 +17,14 @@ const [FLAT, HIGHEST] = ['flat', 'highest'].map((name) => STATUSES.indexOf(name)
 //   { solar, limit, need, rate }     both in one interval, sharing the power limit
 // A window starts with the first interval in which the grid may charge, and ends before the battery gives anything back. It has
 // running totals from its start: `most` by which the level can rise, `solar` of it, and what the rest `costs`.
-function outline(readings, schedule, { capacity, power }, ownUse) {
-  const { rate, status, lowestUntilHighest, highestAhead } = schedule.forReadings(readings);
+function outline(readings, schedule, { capacity, power }, strategy, ownUse) {
+  const described = schedule.forReadings(readings);
+  const { rate, status } = described;
+  const { discharges, left, ahead: startAhead } = rulesOf(strategy, described);
   const blocks = [[]];
   const windows = [];
   let open = null; // the window that is not over yet
-  let ahead = null; // and the highest-rate start that it is for
+  let ahead = null; // and the start that it is for
   let minutes = 0;
   let [limit, reach, own] = [0, 0, 0];
   for (let i = 0; i < rate.length; i++) {
@@ -34,7 +35,7 @@ function outline(readings, schedule, { capacity, power }, ownUse) {
       own = ownUseIn(ownUse, minutes);
     }
     const solar = Math.min(Math.max(readings.export[i] - own, 0), limit);
-    if (status[i] === FLAT || status[i] === HIGHEST) {
+    if (discharges[status[i]]) {
       open = null;
       const need = readings.import[i] + Math.max(own - readings.export[i], 0);
       if (solar > 0 && need > 0) blocks.at(-1).push({ solar, limit, need, rate: rate[i] });
@@ -42,11 +43,11 @@ function outline(readings, schedule, { capacity, power }, ownUse) {
       else if (need > 0) addNeed(blocks.at(-1), Math.min(need, limit), rate[i]);
       continue;
     }
-    const isIn = lowestUntilHighest[i] <= reach;
-    if (open && highestAhead[i] !== ahead) open = null;
+    const isIn = left[i] <= reach;
+    if (open && startAhead[i] !== ahead) open = null;
     if (isIn && !open) {
       open = { first: i, most: [0], solar: [0], costs: [0], rates: [] };
-      ahead = highestAhead[i];
+      ahead = startAhead[i];
       windows.push(open);
       blocks.push([]);
     }
@@ -73,11 +74,11 @@ function addNeed(steps, need, rate) {
   else steps.push({ need, rate });
 }
 
-// The target for each interval, for runBattery(). It means nothing outside the charging windows.
-export function forecastTargets(readings, schedule, battery, { efficiency, ownUse, reserve }) {
+// The target for each interval, for runBattery() with a strategy that charges from the grid. It means nothing outside the charging windows.
+export function forecastTargets(readings, schedule, battery, strategy, { efficiency, ownUse, reserve }) {
   const capacity = everydayCapacity(battery.capacity, reserve);
   const targets = new Float64Array(readings.start.length);
-  const { blocks, windows } = outline(readings, schedule, { capacity, power: battery.power }, ownUse);
+  const { blocks, windows } = outline(readings, schedule, { capacity, power: battery.power }, strategy, ownUse);
   if (windows.length === 0) return targets; // as without any capacity or power
   const feedIn = schedule.exportRate;
   let level = 0; // after the last call of follow() or charge()

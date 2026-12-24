@@ -42,6 +42,40 @@ export function busiestHours(hourly, share = MOST_OF) {
   return null;
 }
 
+const TRACE = 1e-6; // of the energy in a day; an hour with less has none
+
+// The fewest hours with most of the energy, as a list like that of busiestHours(). Where hours without any come between those
+// with some, each stretch of hours can have a run of its own, so that the hours between are not counted in.
+export function busiestStretches(hourly, share = MOST_OF) {
+  const total = hourly.reduce((sum, value) => sum + value, 0);
+  const isOn = (hour) => hourly[hour % 24] > total * TRACE;
+  const starts = hourly.flatMap((_, hour) => (isOn(hour) && !isOn(hour + 23) ? [hour] : []));
+  if (starts.length < 2) return [busiestHours(hourly, share)].filter(Boolean);
+  let most = [{ sum: 0, runs: [] }]; // the most that each number of hours holds, in the stretches so far
+  for (const start of starts) {
+    let size = 1;
+    while (isOn(start + size)) size++;
+    const next = [];
+    most.forEach((before, count) => {
+      for (let length = 0; length <= size; length++) {
+        for (let from = start; from + length <= start + size; from++) {
+          const sum = before.sum + Array.from({ length }, (_, i) => hourly[(from + i) % 24]).reduce((a, b) => a + b, 0);
+          const run = { from: from % 24, to: (from + length) % 24, length };
+          if (!next[count + length] || sum > next[count + length].sum) next[count + length] = { sum, runs: length > 0 ? [...before.runs, run] : before.runs };
+        }
+      }
+    });
+    most = next;
+  }
+  return most.find(({ sum }) => sum >= total * share).runs;
+}
+
+// "between 4 am and 6 am, and between 1 pm and 3 pm"
+export function stretchesText(stretches) {
+  const texts = stretches.map((one) => `between ${hoursText(one)}`);
+  return texts.length < 2 ? texts.join('') : `${texts.slice(0, -1).join(', ')}, and ${texts.at(-1)}`;
+}
+
 export const hoursText = ({ from, to }) => `${clockTime(from * 60)} and ${clockTime(to * 60)}`;
 
 const isNight = ({ from, length }) => Array.from({ length }, (_, i) => (from + i) % 24).every((hour) => hour >= 22 || hour < 7);

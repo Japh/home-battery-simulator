@@ -3,13 +3,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { everydayCapacity, runBattery } from '../site/js/battery.js';
+import { chargesFromGrid, everydayCapacity, runBattery } from '../site/js/battery.js';
 import { daysTogether, examineBattery } from '../site/js/detail.js';
 import { createSchedule } from '../site/js/plan.js';
 import { calculate } from '../site/js/results.js';
 import { DAY, labelParts, timeZone, toLabel } from '../site/js/time.js';
 import { billTitle, dayStory, describeMonths, hourStory, weekStory } from '../site/js/page/answer-words.js';
-import { flowsByMonth, waysNote } from '../site/js/page/bill-parts.js';
+import { describeBest, flowsByMonth, waysNote } from '../site/js/page/bill-parts.js';
 import { MONTHS } from '../site/js/page/format.js';
 import { peakQuarters } from '../site/js/page/one-week.js';
 import { barParts, compareWeeks, costWords, monthsOf, viewsOf, weeksOf, weekViews } from '../site/js/page/periods.js';
@@ -61,6 +61,8 @@ function inventPlan({ pick, chance, between }) {
     night: () => planOf(high, [period(low, 22, 6, { name: 'Night' })], rest),
     twoNames: () => planOf(low, [period(high, 6, 9, { name: 'Morning peak' }), period(high, 17, 21, { name: 'Evening peak' })], rest),
     weekdays: () => planOf(middle, [period(high, 14, 20, { name: 'Peak', days: WEEKDAYS }), period(low, 0, 6, { name: 'Off-peak' })], rest),
+    window: () => planOf(middle, [period(cents(2, 8), 11, 14, { name: 'Midday' }), period(high, 16, 21, { name: 'Peak' })], rest),
+    twoWindows: () => planOf(low, [period(middle, 6, 10, { name: 'Shoulder' }), period(high, 15, 21, { name: 'Peak' })], rest),
     late: () => planOf(low, [period(high, 20, 2, { name: 'Peak', days: [5, 6] })], rest),
     onlySeason: () => planOf(low, [period(high, 0, 24, { name: 'Winter', months: [6, 7, 8] })], rest)
   };
@@ -124,6 +126,12 @@ function isHighest(plan, { rate, month }) {
   return rate === Math.max(...rates) && rate > Math.min(...rates);
 }
 
+function isLowest(plan, { rate, month }) {
+  const rates = Array.from({ length: 7 * 48 }, (_, i) => rateAt(plan, toLabel(2023, month, 8) + i * 30).rate);
+  return rate === Math.min(...rates) && rate < Math.max(...rates);
+}
+
+const every24 = Array.from({ length: 24 }, (_, hour) => hour);
 const clockOf = (text) => { const [, hour, half] = text.match(/^(\d+) ([ap]m)$/); return (Number(hour) % 12) + (half === 'pm' ? 12 : 0); };
 const inHours = (from, to) => { const [a, b] = [clockOf(from), clockOf(to)]; return (hour) => (a < b ? hour >= a && hour < b : a === b || hour >= a || hour < b); };
 
@@ -195,7 +203,7 @@ function checkChanges({ details, each, plan, strategy, reserve }, note) {
     const found = describeChanges(hours, blocks, view);
     const ids = found.map(({ id }) => id);
     assert.deepEqual([ids.includes('solar'), ids.includes('fill'), ids.includes('supply')], [solar >= 1, grid >= 1, delivered >= 1], `${note}: ${ids}, ${solar}, ${grid}, ${delivered}`);
-    for (const { text, where, has } of found) {
+    for (const { id, text, where, has } of found) {
       const isIn = ({ at, hour }) => has(at - view.from, hour);
       const power = (side, sign) => { // of one colour in the blocks outlined, on average
         const nets = new Map();
@@ -212,7 +220,7 @@ function checkChanges({ details, each, plan, strategy, reserve }, note) {
         [/([\d,]+) kWh of spare solar is stored, not sent\./, (kWh) => about(amountOf(kWh), solar, 0.51) && share(inside, 'solar') > 0.6],
         [/New purple appears\./, () => power('with', 1) > power('without', 1)],
         [/The purple gets stronger\./, () => power('with', 1) > power('without', 1)],
-        [/The battery takes ([\d,]+) kWh from the grid at the lowest rate, for when power costs more\./, (kWh) => strategy === 'grid' && about(amountOf(kWh), grid, 0.51) && share(inside, 'grid') > 0.6],
+        [/The battery takes ([\d,]+) kWh from the grid at the lowest rate, for when power costs more\./, (kWh) => chargesFromGrid(strategy) && about(amountOf(kWh), grid, 0.51) && share(inside, 'grid') > 0.6],
         [/The purple fades\./, () => power('with', 1) <= power('without', 1) * 0.9 + NEAR],
         [/The battery supplies (\d+)% of what you bought at the highest rate\./, (percent) => about(Number(percent), (add(dear, 'delivered') / add(dear, 'bought')) * 100, percent === '99' ? 1 : 0.51) && dear.filter(isIn).length > dear.length * 0.9],
         [/The battery supplies less than 1% of what you bought at the highest rate\./, () => add(dear, 'delivered') < add(dear, 'bought') * 0.01],
@@ -221,12 +229,24 @@ function checkChanges({ details, each, plan, strategy, reserve }, note) {
           return (add(dear, 'delivered') < 1.001 || dear.length === 0) && (percent === undefined ? given < wanted * 0.01 : about(Number(percent), (given / wanted) * 100, percent === '99' ? 1 : 0.51));
         }],
         [/Some purple stays\./, () => power('with', 1) > 0],
-        [/The battery is (empty|down to what is kept for blackouts) while ([\d,]+) kWh is still bought( at the highest rate)?, mostly (?:between .+? and .+?|at any time of day)(?:, .+?)?\./, (what, kWh, isAtHighest) => {
+        [/The battery is (empty|down to what is kept for blackouts) while ([\d,]+) kWh is still bought( at the highest rate)?, mostly (?:between .+? and .+?(?:, (?:and )?between .+? and .+?)*|at any time of day)(?:, .+?)?\./, (what, kWh, isAtHighest) => {
           if ((what === 'empty') !== (reserve === 0)) return false;
           const short = (isAtHighest ? dear : inside).filter(isShort).map((one) => ({ ...one, left: one.bought - one.delivered }));
           return (isAtHighest !== undefined || add(dear, 'bought') < 1.001) && about(amountOf(kWh), add(short, 'left'), 0.6) && share(short, 'left') > 0.49 && delivered > 0.99;
         }]
       ], note);
+      if (id === 'fill') { // the hours between two times of charging are not outlined
+        const cheap = new Map(); // rate and month -> whether it is the lowest
+        const isCheap = ({ planLabel }) => {
+          const now = rateAt(plan, planLabel);
+          const key = `${now.rate} ${now.month}`;
+          if (!cheap.has(key)) cheap.set(key, isLowest(plan, now));
+          return cheap.get(key);
+        };
+        const charging = new Set(inside.filter((one) => one.grid > 0 && isCheap(one)).map(({ at, hour }) => `${at} ${hour}`));
+        const outlined = every24.filter((hour) => Array.from({ length: view.length }, (_, i) => i).some((i) => has(i, hour)));
+        for (const hour of outlined) assert.ok(Array.from({ length: view.length }, (_, i) => i).some((i) => has(i, hour) && charging.has(`${i + view.from} ${hour}`)), `${note}: ${where}, hour ${hour}`);
+      }
       const split = where.search(/, (?:in every month shown|[A-Z])/);
       const [hoursText, monthsText] = [where.slice(0, split), where.slice(split + 2)];
       const columns = Array.from({ length: view.length }, (_, i) => i).filter((i) => Array.from({ length: 24 }, (_, hour) => hour).some((hour) => has(i, hour)));
@@ -300,7 +320,7 @@ function checkWeek({ details: { days }, each, coverage, strategy, plan, efficien
     [/What the battery gave back was worth less than what went into it( and the power it used to run itself)?\./, (runs) => saved < 0 && (runs !== undefined) === own > 0 && delivered < solar + grid + own + Math.max(-gained, 0) * efficiency + NEAR],
     [/The power it used to run itself cost more than it saved\./, () => own > 0 && saved < 0 && solar + grid < 0.05 + NEAR],
     [/The battery ends with more stored than at the start, to use later\./, () => gained > 0.049],
-    [/The battery took ([\d,]+) kWh from the grid at the lowest rate, to use when power costs more\./, (kWh) => strategy === 'grid' && about(amountOf(kWh), grid, 0.51)],
+    [/The battery took ([\d,]+) kWh from the grid at the lowest rate, to use when power costs more\./, (kWh) => chargesFromGrid(strategy) && about(amountOf(kWh), grid, 0.51)],
     [/The battery supplies nearly everything the home would have bought\./, () => boughtWith < bought * 0.1501],
     [/Nearly all the spare solar goes into the battery\./, () => solar > sent * 0.8499 && about(solar + ownSolar, sent - sentWith, NEAR)],
     [/The battery fills up\./, () => week.length === 1 && filled === 1],
@@ -351,11 +371,15 @@ function checkTypicalDay({ details, plan, each, strategy, step }, months, days, 
   const average = (field) => Array.from({ length: 24 }, (_, hour) => total(slotsOf(hour).map((list) => (add(list, field) / list.length) * (size / step))));
   const [supplied, solar, grid, own] = ['delivered', 'solar', 'grid', 'own'].map(average);
   if (hours.own) assert.ok(hours.own.every((value, hour) => about(value, own[hour], 1e-6)), `${note}: what it uses itself`);
-  const most = (list) => (from, to) => total(list.filter((_, hour) => inHours(from, to)(hour))) >= total(list) * 0.7 - 1e-3;
+  const hoursOf = (text) => {
+    const ranges = [...text.matchAll(/between (.+?) and (.+?)(?=, |$)/g)].map(([, from, to]) => inHours(from, to));
+    return every24.filter((hour) => ranges.some((isIn) => isIn(hour)));
+  };
+  const most = (list) => (text) => total(hoursOf(text).map((hour) => list[hour])) >= total(list) * 0.7 - 1e-3;
   check(dayStory(hours), [
-    [/Most of the spare solar that is stored goes into the battery between (.+?) and (.+?)\./, most(solar)],
-    [/Most of what it takes from the grid goes in between (.+?) and (.+?)\./, (from, to) => strategy === 'grid' && most(grid)(from, to)],
-    [/Most of what the battery supplies is used between (.+?) and (.+?)\./, most(supplied)],
+    [/Most of the spare solar that is stored goes into the battery (between .+?)\./, most(solar)],
+    [/Most of what it takes from the grid goes in (between .+?)\./, (text) => chargesFromGrid(strategy) && most(grid)(text) && hoursOf(text).every((hour) => grid[hour] > 0)],
+    [/Most of what the battery supplies is used (between .+?)\./, most(supplied)],
     [/The battery charges, but gives almost nothing back on a day like this\./, () => total(supplied) < 0.101 && total(solar) + total(grid) > 0.099],
     [/The battery does almost nothing on a day like this(, apart from using power to run itself)?\./, (runs) => Math.max(...[supplied, solar, grid].map(total)) < 0.101 && (runs === undefined ? total(own) < 0.101 : total(own) > 0.099)]
   ], note);
@@ -477,7 +501,8 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   const facts = new Map(result.quotes.map((quote) => {
     const annual = quote.strategies[quote.best].annualSavings;
     const { price, warrantyYears } = quote;
-    const smart = quote.strategies.grid?.forecast?.annualSavings ?? null; // with a perfect forecast, if that saves more
+    // With a perfect forecast, if that saves more, by the best of the ways that charge from the grid.
+    const smart = Object.values(quote.strategies).reduce((most, { forecast }) => (forecast && (most === null || forecast.annualSavings > most) ? forecast.annualSavings : most), null);
     return [quote.name, { quote, annual, smart, paid: paidAfter(annual, price), gain: savedBy(annual, warrantyYears) - price, left: Math.floor(savedBy(annual, warrantyYears) + NEAR) - Math.round(price) }];
   }));
   const all = [...facts.values()];
@@ -514,7 +539,7 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     [/That is the same whichever way (it is|they are) run(, unless it is run by a forecast of your use and solar)?\./, (who, unless) => (who === 'it is' ? [one] : all).every(({ quote }) => Object.values(quote.strategies).every(({ annualSavings }) => annualSavings <= 0))
       && (unless !== undefined) === (who === 'it is' ? [one] : all).some(({ smart }) => smart > 0)],
     [/This is with (?:the battery|“\w+”) (set to .+?)\./, (how) => { const [way] = Object.entries(WAYS).find(([, words]) => words.how === how); return one.quote.strategies[way].annualSavings >= Math.max(...Object.values(one.quote.strategies).map(({ annualSavings }) => annualSavings)) - NEAR; }],
-    [/Ask the installer whether (?:this battery|“\w+”) and your plan allow charging from the grid\./, () => one.quote.best === 'grid']
+    [/Ask the installer whether (?:this battery|“\w+”) and your plan allow charging from the grid\./, () => chargesFromGrid(one.quote.best)]
   ];
   const headlines = (one) => [
     [pattern('This battery WOULD pay for itself in TIME\\.'), (time) => clearlyPays(one) && isTime(one, time)], [/Too close to call\./, () => isClose(one)],
@@ -551,7 +576,8 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
       [pattern(`${it} WOULD save (\\S+) to (\\S+) in the first year${PAYS}\\.`), (low, high, ...paid) => about(amountOf(low), one.annual, 0.51) && about(amountOf(high), best.annual, 0.51) && one.annual > -0.51 && paysRight(...paid)],
       [pattern(`${it} WOULD do anything from adding (\\S+) to your bills to saving (\\S+) in the first year${PAYS}\\.`), (low, high, ...paid) => about(-amountOf(low), one.annual, 0.51) && about(amountOf(high), best.annual, 0.51) && best.annual > 0 && paysRight(...paid)],
       [pattern(`${it} WOULD add (\\S+) to (\\S+) to your bills in the first year\\.`), (high, low) => about(-amountOf(low), one.annual, 0.51) && about(-amountOf(high), best.annual, 0.51) && best.annual < 0.51],
-      [/The better figures? (?:is|are) about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is kept for the highest rate\./, () => best.annual > one.annual],
+      [/The better figures? (?:is|are) about the most that grid charging could save with a perfect forecast of your use and solar, if stored power is (kept for the highest rate|used at every rate above the lowest)\./, (use) => best.annual > one.annual
+        && one.quote.strategies[use.startsWith('kept') ? 'grid' : 'grid-above-lowest'].forecast.annualSavings === one.smart],
       [/The better figures? needs? grid charging and a perfect forecast\./, () => best.annual > one.annual],
       [/((?:“\w+”(?:, | and )?)+) could (?:also )?save more, with grid charging and a perfect forecast\. (?:Its card says|Their cards say) how much\./, (names) => {
         return isSame(namesIn(names).map((name) => facts.get(name)), others(one, list));
@@ -606,13 +632,24 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
     ], note);
 
     // Below the ways to run it.
-    if (quote.strategies.grid) {
-      const { annualSavings: rule } = quote.strategies.grid;
-      const isAlike = one.smart === null || Math.round(one.smart) === Math.round(rule) || one.smart - rule < Math.max(10, Math.abs(rule) * 0.02);
-      const says = waysNote(forecastRange(quote, 'grid'));
-      assert.match(says, /A smarter schedule could save more/, note);
-      if (says.includes('would save about the same')) assert.ok(isAlike, note);
+    const ways = result.strategies.filter(chargesFromGrid);
+    const ranged = ways.filter((way) => forecastRange(quote, way) !== null);
+    // Above them, where "without a forecast" is for a table in which something saves more with one.
+    const { text } = describeBest(quote, result.strategies);
+    const shownWith = (way) => (ranged.includes(way) ? quote.strategies[way].forecast : quote.strategies[way]).annualSavings;
+    if (text.startsWith('None')) assert.ok(result.strategies.every((way) => quote.strategies[way].annualSavings <= 0) && text.includes('without') === ranged.some((way) => shownWith(way) > 0), note);
+    else assert.equal(text.includes('without'), ranged.some((way) => Math.round(shownWith(way)) > Math.round(shownWith(quote.best))), `${note}: ${text}`);
+    const says = ways.length > 0 ? waysNote(ways, ranged) : '';
+    const isAlike = (way) => {
+      const { annualSavings: rule, forecast: better } = quote.strategies[way];
+      return !better || Math.round(better.annualSavings) === Math.round(rule) || better.annualSavings - rule < Math.max(10, Math.abs(rule) * 0.02);
+    };
+    if (ways.length > 0) assert.match(says, /A smarter schedule could save more/, note);
+    if (/would save about the same/.test(says)) {
+      const named = Object.keys(WAYS).filter((way) => says.includes(`For “${WAYS[way].name}” a forecast`));
+      assert.ok((named.length > 0 ? named : ways).every(isAlike), note);
     }
+    for (const way of ranged) assert.ok(quote.strategies[way].forecast.annualSavings > quote.strategies[way].annualSavings, note);
 
     // Its card.
     checkForecast(cardForecast(rankQuotes(result).find(({ id }) => id === quote.id), '$') ?? '', one, [one]);
@@ -633,10 +670,10 @@ function checkVerdicts({ readings, coverage, plan: usual, zone, efficiency, ownU
   const first = facts.get(featured.name);
   const inOrder = quotes.map(({ name }) => facts.get(name));
   const now = marked.length > 0 ? marked.map(({ name }) => name) : [featured.name];
-  const withIt = putFirst(inOrder.map((one) => (one.smart > one.annual ? smarter(one) : one)));
-  const otherFirst = withIt.names.length === 0 || isSame(withIt.names, now) ? null : withIt;
+  const withIt = putFirst(inOrder.map((one) => (one.smart !== null && one.smart > one.annual ? smarter(one) : one)));
+  const otherFirst = !all.some(hasRange) || withIt.names.length === 0 || isSame(withIt.names, now) ? null : withIt;
   checkForecast(forecast?.texts.join(' ') ?? '', first, all, otherFirst);
-  assert.equal(forecast === null, !all.some(hasRange) && otherFirst === null, note);
+  assert.equal(forecast === null, !all.some(hasRange), note);
   const count = ['', '', 'two', 'three', 'four', 'five', 'six'][all.length];
   const none = all.length === 2 ? 'Neither of your two quotes' : `None of your ${count} quotes`;
   const areLevel = (text, list) => { const some = namesIn(text).map((name) => facts.get(name)); return some.includes(first) && some.every((one) => list.includes(one) && nearly(one.left, first.left)) && list.every((one) => some.includes(one) || !nearly(one.left, first.left)); };

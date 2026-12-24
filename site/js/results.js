@@ -1,6 +1,6 @@
 // Annual figures, payback and averages. docs/METHOD.md, sections 7 to 9.
 
-import { checkSettings, isNotNegative, requireNumber, runBattery } from './battery.js';
+import { chargesFromGrid, checkSettings, isNotNegative, requireNumber, runBattery } from './battery.js';
 import { InputError } from './errors.js';
 import { forecastTargets } from './forecast.js';
 import { createSchedule, findZone } from './plan.js';
@@ -46,9 +46,9 @@ export function calculate({ readings, coverage, plan, zone, quotes, efficiency, 
       const figures = figuresOf(strategy);
       const { annualSavings } = figures;
       strategies[strategy] = figures;
-      if (strategy === 'grid') {
+      if (chargesFromGrid(strategy)) {
         // The same with a perfect forecast, or null if that saves no more.
-        const forecast = figuresOf(strategy, forecastTargets(readings, schedule, quote, settings));
+        const forecast = figuresOf(strategy, forecastTargets(readings, schedule, quote, strategy, settings));
         figures.forecast = forecast.annualSavings > annualSavings + ROUNDING ? forecast : null;
       }
       if (best === null || annualSavings > strategies[best].annualSavings + ROUNDING) best = strategy;
@@ -162,17 +162,26 @@ export function monthStart(zone, year, month) {
   return zone.fromLocal(label)[0] ?? label - zone.offsetAt(label - DAY);
 }
 
+// A total for each calendar month, added up in a typed array, which is faster for years of readings.
+function byMonth(add) {
+  const totals = new Float64Array(12);
+  add(totals);
+  return Array.from(totals);
+}
+
 function annualFigures(flows, rate, schedule, { monthIndex, daysOfData }) {
-  const cost = new Array(12).fill(0);
-  for (let i = 0; i < rate.length; i++) {
-    cost[monthIndex[i]] += flows.import[i] * rate[i] - flows.export[i] * schedule.exportRate;
-  }
+  const { import: bought, export: sent } = flows;
+  const { exportRate } = schedule;
+  const cost = byMonth((totals) => {
+    for (let i = 0; i < rate.length; i++) totals[monthIndex[i]] += bought[i] * rate[i] - sent[i] * exportRate;
+  });
   const energy = {};
   for (const flow of ['import', 'export', 'solarCharge', 'gridCharge', 'delivered', 'ownSolar', 'ownBought', 'ownStored']) {
-    if (!flows[flow]) continue;
-    const totals = new Array(12).fill(0);
-    for (let i = 0; i < rate.length; i++) totals[monthIndex[i]] += flows[flow][i];
-    energy[flow] = annualTotal(totals, daysOfData);
+    const values = flows[flow];
+    if (!values) continue;
+    energy[flow] = annualTotal(byMonth((totals) => {
+      for (let i = 0; i < rate.length; i++) totals[monthIndex[i]] += values[i];
+    }), daysOfData);
   }
   const dailyCosts = dailyAverages(cost, daysOfData);
   return {

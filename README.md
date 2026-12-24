@@ -75,7 +75,7 @@ For each meter reading, the simulator:
 
 It also counts the small amount of power the battery uses itself, all day and night.
 
-If your rates vary by time of day it tries several ways of running the battery, including charging from the grid, and uses the one that saves most. For charging from the grid it can show a range: from filling up before every highest-rate period to buying only what a perfect forecast says is worth it. The verdict uses the first, more cautious end. A real battery could still do worse than that, and one run in another way could save more than either. It then scales the savings to a typical year, reduces them a little each year for wear, and compares the total over the warranty with the price.
+If your rates vary by time of day it tries several ways of running the battery, including two that charge from the grid, and uses the one that saves most. For charging from the grid it can show a range: from always filling up while power is cheapest to buying only what a perfect forecast says is worth it. The verdict uses the first, more cautious end. A real battery could still do worse than that, and one run in another way could save more than either. It then scales the savings to a typical year, reduces them a little each year for wear, and compares the total over the warranty with the price.
 
 It will not give an answer if too much data is missing, and it says when an answer is doubtful.
 
