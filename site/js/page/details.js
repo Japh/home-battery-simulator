@@ -7,7 +7,7 @@ import { describeReadings, missingText } from './meter-entry.js';
 import { summarisePlan } from './plan-entry.js';
 import { isNamed, summariseQuotes } from './quote-entry.js';
 
-function meterRows({ state: { file }, derived: { meter: { exam, separate } } }) {
+function meterRows({ state: { file }, derived: { meter: { used: exam, separate } } }) {
   const leftOut = separate || (file.converted?.separateRows > 0 ? 1 : 0);
   return [
     ['File', middleCut(file.name)], exam.readings && ['Period', describeReadings(exam).split(', every')[0]], exam.quality && ['Missing', missingText(exam)],

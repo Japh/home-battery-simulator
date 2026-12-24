@@ -13,7 +13,8 @@ import { currencyOf, dateTime, groupDigits, MONTHS, percent } from './format.js'
 import { bullets, disclosure, section, table } from './forms.js';
 import { leavesOutList } from './leaves-out.js';
 import { missingReport, whyNothingShown } from './missing.js';
-import { longestGaps, monthShares } from './meter-entry.js';
+import { longestGaps, monthShares, sourceName } from './meter-entry.js';
+import { periodSection } from './period-choice.js';
 import { fileKey } from './periods.js';
 import { answerAt, triedPrice } from './price-range.js';
 import { assumptions, quoteTexts } from './quote-entry.js';
@@ -40,7 +41,7 @@ function assumes({ state, derived }) {
     ` The battery returns ${efficiency} of the power put into it, and ${wear === '0%' ? 'never holds less' : `holds ${wear} less each year`} as it wears.`,
     watts > 0 ? ` It uses ${ownUse} all the time to run itself, about ${groupDigits(ownUseIn(watts, DAY) * DAYS_IN_YEAR)} kWh a year.` : watts === 0 && ' Power it uses to run itself is left out.',
     kept > 0 && ` ${reserve} of its capacity is kept for blackouts and never used from day to day.`,
-    derived.meter.exam?.quality?.missingMinutes > 0 && ' Missing readings are spread evenly through each month.'));
+    derived.meter.used?.quality?.missingMinutes > 0 && ' Missing readings are spread evenly through each month.'));
 }
 
 function coverage(exam) {
@@ -66,10 +67,10 @@ const actualMonths = (exam) => disclosure('real-months', 'Compare with your bill
   }));
 
 function quality(app, { quotes, result }) {
-  const { exam } = app.derived.meter;
+  const { used } = app.derived.meter;
   const notes = dataNotes(app.derived.meter, app.state.file.data.issues, result.issues, app.state.file.converted?.warnings);
   return block('quality', quotes[0].verdict.doubtful ? 'Good enough data for a rough answer' : 'Good data for an answer',
-    el('p', null, describeQuality(exam)), notes.length > 0 && bullets(notes), actualMonths(exam));
+    el('p', null, describeQuality(used)), notes.length > 0 && bullets(notes), actualMonths(used));
 }
 
 const remembered = new WeakMap(); // the details of a battery -> what was worked out from them for the page
@@ -118,7 +119,7 @@ function answerReport(app) {
   return [
     several && comparison(app, answer, symbol), printedDetails(app), several && chosenQuote(context),
     details ? [yearSection(context), weeksSection(context), daySection(context)]
-      : el('section', { id: 'close-ups', class: 'pending' }, el('p', null, failed ? 'Something went wrong drawing the charts of every day. The answer above is not affected.' : 'Drawing every day in your file.')),
+      : el('section', { id: 'close-ups', class: 'pending' }, el('p', null, failed ? 'Something went wrong drawing the charts of every day. The answer above is not affected.' : `Drawing every day in ${sourceName(exam)}.`)),
     details && el('div', { class: 'halves wide-gap' }, billSection(context), monthsSection(context)),
     ways(context),
     exam.coverage.missingMinutes > 0 && section('missing', 'Where readings are missing', CARD, coverage(exam))
@@ -127,15 +128,15 @@ function answerReport(app) {
 
 function cannotReport(app) {
   const { state, derived: { meter } } = app;
-  const { exam } = meter;
+  const { used } = meter;
   const notes = dataNotes(meter, state.file.data.issues, [], state.file.converted?.warnings);
   const known = notes.length > 0 && section('notes', 'About your file', CARD, bullets(notes));
-  return [missingReport(exam), known, section('why', 'Why there are no savings shown', {}, whyNothingShown(exam.cannot).map((text) => el('p', null, text)))];
+  return [missingReport(used), known, section('why', 'Why there are no savings shown', {}, whyNothingShown(used.cannot).map((text) => el('p', null, text)))];
 }
 
 export function reportContents(app) {
   const { shown } = app.derived;
-  return el('div', { class: 'page report' },
+  return el('div', { class: 'page report' }, app.derived.meter.used?.readings && periodSection(app),
     shown === 'answer' && answerReport(app), shown === 'cannot' && [printedDetails(app), cannotReport(app)],
     el('div', { class: `ending${shown === 'answer' ? ' three' : ''}` }, shown === 'answer' && quality(app, app.answer()), assumes(app), leavesOut()));
 }

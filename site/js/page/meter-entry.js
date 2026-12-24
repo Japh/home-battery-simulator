@@ -2,6 +2,7 @@
 // docs/METHOD.md, sections 3, 4 and 9. Every problem is { id, text, link }, where id is the field's.
 
 import { buildReadings, suggestRoles } from '../readings.js';
+import { compareRecent, lastMonths } from '../recent.js';
 import { calculate } from '../results.js';
 import { DAY, labelParts, timeZone, toLabel } from '../time.js';
 import { judge } from '../verdict.js';
@@ -12,12 +13,15 @@ import { dataErrorText } from './words.js';
 const MOST_OF = 0.7; // of a channel's energy
 export const PLAUSIBLE = 150; // kWh a day, as in docs/METHOD.md, section 10
 
-// solarDate is the date that the answer about solar was given for.
-export const newChoices = () => ({ nmi: null, clock: null, roles: new Map(), noExport: null, solar: null, solarDate: null });
+export const WHOLE = 'all'; // the period that is all of the file
+const PERIODS = [24, 12]; // the others, in months
+
+// solarDate is the date that the answer about solar was given for. period is WHOLE, or the number of months chosen.
+export const newChoices = () => ({ nmi: null, clock: null, roles: new Map(), noExport: null, solar: null, solarDate: null, period: WHOLE });
 
 // An answer about one meter says nothing about another, and one about solar only fits the channels it was asked for.
 export function chooseNmi(meter, nmi) {
-  if (meter.nmi !== nmi) Object.assign(meter, { nmi, noExport: null, solar: null });
+  if (meter.nmi !== nmi) Object.assign(meter, { nmi, noExport: null, solar: null, period: WHOLE });
 }
 
 export function chooseRole(meter, channel, role) {
@@ -176,7 +180,7 @@ function examine(data, { offsetMinutes, zone, ...choices }) {
     const total = (list) => list.reduce((sum, value) => sum + value, 0);
     const days = total(readings.minutes) / DAY;
     return {
-      readings, coverage, issues, quality: dataQuality, months, zone, offsetMinutes,
+      readings, coverage, issues, quality: dataQuality, months, zone, offsetMinutes, isCut: Boolean(choices.endDate),
       perDay: { import: total(readings.import) / days, export: total(readings.export) / days },
       cannot: kind === 'cannot-say' ? reasons : null
     };
@@ -193,7 +197,7 @@ function examineOnce(data, choices) {
   const key = JSON.stringify({ ...choices, roles: [...choices.roles] });
   const known = examined.get(data) ?? [];
   const found = known.find((one) => one.key === key) ?? { key, exam: { ...examine(data, choices), key } };
-  examined.set(data, [found, ...known.filter((one) => one !== found)].slice(0, 4));
+  examined.set(data, [found, ...known.filter((one) => one !== found)].slice(0, 6));
   return found.exam;
 }
 
@@ -204,15 +208,30 @@ function midnightBefore(instant, zoneName) {
   return { label, instant: zone.fromLocal(label)[0] ?? instant };
 }
 
+// What the readings of an exam are taken from, for a sentence about them.
+export const sourceName = ({ isCut = false }) => (isCut ? 'this period' : 'your file');
+
+const recent = new WeakMap(); // an exam -> { periods, change }
+
+// The periods to choose from, a Map of months to { start, end }, and how the last 12 months differ from those before.
+function recentOf(exam) {
+  if (!recent.has(exam)) {
+    const periods = new Map(PERIODS.map((months) => [months, lastMonths(exam, exam.zone, months)]).filter(([, period]) => period !== null));
+    recent.set(exam, { periods, change: periods.has(12) ? compareRecent(exam.readings, periods.get(12), exam.zone) : null });
+  }
+  return recent.get(exam);
+}
+
 // Everything about step 1 that follows from the file and the answers so far:
 // { problems, nmis, askNmi, askClock, askChannels, channels, askExport, solar, solarAnswer, usesSolarStart,
-//   solarRefused, exam, sendsPower, separate }.
+//   solarRefused, exam, periods, period, used, change, sendsPower, separate }.
 // exam is null until every question about the file has an answer. solar is the date asked about, and solarRefused
-// whether there is no answer only because of what the person said about it.
+// whether there is no answer only because of what the person said about it. exam is about all of the file, and used about the
+// period that everything after this step is worked out from: `period`, one of `periods` or WHOLE. change is from compareRecent().
 export function checkMeterEntry(file, meter) {
   const nothing = {
     problems: [], nmis: [], askNmi: false, askClock: false, askChannels: false, channels: [], askExport: false,
-    solar: null, solarAnswer: null, usesSolarStart: false, solarRefused: false, exam: null, sendsPower: true, separate: 0
+    solar: null, solarAnswer: null, usesSolarStart: false, solarRefused: false, exam: null, periods: [], period: WHOLE, used: null, change: null, sendsPower: true, separate: 0
   };
   if (!file) return { ...nothing, problems: [{ id: 'choose-file', text: 'Choose a meter file.', link: 'Choose a meter file' }] };
 
@@ -281,7 +300,13 @@ export function checkMeterEntry(file, meter) {
     problems.push({ id: 'meter-message', text: `${title} ${text}`.trim(), link: title.replace(/\.$/, '') });
     return found;
   }
-  found.exam = exam;
+  Object.assign(found, { exam, used: exam });
+  if (exam.readings) {
+    const { periods, change } = recentOf(exam);
+    Object.assign(found, { periods: [...periods.keys()], change });
+    const months = periods.get(meter.period);
+    if (months) Object.assign(found, { period: meter.period, used: examineOnce(data, { ...choices, startDate: months.start, endDate: months.end }) });
+  }
   if (!exam.exportMissing) found.sendsPower = exam.perDay.export > 0;
   return found;
 }

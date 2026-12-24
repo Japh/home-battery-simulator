@@ -10,7 +10,7 @@ import { MOST_QUOTES, quotesInShort } from './quote-entry.js';
 const NAMES = { meter: ['1. Meter data', 'Meter'], plan: ['2. Plan', 'Plan'], quotes: ['3. Quote', 'Quote'] };
 
 const IN_SHORT = {
-  meter: ({ state, derived }) => meterInShort(state.file.name, derived.meter.exam),
+  meter: ({ state, derived }) => meterInShort(state.file.name, derived.meter.used),
   plan: ({ state }) => planInShort(state.plan),
   quotes: ({ state }) => quotesInShort(state.quotes, state.plan.currency)
 };

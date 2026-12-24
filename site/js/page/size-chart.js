@@ -5,8 +5,9 @@ import { typicalNeeds } from '../size.js';
 import { checkAmount } from './amounts.js';
 import { el, svg, unbroken } from './dom.js';
 import { frame, line, rect, text, textWidth } from './draw.js';
-import { capitalise, currencyOf, kwh, list, percent } from './format.js';
+import { capitalise, currencyOf, dateRange, kwh, list, percent } from './format.js';
 import { bullets, disclosure, section, table } from './forms.js';
+import { periodLabels, sourceName } from './meter-entry.js';
 import { summerAndWinter } from './places.js';
 import { quoteName } from './quote-entry.js';
 import { describeSize, hoursText, seasonNames } from './size-words.js';
@@ -115,10 +116,11 @@ function figuresTable(seasons) {
 }
 
 export function sizeCard(app) {
-  const { state: { quotes, plan }, derived: { meter: { exam } } } = app;
+  const { state: { quotes, plan }, derived: { meter: { used: exam, period } } } = app;
   const card = (...contents) => section('quotes-size', 'Does the size suit this home?', { kind: 'card' }, contents);
   if (!exam?.readings) return card(el('p', null, 'This compares the battery with a typical day in summer and in winter. It needs your meter data.'));
 
+  const source = sourceName(exam);
   const needs = needsOf(exam);
   const names = seasonNames(summerAndWinter(exam.zone));
   const read = ({ capacity }) => checkAmount(capacity, 'capacity', '', currencyOf(plan.currency)).value;
@@ -128,17 +130,18 @@ export function sizeCard(app) {
   const seasons = ['summer', 'winter'].filter((season) => needs[season]).map((season) => ({ day: names[season].day, short: names[season].short, inIt: names[season].inIt, needs: needs[season] }));
   const typed = entered.filter(({ capacity }) => capacity !== undefined);
   const words = entered.length > 1 && typed.length > 0 && seasons.length > 0
-    ? bullets(entered.map(({ name, typed: whole, capacity }) => `${name}${whole === undefined ? '' : `, ${whole} kWh`}: ${describeSize(needs, names, capacity)}`))
-    : el('p', { id: 'size-text' }, unbroken(describeSize(needs, names, typed[0]?.capacity)));
+    ? bullets(entered.map(({ name, typed: whole, capacity }) => `${name}${whole === undefined ? '' : `, ${whole} kWh`}: ${describeSize(needs, names, capacity, source)}`))
+    : el('p', { id: 'size-text' }, unbroken(describeSize(needs, names, typed[0]?.capacity, source)));
   const kept = reserve > 0 && reserve < 1 && typed.length > 0 && el('p', null, `${capitalise(percent(reserve))} is kept for blackouts, so this counts only the ${entered.length > 1 ? 'rest of each battery' : `other ${tidy(typed[0].capacity)} kWh`}.`);
-  if (seasons.length === 0) return card(words);
+  const which = exam.isCut && el('p', { class: 'small muted' }, `This is from the last ${period} months of readings, the period chosen on the answer: ${dateRange(...periodLabels(exam))}.`);
+  if (seasons.length === 0) return card(which, words);
 
   const batteries = batteriesOf(entered, reserve > 0);
   const [first, ...others] = seasons;
   const isSame = others.every((one) => hoursText(one.needs.hours) === hoursText(first.needs.hours));
   const bought = isSame ? `Power bought ${hoursText(first.needs.hours)}` : `Power bought ${list(seasons.map((one) => `${hoursText(one.needs.hours)} ${one.inIt}`))}`;
   const label = `${seasons.map((one) => `${one.day}: ${kwh(one.needs.solar.typical)} of spare solar, and ${kwh(one.needs.bought.typical)} bought ${hoursText(one.needs.hours)}`).join('. ')}. ${batteries.map(({ name }) => `${name}. `).join('')}`.trim();
-  return card(words, kept,
+  return card(which, words, kept,
     el('div', { class: 'chart size', role: 'img', 'aria-label': label, draw: (node, width) => drawSize(node, width, { seasons, batteries }) }),
     el('p', { class: 'key', 'aria-hidden': 'true' }, el('span', null, el('i', { class: 'swatch sent' }), 'Spare solar'), el('span', null, el('i', { class: 'swatch bought-outside' }), capitalise(bought.trim()))),
     el('p', { class: 'small muted' }, 'Each figure is the middle value of the season’s days, so the two can come from different days. Spare solar is what this home sends to the grid.',

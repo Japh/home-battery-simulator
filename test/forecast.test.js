@@ -8,9 +8,14 @@ import { assertClose, forecastTargets, fullCoverage, hourlyReadings, period, PLA
 const MIDNIGHT = utc('2025-03-07T00:00Z');
 const total = (list) => list.reduce((sum, value) => sum + value, 0);
 
+const known = new WeakMap(); // schedule -> { readings, rate }, as trying every target asks for the same rates many times
+
 function costOf(flows, readings, schedule) {
-  const { rate } = schedule.forReadings(readings);
-  return total(rate.map((one, i) => flows.import[i] * one - flows.export[i] * schedule.exportRate));
+  if (known.get(schedule)?.readings !== readings) known.set(schedule, { readings, rate: schedule.forReadings(readings).rate });
+  const { rate } = known.get(schedule);
+  let cost = 0;
+  for (let i = 0; i < rate.length; i++) cost += flows.import[i] * rate[i] - flows.export[i] * schedule.exportRate;
+  return cost;
 }
 
 // Two days with 0.8 kWh used at 07:00, and maybe solar at 12:00. The highest rate is from 06:00 to 08:00, so 4 kWh at 4 kW

@@ -16,6 +16,7 @@ import { fixList, goOn, visit } from './flow.js';
 import { barContents } from './header.js';
 import { createHold } from './hold.js';
 import { createLane, STALE } from './lane.js';
+import { WHOLE } from './meter-entry.js';
 import { derive, exampleState, newState, shownProblem } from './page-state.js';
 import { fillInTimes, REPLACED, undoFileTimes, useFileTimes, warningNews } from './plan-times.js';
 import { addQuote, noticeFinished } from './quote-entry.js';
@@ -49,7 +50,7 @@ let shownReport = [];
 function isReportNew() {
   const { state, derived } = app;
   const { hour, year, weeks, stripMonth, brush, cell, stuck, ...view } = state.view; // changes of these are shown by their own part
-  const now = [derived.shown, derived.answer, app.closeUp(), derived.meter.exam, state.plan.currency, state.quotes.efficiency, state.quotes.wear, state.quotes.ownUse, state.quotes.reserve, JSON.stringify(view)];
+  const now = [derived.shown, derived.answer, app.closeUp(), derived.meter.exam, derived.meter.used, state.plan.currency, state.quotes.efficiency, state.quotes.wear, state.quotes.ownUse, state.quotes.reserve, JSON.stringify(view)];
   const isNew = now.length !== shownReport.length || now.some((value, i) => value !== shownReport[i]);
   shownReport = now;
   return isNew;
@@ -304,7 +305,17 @@ app.undoTimes = (where) => {
   announcer.say('Your times are back.');
 };
 
-app.useWholeFile = () => editAnswer(() => { app.state.meter.solar = 'no'; });
+app.useWholeFile = () => editAnswer(() => Object.assign(app.state.meter, { solar: 'no', period: WHOLE }));
+app.useWholePeriod = () => editAnswer(() => { app.state.meter.period = WHOLE; });
+
+// The choice of a period on the answer, which keeps its place and the focus. If there was no answer before it, a step may
+// still have to be finished.
+app.setPeriod = (period) => {
+  app.state.meter.period = period;
+  visit(app.state, 'answer');
+  if (app.state.screen === 'answer') app.edit(() => {});
+  else show();
+};
 
 // ---- Files and the example
 

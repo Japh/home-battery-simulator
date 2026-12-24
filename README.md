@@ -21,6 +21,8 @@ It is free, there is no account, and your file stays on your computer. The resul
 3. **Enter your rates** from a recent bill: what you pay for power, what you are paid for solar, and the daily supply charge.
 4. **Enter the quote**: the installed price after rebates, usable capacity in kWh, power limit in kW, and warranty in years. You can compare up to six quotes.
 
+If your file covers more than a year, the answer uses all of it. Beside the dates on the answer you can choose the last 12 or 24 months instead.
+
 To look around first, choose **See it with example data**. The example home and quote are invented.
 
 ## Files it can read

@@ -45,12 +45,12 @@ function boughtTexts(seasons, capacity) {
 }
 
 // `needs` is from typicalNeeds(), `names` from seasonNames(), and `capacity` in kWh, without what is
-// kept for blackouts, or undefined while it is not typed.
-export function describeSize(needs, names, capacity) {
+// kept for blackouts, or undefined while it is not typed. `source` is from sourceName().
+export function describeSize(needs, names, capacity, source = 'your file') {
   const all = ['summer', 'winter'].map((season) => ({ needs: needs[season], ...names[season] }));
   const seasons = all.filter((one) => one.needs);
-  if (seasons.length === 0) return `Your file has too few whole days ${list(all.map(({ inIt }) => inIt), 'or')} to show a typical one.`;
-  const missing = all.filter((one) => !one.needs).map(({ inIt }) => `Your file has too few whole days ${inIt} to show one.`);
+  if (seasons.length === 0) return `${capitalise(source)} has too few whole days ${list(all.map(({ inIt }) => inIt), 'or')} to show a typical one.`;
+  const missing = all.filter((one) => !one.needs).map(({ inIt }) => `${capitalise(source)} has too few whole days ${inIt} to show one.`);
   if (capacity === undefined) return ['Enter a usable capacity to compare it with a typical day.', ...missing].join(' ');
   if (capacity === 0) return ['All of the battery is kept for blackouts, so there is none to use from day to day.', ...missing].join(' ');
   const texts = seasons.map((one) => solarText(one.needs, capacity));

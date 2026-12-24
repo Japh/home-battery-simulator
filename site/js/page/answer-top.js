@@ -83,15 +83,16 @@ export function answerTop(app) {
 }
 
 export function cannotTop(app) {
-  const { cannot, meter: { exam } } = app.derived;
-  const period = exam.exportMissing ? '' : dateRange(...periodLabels(exam));
-  const { texts, wholeFile, channel } = cannotRemedy(app.derived.meter);
+  const { cannot, meter: { used } } = app.derived;
+  const period = used.exportMissing ? '' : dateRange(...periodLabels(used));
+  const { texts, wholePeriod, wholeFile, channel } = cannotRemedy(app.derived.meter);
   return el('div', { class: 'opening' },
     heading('There is not enough data to give you an answer.'), cannot.map((reason) => lead(cannotSayText(reason, period))), texts.map((text) => el('p', null, unbroken(text))),
     el('div', { class: 'buttons' },
+      wholePeriod && button('Use all the readings', app.useWholePeriod, { kind: 'main', id: 'use-whole-period' }),
       wholeFile && button('Use the whole file', app.useWholeFile, { kind: 'main', id: 'use-whole-file' }),
       channel && button('Check the meters', () => app.goTo('meter', channel), { kind: 'main', id: 'check-meters' }),
-      button('Replace file', app.chooseFile, { kind: wholeFile || channel ? '' : 'main', id: 'choose-file' })));
+      button('Replace file', app.chooseFile, { kind: wholePeriod || wholeFile || channel ? '' : 'main', id: 'choose-file' })));
 }
 
 export const workingTop = () => el('div', { class: 'opening' }, heading('Working out your answer.'));

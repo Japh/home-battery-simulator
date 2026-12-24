@@ -5,11 +5,12 @@
 // the latest, the id of what is pointed out (null for nothing, undefined to start with the first) and the month to look at closely.
 
 import { createSchedule } from '../plan.js';
-import { groupDigits, list, MONTHS, plural, shortMonth } from './format.js';
+import { capitalise, groupDigits, list, MONTHS, plural, shortMonth } from './format.js';
 import { hourText } from './answer-words.js';
 import { el, fill } from './dom.js';
 import { drawCharts } from './draw.js';
 import { choice, disclosure, pager, sectionHead, table } from './forms.js';
+import { sourceName } from './meter-entry.js';
 import { peakQuarters } from './one-week.js';
 import { costWords, lastLook, monthsName, monthsOf, viewsOf } from './periods.js';
 import { drawTypical } from './typical-day.js';
@@ -60,22 +61,23 @@ const swatch = (name, words) => el('span', null, el('i', { class: `swatch ${name
 const shade = (name, words) => el('span', { class: 'shades' }, words, el('span', { class: 'muted' }, 'less'), el('i', { class: `ramp ${name}` }), el('span', { class: 'muted' }, 'more'));
 
 // What to say of a month that is not all in the file, or null.
-function partText({ mark, length, year, month }) {
+function partText({ mark, length, year, month }, exam) {
   if (mark === 'part missing') return 'Some readings of this month are missing. This is what the others come to.';
   if (mark !== 'part') return null;
-  return length < new Date(Date.UTC(year, month, 0)).getUTCDate() ? `Your file has ${plural(length, 'day')} of this month.` : 'Your file does not have all of this month.';
+  const source = capitalise(sourceName(exam));
+  return length < new Date(Date.UTC(year, month, 0)).getUTCDate() ? `${source} has ${plural(length, 'day')} of this month.` : `${source} does not have all of this month.`;
 }
 
-function monthCard({ details, inputs: { plan, exam: { zone } }, currency: { symbol }, once }, month, index, isLatest) {
+function monthCard({ details, inputs: { plan, exam }, currency: { symbol }, once }, month, index, isLatest) {
   const hours = monthDay(details.months, index);
-  const { bands, name } = once(`highest ${index}`, () => highestIn(once('schedule', () => createSchedule(plan, zone)), zone, details.picture.first + month.from, month.length));
+  const { bands, name } = once(`highest ${index}`, () => highestIn(once('schedule', () => createSchedule(plan, exam.zone)), exam.zone, details.picture.first + month.from, month.length));
   const { saved, isMore } = costWords(month, symbol);
   const sends = month.without.export > 0;
   const rows = [['supplied', 'Supplied by battery'], ['home', 'Still bought'], month.gridCharge > 0.01 && ['charged', 'Bought to fill the battery'], sends && ['stored', 'Stored from solar'], sends && ['sent', 'Still sent'], month.own > 0 && ['own', 'Used to run the battery']].filter(Boolean);
   const amount = (value) => (value === null ? 'No data' : `${value.toFixed(2)} kWh`);
   const sum = (values) => values.reduce((total, value) => total + value, 0).toFixed(1);
   const title = `A typical day in ${nameOf(month)}`;
-  const part = partText(month);
+  const part = partText(month, exam);
   return el('div', { class: `card${isLatest ? '' : ' screen-only'}`, id: 'year-month' },
     el('div', { class: 'both' }, el('h3', null, title), el('p', { class: `month-saved${isMore ? '' : ' good'}` }, `${saved} ${isMore ? 'more with the battery' : 'saved'} in ${part ? 'these days' : 'the month'}`)),
     part && el('p', null, part),

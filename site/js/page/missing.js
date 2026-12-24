@@ -6,7 +6,7 @@ import { el, svg, unbroken } from './dom.js';
 import { rect } from './draw.js';
 import { clockTime, dateRange, dateTime, duration, groupDigits, list, MONTHS, percent, shortMonth } from './format.js';
 import { section } from './forms.js';
-import { longestGaps, monthShares, periodLabels } from './meter-entry.js';
+import { longestGaps, monthShares, periodLabels, sourceName } from './meter-entry.js';
 import { gapLength } from './report-data.js';
 import { hasGaps, yearPicture } from './year-picture.js';
 
@@ -70,10 +70,10 @@ export function describeCoverage(exam, isStriped) {
     .filter((month, i, all) => !exam.quality.thinMonths.includes(month) && all.indexOf(month) === i);
   const isYears = labelParts(start).year !== labelParts(end - 1).year;
   return {
-    title: gaps.length > 0 ? 'What is missing' : 'What your file has',
+    title: gaps.length > 0 ? 'What is missing' : `What ${sourceName(exam)} has`,
     about: gaps.length > 0 ? `Each column is a day.${isStriped ? ' The striped parts have no readings.' : ''}`
       : `Each column is a day. Every reading from ${period} is there, but that is not enough of the year.`,
-    months: `The share of readings present in each month${isYears ? ', with the same month of every year taken together' : ''}.${edges.length > 0 ? ` Of ${list(edges.map((month) => MONTHS[month - 1]))}, only the days in the file are counted.` : ''}`
+    months: `The share of readings present in each month${isYears ? ', with the same month of every year taken together' : ''}.${edges.length > 0 ? ` Of ${list(edges.map((month) => MONTHS[month - 1]))}, only the days in ${exam.isCut ? 'this period' : 'the file'} are counted.` : ''}`
   };
 }
 

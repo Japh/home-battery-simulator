@@ -87,7 +87,7 @@ export function boughtByHour({ readings, zone }, clock) {
   return made.get(key);
 }
 
-const barsNow = ({ state: { plan }, derived: { meter: { exam }, times } }) =>
+const barsNow = ({ state: { plan }, derived: { meter: { used: exam }, times } }) =>
   (exam?.readings ? boughtByHour(exam, times.clocksMove && plan.clock === 'standard' ? 'standard' : 'local') : null);
 
 function bar(kwh, most, hour, name) {

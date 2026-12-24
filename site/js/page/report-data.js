@@ -127,7 +127,7 @@ export function leftOutTexts({ coverage, offsetMinutes, zone }, { before = true 
 // Everything to know about the data behind an answer, or behind not having one. `found` is from
 // checkMeterEntry(), `fileIssues` from reading the file, `resultIssues` from calculate() and `warnings` from convert().
 export function dataNotes(found, fileIssues, resultIssues = [], warnings = []) {
-  const { exam, solar, usesSolarStart, channels } = found;
+  const { exam, used, solar, usesSolarStart, channels } = found;
   const inUse = new Set(channels.filter(({ role }) => role !== 'ignore' && role !== 'separate').map(({ id }) => id));
   // A channel that was empty from the start is not among those the person was asked about.
   const issues = fileIssues.filter(({ code, channel, nmi }) => channel === undefined || inUse.has(channel)
@@ -135,10 +135,10 @@ export function dataNotes(found, fileIssues, resultIssues = [], warnings = []) {
   const texts = [
     ...warnings.map(converterIssueText),
     ...(exam.readings ? [
-      ...implausibleTexts(exam),
+      ...implausibleTexts(used),
       usesSolarStart && `Readings before ${solar} are not used, because power sent to the grid is not recorded until then.`,
       ...leftOutTexts(exam, { before: !usesSolarStart }),
-      ...resultIssues.map(calculationIssueText), ...exam.issues.map(dataIssueText)
+      ...resultIssues.map(calculationIssueText), ...used.issues.map(dataIssueText)
     ] : []),
     ...issues.map(dataIssueText)
   ].filter(Boolean);
@@ -147,10 +147,13 @@ export function dataNotes(found, fileIssues, resultIssues = [], warnings = []) {
 
 const FROM_WHOM = 'Ask your retailer or network company for';
 
-// What to do when there is no answer: { texts, wholeFile, channel }. wholeFile is whether to offer the other
-// answer about solar, and channel the field of a meter that may be listed twice.
-export function cannotRemedy({ exam, solar, solarRefused, channels }) {
-  const nothing = { wholeFile: false, channel: null };
+// What to do when there is no answer: { texts, wholePeriod, wholeFile, channel }. wholePeriod is whether to offer all of the file
+// in place of a shorter period, wholeFile the other answer about solar, and channel the field of a meter that may be listed twice.
+export function cannotRemedy({ exam, used, period, solar, solarRefused, channels }) {
+  const nothing = { wholePeriod: false, wholeFile: false, channel: null };
+  if (used !== exam && !exam.cannot) {
+    return { ...nothing, wholePeriod: true, texts: [`You chose the last ${period} months, and they do not have enough readings. All the readings together have enough.`] };
+  }
   const keep = 'then replace this one. Your plan and quote will stay.';
   if (exam.exportMissing) return { ...nothing, texts: [`${FROM_WHOM} a file that includes solar export, sometimes called feed-in or B1, ${keep}`] };
   if (solarRefused) {

@@ -100,11 +100,12 @@ function anyIdentical(meters) {
   return new Set(used.map(({ values }) => values.join())).size < used.length;
 }
 
-export function buildReadings({ channels, offsetMinutes }, { nmi, roles, noExport = null, startDate = null }) {
+// `startDate` and `endDate` are instants that the period may not go beyond, or null.
+export function buildReadings({ channels, offsetMinutes }, { nmi, roles, noExport = null, startDate = null, endDate = null }) {
   const byRole = groupByRole(channels, nmi, roles, noExport);
   const spans = [...byRole.values()].map((groups) => knownSpan(groups, offsetMinutes));
   const start = Math.max(startDate ?? -Infinity, ...spans.map((span) => span.start));
-  const end = Math.min(...spans.map((span) => span.end));
+  const end = Math.min(endDate ?? Infinity, ...spans.map((span) => span.end));
   if (start >= end) throw new InputError('empty-period', { start, end });
 
   const issues = new Map();
@@ -119,6 +120,8 @@ export function buildReadings({ channels, offsetMinutes }, { nmi, roles, noExpor
   const allGroups = [...byRole.values()].flat();
   const days = new Set(allGroups.flatMap((group) => group.meters.flatMap((meter) => [...meter.days.keys()])));
   for (const day of [...days].sort((a, b) => a - b)) {
+    const midnight = day * DAY - offsetMinutes;
+    if (midnight + DAY <= (startDate ?? -Infinity) || midnight >= (endDate ?? Infinity)) continue;
     // The meters with data on this day, for each suffix.
     const present = new Map(allGroups.map((group) => [group, group.meters
       .filter((meter) => meter.days.get(day)?.values.some(isKnown))
@@ -141,9 +144,9 @@ export function buildReadings({ channels, offsetMinutes }, { nmi, roles, noExpor
       }
     }
     for (let i = 0; i < estimated.length; i++) {
-      const instant = day * DAY - offsetMinutes + i * minutes;
-      // An unknown part makes a sum NaN. Complete intervals never extend past the period's end.
-      if (instant < start || Number.isNaN(flows.import[i] + flows.export[i])) continue;
+      const instant = midnight + i * minutes;
+      // An unknown part makes a sum NaN.
+      if (instant < start || instant + minutes > end || Number.isNaN(flows.import[i] + flows.export[i])) continue;
       found.start.push(instant);
       found.minutes.push(minutes);
       found.import.push(flows.import[i]);

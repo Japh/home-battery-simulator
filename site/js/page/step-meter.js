@@ -98,7 +98,7 @@ export function meterStep(app) {
   const unlikely = found.exam?.readings ? implausibleTexts(found.exam) : [];
   return stepPage(app, 'meter', { title: 'Check your meter data', intro: 'Make sure this is the right file, and say where the home is.' },
     message && el('div', { class: 'error-box', id: 'meter-message', tabindex: '-1' }, el('p', null, message.text)),
-    cannot && el('p', { class: 'note', id: 'meter-cannot' }, 'There is not enough data to give you an answer.'),
+    cannot && el('p', { class: 'note', id: 'meter-cannot' }, found.exam.cannot ? 'There is not enough data to give you an answer.' : `There is not enough data in the last ${found.period} months, which you chose, to give you an answer.`),
     unlikely.length > 0 && el('div', { class: 'note' }, unlikely.map((text) => el('p', null, text))),
     el('div', { class: 'halves' }, fileCard(app, found), section('meter-home', 'Your home', { kind: 'card' }, placeQuestion(app))),
     questions(app, found));

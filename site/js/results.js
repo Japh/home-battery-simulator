@@ -10,7 +10,7 @@ import { createRun, yearsOf, yearsToList, yearsWithForecast } from './wear.js';
 
 export const DAYS_IN_YEAR = 365.25;
 const DAYS_IN_MONTH = [31, 28.25, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const THIN_DAYS = 7; // a month with less data than this is thin
+export const THIN_DAYS = 7; // a month with less data than this is thin
 const ROUNDING = 1e-6; // dollars; smaller differences between bills are only rounding
 const CHART_YEARS = 28; // how far a chart can go to show a payback of 25 years; else it is one and a half warranties
 

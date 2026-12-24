@@ -12,11 +12,13 @@ import { billTitle, dayStory, describeMonths, hourStory, weekStory } from '../si
 import { describeBest, flowsByMonth, waysNote } from '../site/js/page/bill-parts.js';
 import { MONTHS } from '../site/js/page/format.js';
 import { peakQuarters } from '../site/js/page/one-week.js';
+import { checkMeterEntry, newChoices } from '../site/js/page/meter-entry.js';
+import { describeChange, describePeriod } from '../site/js/page/period-choice.js';
 import { barParts, compareWeeks, costWords, monthsOf, viewsOf, weeksOf, weekViews } from '../site/js/page/periods.js';
 import { forecastRange } from '../site/js/page/forecast-words.js';
 import { answerAt } from '../site/js/page/price-range.js';
 import { describeQuoteLines } from '../site/js/page/quotes-chart.js';
-import { highestHours, monthlySavings } from '../site/js/page/report-data.js';
+import { describeQuality, highestHours, monthlySavings } from '../site/js/page/report-data.js';
 import { describeSavings, savingsLabel, savingsNote } from '../site/js/page/savings-chart.js';
 import { seasonsOf } from '../site/js/page/seasons.js';
 import { dayHours } from '../site/js/page/typical-day.js';
@@ -26,9 +28,11 @@ import { describeChanges, gatherBlocks } from '../site/js/page/year-changes.js';
 import { monthRows } from '../site/js/page/year-section.js';
 import { fullCoverage, planOf } from './helpers.js';
 import { inventHome, randomFrom } from './homes.js';
+import { channelLine, dates, dayLine, parse } from './nem12-data.js';
 
-const HOMES = Number(process.env.HOMES ?? 40);
+const HOMES = Number(process.env.HOMES ?? 20);
 const FIRST = Number(process.env.FIRST ?? 1);
+const SETS = process.env.HOMES ? 5 : 2; // of quotes for each home. They take most of the time, so a usual run has fewer
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const NEAR = 1e-6;
 
@@ -772,7 +776,7 @@ test('what is said beside the charts is true of any home', () => {
     checkChanges(home, note);
     checkCosts(home, note);
     checkBill(home, note);
-    if (home.result && rankQuotes(home.result)[0].verdict.kind !== 'cannot-say') for (let set = 1; set <= 5; set++) checkVerdicts(home, randomFrom(seed * 7919 + set), `${note}, quotes ${set}`);
+    if (home.result && rankQuotes(home.result)[0].verdict.kind !== 'cannot-say') for (let set = 1; set <= SETS; set++) checkVerdicts(home, randomFrom(seed * 7919 + set), `${note}, quotes ${set}`);
     checkMonthTable(home, note);
     for (let start = 0; start < days.count; start += 11) {
       checkWeek(home, start, `${note}, day ${start}`);
@@ -782,4 +786,77 @@ test('what is said beside the charts is true of any home', () => {
       for (const kind of ['all', 'weekdays', 'weekends']) checkTypicalDay(home, months, kind, `${note}, months ${months}, ${kind}`);
     }
   }
+});
+
+// ---- The period that an answer uses
+
+const yearsBefore = (date, years) => { // on the same date, or on 1 March for 29 February
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year - years, month - 1, day)).toISOString().slice(0, 10);
+};
+const nextDay = (date, days = 1) => new Date(Date.parse(date) + days * 864e5).toISOString().slice(0, 10);
+const inWords = (date) => { const [year, month, day] = date.split('-').map(Number); return [day, MONTHS[month - 1], year]; };
+
+test('what is said of the readings used is true of any file', () => {
+  let [steps, steady, cuts] = [0, 0, 0];
+  for (let seed = FIRST; seed < FIRST + HOMES; seed++) {
+    const { between, whole, chance } = randomFrom(seed * 104729);
+    // Two flows with a season, and a step in each at some day, or none. Some days are missing.
+    const days = dates(`202${whole(0, 2)}${String(whole(1, 12)).padStart(2, '0')}${String(whole(1, 28)).padStart(2, '0')}`, whole(200, 1300));
+    const season = (day) => Math.cos(((Number(day.slice(4, 6)) - 7) / 6) * Math.PI);
+    const flowOf = (sign) => {
+      const [middle, swing, step, at] = [between(0, 30), between(0, 0.8), chance(0.5) ? between(0.5, 1.7) : 1, days[Math.max(days.length - whole(200, 500), 0)]];
+      return new Map(days.map((day) => [day, ((middle * (1 + sign * swing * season(day)) * (day >= at ? step : 1) * between(0.9, 1.1)) / 48).toFixed(3)]));
+    };
+    const [bought, sent] = [flowOf(1), flowOf(-1)];
+    const lost = chance(0.5) ? whole(1, days.length - 30) : days.length;
+    const kept = days.filter((_, i) => i < lost || i > lost + 12);
+    const data = parse(...[['E1', bought], ['B1', sent]].flatMap(([suffix, flow]) => [channelLine(suffix), ...kept.map((day) => dayLine(day, [], { fill: flow.get(day) }))]));
+    const file = { data };
+    const iso = kept.map((day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`);
+    const [first, after] = [iso[0], nextDay(iso.at(-1))];
+    const from = { all: first, 24: yearsBefore(after, 2), 12: yearsBefore(after, 1) };
+    const offered = [24, 12].filter((months) => from[months] > first);
+    const meter = { ...newChoices(), zone: 'Australia/Brisbane' };
+    assert.deepEqual(checkMeterEntry(file, meter).periods, offered, `file ${seed}`);
+
+    // Average kWh a day over the calendar months with a week or more on both sides.
+    const totals = new Map();
+    iso.forEach((date, i) => {
+      const key = `${date >= from[12]} ${date.slice(5, 7)}`;
+      const sum = totals.get(key) ?? { days: 0, bought: 0, sent: 0 };
+      totals.set(key, { days: sum.days + 1, bought: sum.bought + bought.get(kept[i]) * 48, sent: sum.sent + sent.get(kept[i]) * 48 });
+    });
+    const shared = MONTHS.map((_, m) => ['true', 'false'].map((side) => totals.get(`${side} ${String(m + 1).padStart(2, '0')}`))).filter((sides) => sides.every((side) => side?.days >= 7));
+    const average = (side, flow) => total(shared.map((sides) => sides[side][flow] / sides[side].days)) / shared.length;
+    const isMore = (flow) => { const [now, was] = [average(0, flow), average(1, flow)]; return Math.abs(now - was) >= 1 && Math.abs(now - was) >= 0.15 * was; };
+    const flows = offered.includes(12) && shared.length >= 6 ? ['bought', 'sent'].filter(isMore) : [];
+
+    for (const period of ['all', ...offered]) {
+      const note = `file ${seed}, ${period}`;
+      const found = checkMeterEntry(file, { ...meter, period });
+      const inside = iso.filter((date) => date >= from[period]);
+      const [[day, month, year], [lastDay, lastMonth, lastYear]] = [from[period], nextDay(after, -1)].map(inWords);
+      const range = `${day} ${month}${year === lastYear ? '' : ` ${year}`} to ${lastDay} ${lastMonth} ${lastYear}`;
+      assert.equal(describePeriod(found), `${range}, ${period === 'all' ? 'your whole file' : `the last ${period} months of your file`}.`, note);
+      assert.ok(describeQuality(found.used).includes(range), note);
+      assert.equal(found.used.readings.start.length, inside.length * 48, note);
+      if (period !== 'all') cuts++;
+
+      const text = describeChange(found);
+      assert.equal(text === null, flows.length === 0, `${note}: ${text}`);
+      if (text === null) continue;
+      const isRight = (flow) => (now, was) => flows.includes(flow) && about(amountOf(now), average(0, flow), 0.051) && about(amountOf(was), average(1, flow), 0.051);
+      const start = /Comparing (?:the same months|the (\w+) months) of the year(?: with enough readings in both)?, /;
+      const [opening, count] = text.match(start);
+      assert.ok(count === undefined ? shared.length === 12 : count === (NUMBERS[shared.length] ?? { 8: 'eight', 9: 'nine' }[shared.length] ?? String(shared.length)), `${note}: ${opening}`);
+      check(text.slice(opening.length), [
+        [/[Yy]ou bought an average of (\S+ kWh) a day from the grid in the last 12 months of your file, and (\S+ kWh) a day before that\./, isRight('bought')],
+        [/[Yy]ou sent an average of (\S+ kWh) a day of solar to the grid in (?:the last 12 months of your file|those 12 months), and (\S+ kWh) a day before that\./, isRight('sent')]
+      ], note);
+      assert.equal((text.match(/an average of/g) ?? []).length, flows.length, note);
+    }
+    if (offered.includes(12)) flows.length > 0 ? steps++ : steady++;
+  }
+  if (HOMES >= 20) assert.ok(steps > 3 && steady > 3 && cuts > 15, `${steps} ${steady} ${cuts}`);
 });

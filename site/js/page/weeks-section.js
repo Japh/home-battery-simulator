@@ -12,6 +12,7 @@ import { el, fill } from './dom.js';
 import { drawCharts, frame, line, px, rect, text, textScale, textWidth } from './draw.js';
 import { dateRange, groupDigits, MONTHS, plural, shortMonth } from './format.js';
 import { button, disclosure, pager, sectionHead, table } from './forms.js';
+import { sourceName } from './meter-entry.js';
 import { drawWeek, peakQuarters, weekHours, weekTable } from './one-week.js';
 import { barParts, compareWeeks, costWords, lastLook, moneyMarks, monthsName, monthsOf, viewsOf, weeksOf, weekViews } from './periods.js';
 import { dateMarks } from './year-picture.js';
@@ -103,14 +104,14 @@ function sums(bars, days, symbol) {
 }
 
 export function weeksSection(context) {
-  const { app, details, inputs: { plan, exam: { zone } }, currency: { symbol }, once, forName, key } = context;
+  const { app, details, inputs: { plan, exam }, currency: { symbol }, once, forName, key } = context;
   const { picture, days } = details;
   const months = once('months', () => monthsOf(details));
   const views = viewsOf(months.length);
   const { weeks, before, after } = once('weeks', () => weeksOf(details));
   const inViews = weekViews(weeks, months, views);
   const { most, least } = compareWeeks(weeks);
-  const schedule = once('schedule', () => createSchedule(plan, zone));
+  const schedule = once('schedule', () => createSchedule(plan, exam.zone));
 
   // It starts with the week of the latest year that saves the most.
   const [latest] = inViews;
@@ -128,7 +129,7 @@ export function weeksSection(context) {
   const nameOf = (bar) => (isWhole ? `${MONTHS[bar.month - 1]} ${bar.year}` : weekName(days.first + bar.start, bar.length));
   const partOf = (bar) => {
     if (!bar.isKnown) return 'No readings.';
-    if (bar.mark === 'part') return 'Not all of this month is in your file.';
+    if (bar.mark === 'part') return `Not all of this month is in ${sourceName(exam)}.`;
     return isPart(bar) ? 'Some readings are missing, so these are not the whole amounts.' : null;
   };
 
@@ -157,7 +158,7 @@ export function weeksSection(context) {
     const { start, length: size } = weeks[now.week];
     const first = days.first + start;
     const hours = weekHours(picture, first - picture.first, size);
-    const peaks = peakQuarters(schedule, zone, first, size);
+    const peaks = peakQuarters(schedule, exam.zone, first, size);
     const { without, with: withIt } = weeks[now.week];
     const [charges, sends] = [months.some(({ gridCharge }) => gridCharge > 0.01), months.some((month) => month.without.export > 0)];
     return [
@@ -227,14 +228,14 @@ export function weeksSection(context) {
   const saves = sum(months, ({ saved }) => saved) > 0;
   const hasDear = bars.some(({ without }) => without.dear >= 0.5);
   const canCompare = most !== null && Math.round(weeks[most].saved * 100) > 0 && Math.round(weeks[most].saved * 100) !== Math.round(weeks[least].saved * 100);
-  const leftOver = [before > 0 && back === inViews.length - 1 && `the first ${before === 1 ? 'day' : plural(before, 'day')} of your file`, after && back === 0 && 'its last day, which is not whole'].filter(Boolean);
+  const leftOver = [before > 0 && back === inViews.length - 1 && `the first ${before === 1 ? 'day' : plural(before, 'day')} of ${sourceName(exam)}`, after && back === 0 && 'its last day, which is not whole'].filter(Boolean);
   const isMissing = weeks.some(({ missing }) => missing > 0);
   const print = weeks.slice(latest.from, latest.from + latest.length);
   const name = isWhole ? monthsName(months) : monthsName(months.slice(views[back].from, views[back].from + views[back].length));
 
   return el('section', { id: 'weeks', class: 'part', 'aria-labelledby': 'weeks-title' },
     sectionHead({ id: 'weeks', title: `What the battery ${saves ? 'takes off' : 'changes'} each ${unit}`, about: [forName(), el('p', { class: isLatest ? null : 'screen-only' }, describeBars(bars, unit).text)] },
-      el('div', { class: 'controls' }, el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(isWhole), click: () => look({ isWhole: !isWhole, month: isWhole ? now.month : null }) }, 'Whole file'),
+      el('div', { class: 'controls' }, el('button', { type: 'button', class: 'toggle', 'aria-pressed': String(isWhole), click: () => look({ isWhole: !isWhole, month: isWhole ? now.month : null }) }, exam.isCut ? 'Whole period' : 'Whole file'),
         pager({ label: 'Months to show', name, at: back, count: isWhole ? 1 : views.length, change: (to) => look({ week: inViews[to].from + Math.min(chosen(), inViews[to].length - 1), month: null }) }))),
     el('div', { class: `card bars${isLatest ? '' : ' screen-only'}` }, chart(bars, chosen, { id: 'weeks-chart', pointerdown: point, pointermove: point }, isWhole),
       bars.length > 1 && el('input', {

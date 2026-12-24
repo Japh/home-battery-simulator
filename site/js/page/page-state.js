@@ -121,13 +121,13 @@ export function derive(state, year = new Date().getFullYear()) {
   const times = { clocksMove, suggested, difference: compareWithFile(plan.plan, suggested, year) };
   const quotes = checkQuoteEntry(state.quotes, state.plan.currency);
   const problems = [...meter.problems, ...plan.problems, ...quotes.problems];
-  const cannot = meter.exam?.cannot ?? null;
+  const cannot = meter.used?.cannot ?? null;
 
   let inputs = null;
   let key = null;
   if (problems.length === 0 && !cannot) {
-    inputs = { exam: meter.exam, plan: plan.plan, quotes: quotes.quotes, efficiency: quotes.efficiency, ownUse: quotes.ownUse, reserve: quotes.reserve, wear: quotes.wear };
-    key = JSON.stringify([state.file.id, meter.exam.key, inputs.plan, inputs.quotes, inputs.efficiency, inputs.ownUse, inputs.reserve, inputs.wear]);
+    inputs = { exam: meter.used, plan: plan.plan, quotes: quotes.quotes, efficiency: quotes.efficiency, ownUse: quotes.ownUse, reserve: quotes.reserve, wear: quotes.wear };
+    key = JSON.stringify([state.file.id, meter.used.key, inputs.plan, inputs.quotes, inputs.efficiency, inputs.ownUse, inputs.reserve, inputs.wear]);
   }
   const answer = key !== null && state.answer?.key === key ? state.answer : null;
   const derived = { meter, plan, times, quotes, problems, cannot, inputs, key, answer };

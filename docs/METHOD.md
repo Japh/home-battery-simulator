@@ -70,6 +70,17 @@ Readings are parallel arrays, sorted by time and never overlapping:
 - The user may start the period on a later date. This is offered when export is 0 for at least the first 30 days and appears later, because the meter may have recorded zeros before solar was installed, and pooling those months would understate the savings. The page asks whether that is what happened.
 - If there is no export channel, the user says which is true: the home sends no power to the grid (export is 0), or export data is missing. In the second case there is no result, because the bills would be wrong. Channels without a single known value count as absent.
 
+### The readings an answer uses
+
+An answer uses the whole period above unless the user chooses its last 12 or 24 months. Nothing but the user changes this, and a new file or another meter starts with the whole period again.
+
+- The last 12 months end with the last local day (section 1) that lies wholly in the period, and start on the same date a year earlier. The 24 months start two years earlier. Where that date would be 29 February in a year without one, they start on 1 March. An interval that runs past either end is left out, with the time it covers.
+- They are offered only if the period starts more than two hours before them, as the file's days may be on another clock than the home's, and if they have any complete intervals.
+- The readings are cut to these months before anything else is worked out. Every figure, chart and table of the answer then comes from them alone, as do the bars beside the plan's times and the comparison with a typical day beside the quotes. Time without readings in these months is missing, also at their start, so a cut file has the same bills as a file with only those days, and the same share missing unless it starts or ends with a gap. The meter step always describes the whole period.
+- If too much is missing in the months chosen, there is no answer for them (section 9), whatever the rest of the file has.
+
+**A difference between years.** If the last 12 months can be chosen, they are compared with everything before them in the period, for power bought and for power sent. Only calendar months with at least 7 days of data on both sides count, and there must be at least 6 of them. Each month's daily average is worked out on both sides, and each month counts the same: a side's figure is the plain average over these months. A difference is told if it is at least 1 kWh a day and at least 15% of the earlier figure. It says what was recorded and that a period can be chosen. It gives no cause, does not advise which period to use and changes nothing. It is about the file, so it stays whichever period is chosen.
+
 ## 5. Electricity plan
 
     {
@@ -163,6 +174,8 @@ where days of data is complete minutes / 1440 and `days(February)` is 28.25.
 A month with less than 7 days of data is **thin**. Too little is known about it to stand for the whole month: a file on UTC+10 can end with a single hour of the next local month. Its readings are not used here. Its daily average is worked out instead from the nearest months that are not thin, one before and one after, going round from December to January: a straight line between the two, by number of months. The page says which months were filled in this way. If every month is thin, use total x 365.25 / days of data.
 
 Filling in uses the neighbouring months' costs, so if the plan's rates change with the season, a filled month can carry the wrong season's rates. A missing midwinter or midsummer month is also smoothed over, because it is usually more extreme than its neighbours. These are reasons why a result with a thin month is marked doubtful (section 9).
+
+So a file with some months in it more often than others, such as three years and one more winter, does not weigh those months more.
 
 Annual bill = annual energy cost + supply charge x 365.25. The bill for month `m` is its daily average cost plus the supply charge, x days(m), so the twelve add up to the annual bill. Annual savings = annual bill without the battery - annual bill with it.
 
