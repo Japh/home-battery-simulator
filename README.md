@@ -96,7 +96,7 @@ The full rules are in the [calculation method](docs/METHOD.md).
 
 The starting values are our assumptions, not facts about your battery. If your quote gives an efficiency, use that. No source we found gives 20 W: it is a little above the plain average of the tests, because they leave out the battery's own electronics.
 
-The simulator also assumes that your future usage, solar and rates will be like the past.
+The simulator also repeats the same use, solar and rates every year.
 
 ## What it leaves out
 
